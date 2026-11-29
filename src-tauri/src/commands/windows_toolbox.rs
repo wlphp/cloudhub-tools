@@ -11,6 +11,10 @@ const SPOTLIGHT_DESKTOP_ICON_CLSID: &str = "{2cc5ca98-6485-489a-920e-b3e88a6ccce
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct NulDeleteResult { pub scanned: usize, pub deleted: usize, pub failed: Vec<String> }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ExplorerPreferences {
     show_file_extensions: bool,
     show_hidden_files: bool,
@@ -583,6 +587,52 @@ pub(crate) async fn windows_toolbox_open(action: String, app: tauri::AppHandle) 
 pub(crate) fn windows_toolbox_open(_action: String, _app: tauri::AppHandle) -> PlatformResult<String> {
     Err("Windows 工具箱仅支持 Windows 桌面端。".into())
 }
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub(crate) fn windows_toolbox_scan_nul_files(path: String) -> PlatformResult<Vec<String>> {
+    use std::{fs, path::Path};
+    fn walk(dir: &Path, found: &mut Vec<String>) -> Result<(), String> {
+        let entries = fs::read_dir(dir).map_err(|_| "无法读取所选文件夹；请检查权限。".to_string())?;
+        for entry in entries {
+            let entry = entry.map_err(|_| "读取文件夹内容失败。".to_string())?;
+            let kind = entry.file_type().map_err(|_| "无法读取文件类型。".to_string())?;
+            if kind.is_symlink() { continue; }
+            if kind.is_dir() { walk(&entry.path(), found)?; }
+            else if kind.is_file() && entry.file_name().to_string_lossy().eq_ignore_ascii_case("NUL") { found.push(entry.path().to_string_lossy().into_owned()); }
+        }
+        Ok(())
+    }
+    let root = PathBuf::from(path);
+    if !root.is_dir() { return Err("请选择有效文件夹。".into()); }
+    let mut found = Vec::new(); walk(&root, &mut found)?; Ok(found)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub(crate) fn windows_toolbox_scan_nul_files(_path: String) -> PlatformResult<Vec<String>> { Err("Windows 工具箱仅支持 Windows 桌面端。".into()) }
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub(crate) fn windows_toolbox_delete_nul_files(paths: Vec<String>) -> PlatformResult<NulDeleteResult> {
+    use std::{fs, os::windows::ffi::OsStrExt, path::Path};
+    use windows_sys::Win32::Storage::FileSystem::DeleteFileW;
+    if paths.is_empty() || paths.len() > 5000 { return Err("删除列表无效或数量超过 5000 个。".into()); }
+    let mut result = NulDeleteResult { scanned: paths.len(), deleted: 0, failed: Vec::new() };
+    for raw in paths {
+        let path = Path::new(&raw);
+        if !path.is_absolute() || !path.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("NUL")) || fs::symlink_metadata(path).map(|m| !m.file_type().is_file()).unwrap_or(true) { result.failed.push("路径无效、文件已不存在或不是普通文件".into()); continue; }
+        let absolute = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let extended = format!(r"\\?\{}", absolute.display());
+        let wide: Vec<u16> = std::ffi::OsStr::new(&extended).encode_wide().chain(std::iter::once(0)).collect();
+        if unsafe { DeleteFileW(wide.as_ptr()) } != 0 { result.deleted += 1; } else { result.failed.push("Windows 删除失败；文件可能被占用或权限不足".into()); }
+    }
+    Ok(result)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub(crate) fn windows_toolbox_delete_nul_files(_paths: Vec<String>) -> PlatformResult<NulDeleteResult> { Err("Windows 工具箱仅支持 Windows 桌面端。".into()) }
 
 // Monitor brightness (internal panels via the high-level API, external monitors
 // via DDC/CI VCP 0x10) and turning the display off.

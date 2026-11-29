@@ -684,6 +684,7 @@ struct AntigravityQuotaRequest {
     response: Option<Value>,
 }
 
+
 fn quota_log_response(body: &Value, access_token: &str) -> Value {
     fn redact(value: &mut Value, access_token: &str) {
         match value {

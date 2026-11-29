@@ -7,7 +7,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ConfigAction { State, SelectProject, OpenDirectory, Preview, PreviewConfig, RevealConfig, PreviewAuth, RevealAuth, PreviewCatalog, RevealCatalog }
+pub(crate) enum ConfigAction { State, SelectProject, OpenDirectory, Preview, PreviewConfig, RevealConfig, PreviewAuth, RevealAuth, PreviewCatalog, RevealCatalog, PreviewModels, RevealModels }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -5106,3 +5106,1074 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
 .mobile-asset-sub-list.is-sorting .mobile-server-featured-main,
 .mobile-asset-sub-list.is-sorting .mobile-domain-resource-card,
 .mobile-asset-sub-list.is-sorting .mobile-resource-list-card { align-items: center; }
+
+
+/* 手机端云账号页重排：标题行右置主操作、清晰三联快捷栏、卡片内联底栏替代悬浮更多菜单 */
+.mobile-shell .mobile-page-title.mobile-accounts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mobile-shell .mobile-accounts-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.mobile-shell .mobile-accounts-heading h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+}
+.mobile-shell .mobile-accounts-meta {
+  color: var(--mobile-muted);
+  font-size: var(--mobile-fs-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-accounts-add-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 13px;
+  gap: 5px;
+  border: 1px solid var(--mobile-accent);
+  border-radius: 9px;
+  background: var(--mobile-accent);
+  color: #fff;
+  font-size: var(--mobile-fs-body);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-accounts-add-btn:hover:not(:disabled),
+.mobile-shell .mobile-accounts-add-btn:active:not(:disabled) {
+  background: var(--mobile-accent-strong);
+  border-color: var(--mobile-accent-strong);
+  color: #fff;
+}
+.mobile-shell .mobile-accounts-quickbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mobile-shell .mobile-accounts-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 9px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font: inherit;
+  font-size: var(--mobile-fs-body);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-accounts-quick-btn svg {
+  flex: 0 0 auto;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-accounts-quick-btn:active:not(:disabled) {
+  background: var(--mobile-raised);
+  border-color: var(--mobile-accent-border);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-accounts-quick-btn:active:not(:disabled) svg {
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-accounts-quick-btn:disabled {
+  opacity: .5;
+}
+.mobile-shell .mobile-accounts-quick-btn:focus-visible {
+  outline: 2px solid var(--mobile-focus);
+  outline-offset: 2px;
+}
+.mobile-shell .mobile-account-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+.mobile-shell .mobile-accounts-security-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mobile-muted);
+  font-size: var(--mobile-fs-meta);
+  white-space: nowrap;
+}
+.mobile-shell .mobile-accounts-security-hint svg {
+  color: var(--mobile-accent-strong);
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-account-list {
+  gap: 10px;
+}
+.mobile-shell .mobile-account-swipe-card {
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  overflow: hidden;
+}
+.mobile-shell .mobile-account-swipe-main > .mobile-account-select {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 12px 12px 10px;
+  cursor: default;
+}
+.mobile-shell .mobile-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-identity .mobile-sync-checkbox {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--mobile-accent);
+  cursor: pointer;
+}
+.mobile-shell .mobile-account-identity .mobile-provider-avatar {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+.mobile-shell .mobile-account-identity .mobile-account-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-identity .mobile-account-copy strong {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--mobile-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-account-identity .mobile-account-copy small {
+  font-size: var(--mobile-fs-meta);
+  color: var(--mobile-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-account-finance-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-account-finance-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-finance-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-finance-item em {
+  font-style: normal;
+  font-size: var(--mobile-fs-meta);
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-account-finance-item strong {
+  font-size: var(--mobile-fs-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--mobile-text);
+}
+.mobile-shell .mobile-account-finance-item strong.is-error {
+  color: var(--mobile-danger);
+  font-weight: 500;
+}
+.mobile-shell .mobile-account-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
+}
+.mobile-shell .mobile-account-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mobile-muted);
+  font: inherit;
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-account-details-toggle:active {
+  color: var(--mobile-text);
+}
+.mobile-shell .mobile-account-details-toggle:focus-visible {
+  outline: 2px solid var(--mobile-focus);
+  outline-offset: 2px;
+}
+.mobile-shell .mobile-account-details-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--mobile-surface);
+  border: 1px solid var(--mobile-border);
+  color: var(--mobile-text);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-shell .mobile-account-details-chevron {
+  transition: transform .16s ease;
+}
+.mobile-shell .mobile-account-details-toggle[aria-expanded="true"] .mobile-account-details-chevron {
+  transform: rotate(180deg);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-account-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-account-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font: inherit;
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-account-inline-btn svg {
+  flex: 0 0 auto;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-account-inline-btn:active:not(:disabled) {
+  background: var(--mobile-raised);
+  border-color: var(--mobile-accent-border);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-account-inline-btn.is-danger {
+  color: var(--mobile-danger);
+  border-color: color-mix(in srgb, var(--mobile-danger) 28%, var(--mobile-border));
+}
+.mobile-shell .mobile-account-inline-btn.is-danger svg {
+  color: var(--mobile-danger);
+}
+.mobile-shell .mobile-account-inline-btn.is-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--mobile-danger) 10%, var(--mobile-surface));
+  border-color: var(--mobile-danger);
+}
+.mobile-shell .mobile-account-inline-btn:disabled {
+  opacity: .45;
+}
+.mobile-shell .mobile-account-inline-btn:focus-visible {
+  outline: 2px solid var(--mobile-focus);
+  outline-offset: 1px;
+}
+.mobile-shell .mobile-account-details-panel {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--mobile-border);
+  background: var(--mobile-surface);
+}
+.mobile-shell .mobile-account-details-panel .mobile-account-product-details {
+  margin: 0;
+  border-top: 0;
+}
+.mobile-shell .mobile-account-details-panel .mobile-account-product-details dl,
+.mobile-shell .mobile-account-details-panel .mobile-account-product-details > p {
+  margin-bottom: 0;
+}
+@media (max-width: 350px) {
+  .mobile-shell .mobile-account-card-bar { flex-wrap: wrap; }
+  .mobile-shell .mobile-account-inline-actions { width: 100%; justify-content: flex-end; }
+}
+
+
+/* 手机端「我的资产」与「云服务器」视觉统一升级：紧凑分段切换、精简头部、紧凑信息卡片与现代折叠底栏 */
+.mobile-shell .mobile-page-title.mobile-assets-header,
+.mobile-shell .mobile-page-title.mobile-servers-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mobile-shell .mobile-page-title.mobile-servers-header .mobile-primary {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 13px;
+  gap: 5px;
+  border: 1px solid var(--mobile-accent);
+  border-radius: 9px;
+  background: var(--mobile-accent);
+  color: #fff;
+  font-size: var(--mobile-fs-body);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-page-title.mobile-servers-header .mobile-primary:hover:not(:disabled),
+.mobile-shell .mobile-page-title.mobile-servers-header .mobile-primary:active:not(:disabled) {
+  background: var(--mobile-accent-strong);
+  border-color: var(--mobile-accent-strong);
+  color: #fff;
+}
+.mobile-shell .mobile-assets-page-switch,
+.mobile-shell .mobile-server-tabs {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 10px;
+  padding: 3px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-assets-page-switch {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mobile-shell .mobile-server-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.mobile-shell .mobile-assets-page-switch button,
+.mobile-shell .mobile-server-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mobile-muted);
+  font: inherit;
+  font-size: var(--mobile-fs-body);
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+.mobile-shell .mobile-assets-page-switch button.is-active,
+.mobile-shell .mobile-server-tabs button.active {
+  border-color: var(--mobile-border);
+  border-bottom-color: var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mobile-text) 8%, transparent);
+}
+.mobile-shell .mobile-assets-page-switch button > span,
+.mobile-shell .mobile-server-tabs button > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-muted) 12%, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-shell .mobile-assets-page-switch button.is-active > span,
+.mobile-shell .mobile-server-tabs button.active > span {
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-server-list-heading,
+.mobile-shell .mobile-asset-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+
+/* 资产卡片紧凑重构 */
+.mobile-shell .mobile-asset-card.mobile-asset-card-compact {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  overflow: hidden;
+  box-shadow: none;
+}
+.mobile-shell .mobile-asset-card-compact .mobile-asset-card-body {
+  display: grid;
+  gap: 10px;
+  padding: 12px 12px 10px;
+}
+.mobile-shell .mobile-asset-card-compact .mobile-asset-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mobile-shell .mobile-asset-card-compact .mobile-provider-avatar {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.mobile-shell .mobile-asset-card-compact .mobile-asset-card-copy {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.mobile-shell .mobile-asset-card-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.mobile-shell .mobile-asset-card-title-row > strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--mobile-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-asset-card-title-row .mobile-server-status-pill {
+  flex: 0 0 auto;
+  min-height: 22px;
+  padding: 1px 7px;
+  font-size: 11px;
+}
+.mobile-shell .mobile-asset-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--mobile-muted);
+  font-size: var(--mobile-fs-meta);
+}
+.mobile-shell .mobile-asset-card-sub > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-asset-type-pill {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+.mobile-shell .mobile-asset-card-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-asset-card-meta-grid > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.mobile-shell .mobile-asset-card-meta-grid > div.is-full {
+  grid-column: 1 / -1;
+}
+.mobile-shell .mobile-asset-card-meta-grid dt {
+  flex: 0 0 auto;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+}
+.mobile-shell .mobile-asset-card-meta-grid dd {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  color: var(--mobile-text);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-asset-card-meta-grid dd.mobile-asset-id {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-asset-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
+}
+.mobile-shell .mobile-asset-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font: inherit;
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-asset-bar-btn.is-primary {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+.mobile-shell .mobile-asset-bar-btn.is-favorite {
+  border-color: var(--mobile-accent-border);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-asset-bar-btn:active {
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-asset-bar-btn:focus-visible {
+  outline: 2px solid var(--mobile-focus);
+  outline-offset: 1px;
+}
+
+/* 云服务器卡片细节与「详情与操作」折叠底栏升级 */
+.mobile-shell .mobile-server-card.mobile-server-card-featured {
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--mobile-surface);
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-featured-main {
+  padding: 12px 12px 10px;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-expiry {
+  margin: 0 12px 10px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options {
+  margin: 0;
+  border-top: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--mobile-muted);
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options > summary::-webkit-details-marker {
+  display: none;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--mobile-muted);
+  border-bottom: 1.5px solid var(--mobile-muted);
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform .16s ease;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options[open] > summary {
+  color: var(--mobile-accent-strong);
+  border-bottom: 1px solid var(--mobile-border);
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options[open] > summary::after {
+  border-color: var(--mobile-accent-strong);
+  transform: rotate(225deg) translateY(-1px);
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options[open] > :not(summary) {
+  padding-inline: 12px;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options[open] > .mobile-server-metadata {
+  padding-top: 10px;
+}
+.mobile-shell .mobile-server-card-featured > .mobile-server-options[open] > .mobile-server-actions {
+  padding-bottom: 12px;
+}
+
+
+/* 手机端通用资源页标题栏、运维面板与 SSH 终端视觉统一升级 */
+.mobile-shell .mobile-page-title.mobile-resource-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mobile-shell .mobile-page-title.mobile-resource-header .mobile-resource-inline-actions .mobile-primary {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 13px;
+  gap: 5px;
+  border: 1px solid var(--mobile-accent);
+  border-radius: 9px;
+  background: var(--mobile-accent);
+  color: #fff;
+  font-size: var(--mobile-fs-body);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-page-title.mobile-resource-header .mobile-resource-inline-actions .mobile-primary:hover:not(:disabled),
+.mobile-shell .mobile-page-title.mobile-resource-header .mobile-resource-inline-actions .mobile-primary:active:not(:disabled) {
+  background: var(--mobile-accent-strong);
+  border-color: var(--mobile-accent-strong);
+  color: #fff;
+}
+
+/* 运维面板：自动刷新条与紧凑卡片统一风格 */
+.mobile-shell .mobile-panel-refresh-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-surface);
+}
+.mobile-shell .mobile-panel-refresh-control > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.mobile-shell .mobile-panel-refresh-control strong {
+  font-size: var(--mobile-fs-body);
+  font-weight: 600;
+  color: var(--mobile-text);
+}
+.mobile-shell .mobile-panel-refresh-control small {
+  font-size: 11.5px;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-panel-refresh-control select {
+  flex: 0 0 auto;
+  min-width: 78px;
+  height: 32px;
+  padding: 0 24px 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+}
+.mobile-shell .mobile-panel-list {
+  gap: 10px;
+}
+.mobile-shell .mobile-panel-card {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  overflow: hidden;
+  box-shadow: none;
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-card-heading {
+  padding: 12px 12px 8px;
+  margin: 0;
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-identity {
+  display: grid;
+  gap: 5px;
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-panel-card .mobile-panel-url {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--mobile-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-panel-card .mobile-panel-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options {
+  margin: 0;
+  border-top: 1px solid var(--mobile-border);
+  background: var(--mobile-surface);
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 12px;
+  color: var(--mobile-muted);
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options > summary::-webkit-details-marker {
+  display: none;
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--mobile-muted);
+  border-bottom: 1.5px solid var(--mobile-muted);
+  transform: rotate(45deg) translateY(-1px);
+  transition: transform .16s ease;
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options[open] > summary {
+  color: var(--mobile-accent-strong);
+  border-bottom: 1px solid var(--mobile-border);
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options[open] > summary::after {
+  border-color: var(--mobile-accent-strong);
+  transform: rotate(225deg) translateY(-1px);
+}
+.mobile-shell .mobile-panel-card > .mobile-server-options[open] > :not(summary) {
+  padding: 10px 12px;
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions > button,
+body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions > button svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions > button.primary,
+body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > button.primary {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions > button.panel-reboot-button,
+body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > button.panel-reboot-button {
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions > button.danger,
+body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > button.danger {
+  border-color: color-mix(in srgb, var(--mobile-danger) 28%, var(--mobile-border));
+  background: var(--mobile-surface);
+  color: var(--mobile-danger);
+}
+.mobile-shell .mobile-panel-card > .mobile-panel-actions > button:disabled {
+  opacity: .45;
+}
+
+/* SSH 终端：独立圆角卡片 + 紧凑底栏操作 */
+.mobile-shell .mobile-ssh-host-list {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.mobile-shell .mobile-ssh-host-row.mobile-ssh-host-card {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  overflow: hidden;
+  box-shadow: none;
+}
+.mobile-shell .mobile-ssh-host-card + .mobile-ssh-host-card {
+  border-top: 1px solid var(--mobile-border);
+}
+.mobile-shell .mobile-ssh-card-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px 12px 10px;
+}
+.mobile-shell .mobile-ssh-card-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.mobile-shell .mobile-ssh-card-top .mobile-ssh-host-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.mobile-shell .mobile-ssh-card-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--mobile-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-ssh-card-top .mobile-server-status-pill {
+  flex: 0 0 auto;
+  min-height: 22px;
+  padding: 1px 7px;
+  font-size: 11px;
+}
+.mobile-shell .mobile-ssh-card-addr {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-ssh-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-host-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-host-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0;
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-edit,
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-connect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-connect {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-connect:disabled {
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-muted);
+  opacity: .55;
+}
+
+
+/* SSH 终端状态胶囊（未检查中性灰）与单机/批量检查按钮 */
+.mobile-shell .mobile-domain-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mobile-shell .mobile-server-status-pill.is-unknown {
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-server-status-pill.is-unknown > i {
+  background: var(--mobile-muted);
+}
+.mobile-shell .mobile-ssh-bulk-probe-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font: inherit;
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-ssh-bulk-probe-btn svg {
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-ssh-bulk-probe-btn:active:not(:disabled) {
+  background: var(--mobile-raised);
+  border-color: var(--mobile-accent-border);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-ssh-bulk-probe-btn:disabled {
+  opacity: .5;
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-probe {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-probe svg {
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-probe:active:not(:disabled) {
+  background: var(--mobile-raised);
+  border-color: var(--mobile-accent-border);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-ssh-card-bar .mobile-ssh-probe:disabled {
+  opacity: .45;
+}
+
+/* 筛选摘要栏在存在活动筛选条件时使用主题强调边框与文案提示，避免误以为数据丢失 */
+.mobile-shell .mobile-list-filter-toggle.has-active-filter {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-weight: 500;
+}

@@ -1,10 +1,12 @@
 import { ToastNotice } from "../../shared/ToastNotice";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke, runningInTauri, runningOnPhone } from "../../platform/api";
-import { AppWindow, EthernetPort, Eye, FileKey2, FileType, Loader2, Monitor, MonitorCog, MonitorOff, Network, RefreshCw, RotateCcw, RotateCw, ShieldAlert, Sun } from "lucide-react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { AppWindow, ChevronDown, EthernetPort, Eye, FileKey2, FileType, FolderOpen, FolderSearch, Info, Loader2, Monitor, MonitorCog, MonitorOff, Network, RefreshCw, RotateCcw, RotateCw, ShieldAlert, Sun, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import "./windows-toolbox.css";
 
+type NulResult = { scanned: number; deleted: number; failed: string[] };
 type Action = "desktop-icons" | "installed-apps" | "system-proxy" | "network-connections" | "hosts" | "hosts-folder" | "flush-dns" | "display" | "restart-explorer";
 type CredSspStatus = { currentValue: number | null; backupAvailable: boolean };
 type CredSspConfirmation = "repair" | "restore";
@@ -63,6 +65,12 @@ export function WindowsToolboxPlugin() {
   const [displayOffConfirmation, setDisplayOffConfirmation] = useState(false);
   const [displayOffBusy, setDisplayOffBusy] = useState(false);
   const [displayOffError, setDisplayOffError] = useState("");
+  const [nulMode, setNulMode] = useState<"folder" | "file">("folder");
+  const [nulPath, setNulPath] = useState("");
+  const [nulFiles, setNulFiles] = useState<string[]>([]);
+  const [nulBusy, setNulBusy] = useState(false);
+  const [nulResult, setNulResult] = useState("");
+  const [nulResultIsError, setNulResultIsError] = useState(false);
 
   async function refreshCredSsp() {
     if (!runningInTauri || runningOnPhone) return;
@@ -175,7 +183,14 @@ export function WindowsToolboxPlugin() {
   return <section className="windows-toolbox" aria-busy={Boolean(busy) || credSspBusy}>
     <ToastNotice message={toastMessage} />
     <details className="windows-toolbox-help">
-      <summary>说明</summary>
+      <summary>
+        <span className="windows-toolbox-help-summary-main">
+          <Info size={15} className="windows-toolbox-help-icon" aria-hidden="true" />
+          <strong>使用说明</strong>
+          <span className="windows-toolbox-help-brief">所有操作均由桌面端调用 Windows 原生能力，不执行任意命令</span>
+        </span>
+        <ChevronDown size={15} className="windows-toolbox-help-chevron" aria-hidden="true" />
+      </summary>
       <div className="windows-toolbox-help-content">
         <p>这些按钮由桌面端调用 Windows 系统功能，不会执行任意命令；浏览器预览不支持本机操作。</p>
         <ul>
@@ -213,45 +228,137 @@ export function WindowsToolboxPlugin() {
     {explorerPreferencesBusy && <p className="windows-toolbox-feedback is-pending" role="status" aria-live="polite">正在更新文件资源管理器显示设置并复查结果…</p>}
     {explorerPreferencesError && <p className="windows-toolbox-feedback is-error" role="alert">读取文件资源管理器设置失败：{explorerPreferencesError}</p>}
     {explorerSettingError && explorerSettingConfirmation && <p className="windows-toolbox-feedback is-error" role="alert">{explorerSettingError}</p>}
-    <section className="windows-toolbox-display" aria-label="屏幕亮度与电源">
-      <div className="windows-toolbox-display-head">
-        <div className="windows-toolbox-display-title">
-          <strong>屏幕亮度与电源</strong>
-          <span>调节每台显示器的亮度；外接显示器需在其 OSD 菜单开启 DDC/CI。</span>
-        </div>
-        <button type="button" className="secondary" disabled={!runningInTauri || runningOnPhone || monitorsLoading} onClick={() => void refreshMonitors()}><RefreshCw size={13} aria-hidden="true" />刷新</button>
-      </div>
-      {(!runningInTauri || runningOnPhone) ? <p className="windows-toolbox-display-empty">仅支持 Windows 桌面端。</p>
-        : monitorsLoading ? <p className="windows-toolbox-display-empty">正在读取显示器亮度…</p>
-        : monitors && monitors.length > 0 ? <>
-          {monitorsError && <p className="windows-toolbox-feedback is-error" role="alert">{monitorsError}</p>}
-          {monitors.map(monitor => {
-          const value = pendingValues[monitor.index] ?? monitor.current ?? 0;
-          return <div className="windows-toolbox-display-row" key={monitor.index}>
+    <div className="windows-toolbox-panels">
+      <section className="windows-toolbox-panel" aria-label="屏幕亮度与电源">
+        <div className="windows-toolbox-panel-head">
+          <div className="windows-toolbox-panel-heading">
             <span className="windows-toolbox-icon" aria-hidden="true"><Sun size={18} /></span>
-            <div className="windows-toolbox-display-copy">
-              <strong>{monitor.name}</strong>
-              <span>{monitor.supported ? settingIndex === monitor.index ? "正在设置…" : `当前亮度 ${value}%` : "不支持亮度调节（可能未开启 DDC/CI）"}</span>
+            <div className="windows-toolbox-panel-title">
+              <strong>屏幕亮度与电源</strong>
+              <span>调节各显示器亮度（外接需开启 DDC/CI）；熄屏后移动鼠标或按任意键即可唤醒。</span>
             </div>
-            <input type="range" min={0} max={100} step={1} value={value} aria-label={`${monitor.name}亮度`}
-              disabled={!monitor.supported || settingIndex !== null}
-              onChange={event => setPendingBrightness(monitor.index, Number(event.target.value))}
-              onPointerUp={() => {
-                const pending = pendingValuesRef.current[monitor.index];
-                if (pending !== undefined && pending !== monitor.current) void commitBrightness(monitor, pending);
-              }}
-              onKeyUp={() => {
-                const pending = pendingValuesRef.current[monitor.index];
-                if (pending !== undefined && pending !== monitor.current) void commitBrightness(monitor, pending);
-              }} />
-          </div>;
-        })}</>
-        : <p className="windows-toolbox-display-empty">未检测到显示器。</p>}
-      <div className="windows-toolbox-display-footer">
-        <button type="button" className="secondary" disabled={!runningInTauri || runningOnPhone || displayOffBusy} onClick={() => { setDisplayOffError(""); setDisplayOffConfirmation(true); }}><MonitorOff size={14} aria-hidden="true" />关闭显示器</button>
-        <span>移动鼠标或按任意键即可唤醒</span>
-      </div>
-    </section>
+          </div>
+          <div className="windows-toolbox-panel-actions">
+            <button type="button" className="windows-toolbox-btn" disabled={!runningInTauri || runningOnPhone || displayOffBusy} title="关闭全部显示器，移动鼠标或按任意键即可唤醒" onClick={() => { setDisplayOffError(""); setDisplayOffConfirmation(true); }}><MonitorOff size={13} aria-hidden="true" />关闭显示器</button>
+            <button type="button" className="windows-toolbox-btn" disabled={!runningInTauri || runningOnPhone || monitorsLoading} onClick={() => void refreshMonitors()}><RefreshCw size={13} className={monitorsLoading ? "spin" : undefined} aria-hidden="true" />刷新</button>
+          </div>
+        </div>
+        <div className="windows-toolbox-panel-body">
+          {(!runningInTauri || runningOnPhone) ? <p className="windows-toolbox-display-empty">仅支持 Windows 桌面端。</p>
+            : monitorsLoading ? <p className="windows-toolbox-display-empty">正在读取显示器亮度…</p>
+            : monitors && monitors.length > 0 ? <div className="windows-toolbox-monitor-list">
+              {monitorsError && <p className="windows-toolbox-feedback is-error" role="alert">{monitorsError}</p>}
+              {monitors.map(monitor => {
+                const value = pendingValues[monitor.index] ?? monitor.current ?? 0;
+                const isSetting = settingIndex === monitor.index;
+                return <div className={`windows-toolbox-monitor-item${monitor.supported ? "" : " is-unsupported"}`} key={monitor.index}>
+                  <div className="windows-toolbox-monitor-top">
+                    <span className="windows-toolbox-monitor-name" title={monitor.name}>
+                      <Monitor size={14} aria-hidden="true" />
+                      <strong>{monitor.name}</strong>
+                    </span>
+                    <span className={`windows-toolbox-monitor-badge${monitor.supported ? " is-active" : ""}`}>
+                      {monitor.supported ? (isSetting ? "设置中…" : `${value}%`) : "未开启 DDC/CI"}
+                    </span>
+                  </div>
+                  {monitor.supported ? (
+                    <div className="windows-toolbox-slider-row">
+                      <input
+                        type="range"
+                        className="windows-toolbox-slider"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={value}
+                        style={{ "--slider-percent": `${value}%` } as CSSProperties}
+                        aria-label={`${monitor.name}亮度`}
+                        disabled={settingIndex !== null}
+                        onChange={event => setPendingBrightness(monitor.index, Number(event.target.value))}
+                        onPointerUp={() => {
+                          const pending = pendingValuesRef.current[monitor.index];
+                          if (pending !== undefined && pending !== monitor.current) void commitBrightness(monitor, pending);
+                        }}
+                        onKeyUp={() => {
+                          const pending = pendingValuesRef.current[monitor.index];
+                          if (pending !== undefined && pending !== monitor.current) void commitBrightness(monitor, pending);
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <p className="windows-toolbox-monitor-hint">不支持亮度调节，请在外接显示器 OSD 菜单中开启 DDC/CI。</p>
+                  )}
+                </div>;
+              })}
+            </div>
+            : <p className="windows-toolbox-display-empty">未检测到显示器。</p>}
+        </div>
+      </section>
+
+      <section className="windows-toolbox-panel" aria-label="删除 NUL 文件">
+        <div className="windows-toolbox-panel-head">
+          <div className="windows-toolbox-panel-heading">
+            <span className="windows-toolbox-icon" aria-hidden="true"><Trash2 size={18} /></span>
+            <div className="windows-toolbox-panel-title">
+              <strong>删除 NUL 文件</strong>
+              <span>扫描文件夹或从结果中单选删除 Windows 保留名 NUL 文件；删除前会再次确认。</span>
+            </div>
+          </div>
+          <div className="windows-toolbox-segmented" role="radiogroup" aria-label="NUL 文件删除模式">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={nulMode === "folder"}
+              className={nulMode === "folder" ? "is-active" : undefined}
+              onClick={() => { setNulMode("folder"); setNulFiles([]); setNulResult(""); setNulResultIsError(false); }}
+            >扫描文件夹</button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={nulMode === "file"}
+              className={nulMode === "file" ? "is-active" : undefined}
+              onClick={() => { setNulMode("file"); setNulFiles([]); setNulResult(""); setNulResultIsError(false); }}
+            >选择单个文件</button>
+          </div>
+        </div>
+        <div className="windows-toolbox-panel-body">
+          <div className="windows-toolbox-nul-bar">
+            <div className={`windows-toolbox-nul-path-box${nulPath ? "" : " is-empty"}`} title={nulPath || "尚未选择文件夹"}>
+              <FolderOpen size={14} aria-hidden="true" />
+              <span>{nulPath || "请选择要扫描的文件夹…"}</span>
+            </div>
+            <div className="windows-toolbox-nul-actions">
+              <button type="button" className="windows-toolbox-btn" disabled={!runningInTauri || runningOnPhone || nulBusy} onClick={async () => {
+                try { const selected = await openDialog({ directory: true, multiple: false, title: "选择要扫描的文件夹" }); if (typeof selected === "string") { setNulPath(selected); setNulFiles([]); setNulResult(""); setNulResultIsError(false); } } catch (reason) { setNulResult(errorText(reason)); setNulResultIsError(true); }
+              }}><FolderSearch size={13} aria-hidden="true" />选择文件夹</button>
+              <button type="button" className="windows-toolbox-btn is-primary" disabled={!runningInTauri || runningOnPhone || !nulPath || nulBusy} onClick={async () => {
+                setNulBusy(true); setNulResult(""); setNulResultIsError(false);
+                try { const found = await invoke<string[]>("windows_toolbox_scan_nul_files", { path: nulPath }); setNulFiles(found); setNulResult(`扫描完成：找到 ${found.length} 个文件名为 NUL 的文件。`); setNulResultIsError(false); }
+                catch (reason) { setNulResult(`扫描失败：${errorText(reason)}`); setNulResultIsError(true); } finally { setNulBusy(false); }
+              }}>{nulBusy ? <><Loader2 size={13} className="spin" aria-hidden="true" />扫描中…</> : "扫描"}</button>
+            </div>
+          </div>
+          {nulFiles.length > 0 && <>
+            <div className="windows-toolbox-nul-list">
+              {nulFiles.map(file => <label key={file} className="windows-toolbox-nul-item">
+                <input type={nulMode === "file" ? "radio" : "checkbox"} name="nul-file" checked={nulMode === "file" ? nulPath === file : true} onChange={() => { if (nulMode === "file") setNulPath(file); }} />
+                <span title={file}>{file}</span>
+              </label>)}
+            </div>
+            <div className="windows-toolbox-nul-footer">
+              <span>{nulMode === "file" ? "请在上方列表中点选要删除的单个文件" : `将删除以上 ${nulFiles.length} 个 NUL 文件`}</span>
+              <button type="button" className="windows-toolbox-btn is-danger" disabled={nulBusy || (nulMode === "file" && !nulFiles.includes(nulPath))} onClick={async () => {
+                const targets = nulMode === "file" ? [nulPath] : nulFiles;
+                if (!window.confirm(`将永久删除 ${targets.length} 个 NUL 文件，是否继续？`)) return;
+                setNulBusy(true);
+                try { const result = await invoke<NulResult>("windows_toolbox_delete_nul_files", { paths: targets }); setNulResult(`已删除 ${result.deleted}/${targets.length} 个；失败 ${result.failed.length} 个。通过 Windows DeleteFileW 扩展路径（\\\\?\\）删除，绕过 Win32 保留设备名 NUL 的常规路径解析。`); setNulResultIsError(result.failed.length > 0); setNulFiles(result.failed); }
+                catch (reason) { setNulResult(`删除失败：${errorText(reason)}`); setNulResultIsError(true); } finally { setNulBusy(false); }
+              }}><Trash2 size={13} aria-hidden="true" />删除所选 NUL 文件</button>
+            </div>
+          </>}
+          {nulResult && <p className={`windows-toolbox-feedback windows-toolbox-nul-result${nulResultIsError ? " is-error" : ""}`} role={nulResultIsError ? "alert" : "status"}>{nulResult}</p>}
+        </div>
+      </section>
+    </div>
     <div className="windows-toolbox-grid">
       {actions.map(({ id, title, detail, icon: Icon, extraAction, extraLabel }) => <article className="windows-toolbox-card" key={id}>
         <span className="windows-toolbox-icon" aria-hidden="true"><Icon size={18} /></span>

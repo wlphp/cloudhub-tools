@@ -102,6 +102,7 @@
     "preview_sync_account_bundle",
     "preview_sync_delta_bundle",
     "reboot_instance",
+    "refresh_account_balance",
     "refresh_panel_connection",
     "request_certificate",
     "reveal_account_secret",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { codexClient, type CodexAccount, type CodexCallDetail, type CodexRemoteLog, type CodexRemoteLogState } from "../../platform/clients/codex";
 
@@ -17,6 +17,7 @@ export function RemoteApiLogs({ accounts, onClose }: { accounts: CodexAccount[];
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const alive = useRef(true);
   const operation = useRef(false);
   useEffect(() => { alive.current=true; void act(codexClient.remoteLogs); return () => {alive.current=false;}; }, []);
@@ -35,7 +36,7 @@ export function RemoteApiLogs({ accounts, onClose }: { accounts: CodexAccount[];
   return <>
     <SharedDialog sizeStorageKey="features/codex/remote-api-logs/remote-api-logs" title="远端 API 日志" className="codex-dialog codex-log-dialog" closeLabel="关闭远端日志" closeDisabled={busy} onClose={onClose}>
       <div className="codex-log-dialog-body"><section className="codex-api-card">
-        <div className="codex-actions"><label className="codex-auto-start-toggle"><input type="checkbox" aria-label="记录远端 API 日志" checked={state?.enabled??false} disabled={busy||!state} onChange={event=>void act(()=>codexClient.configureRemoteLogs(event.target.checked))}/>记录远端 API 日志</label><button disabled={busy} onClick={()=>void act(codexClient.remoteLogs)}><RefreshCw size={14}/>刷新日志</button><button disabled={busy} onClick={()=>{setSelected(null);void act(codexClient.clearRemoteLogs);}}>清空日志</button></div>
+        <div className="codex-actions"><button type="button" aria-pressed={showPrivacy} onClick={() => setShowPrivacy(value => !value)}>{showPrivacy ? <EyeOff size={14}/> : <Eye size={14}/>} {showPrivacy ? "隐藏隐私" : "显示隐私"}</button><label className="codex-auto-start-toggle"><input type="checkbox" aria-label="记录远端 API 日志" checked={state?.enabled??false} disabled={busy||!state} onChange={event=>void act(()=>codexClient.configureRemoteLogs(event.target.checked))}/>记录远端 API 日志</label><button disabled={busy} onClick={()=>void act(codexClient.remoteLogs)}><RefreshCw size={14}/>刷新日志</button><button disabled={busy} onClick={()=>{setSelected(null);void act(codexClient.clearRemoteLogs);}}>清空日志</button></div>
         <p className="codex-api-description">首次默认关闭，开关选择会保存在本机，重启后自动恢复。开启后记录订阅／权益、模型目录、网关推理和唤醒调用；日志仅保留当前进程内最近 500 条，详情总量最多 8 MB，退出后清除。记录脱敏参数和请求／响应头、代理配置路径（账号代理优先，其次全局代理）、状态、耗时及流式事件；授权、Cookie 和身份头隐藏。非 JSON 响应原文不记录。不会补录历史调用。</p>
         <p className="codex-api-description">额度刷新由官方 CLI 查询，仅记录 RPC 参数和结果，其内部 HTTP 地址、状态及请求头不可见。代理栏标记账号／全局／环境代理的配置路径，不代表已确认底层实际链路；环境代理、NO_PROXY 或 VPN 仍可能影响连接。记录详细参数可能包含对话和工具内容。</p>
         {error&&<p role="alert" className="codex-card-error">{error}</p>}

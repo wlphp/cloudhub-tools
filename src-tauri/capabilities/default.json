@@ -16,6 +16,7 @@
     "core:webview:allow-create-webview-window",
     "core:webview:allow-set-webview-zoom",
     "opener:default",
+    "dialog:allow-open",
     {
       "identifier": "opener:allow-open-path",
       "allow": [

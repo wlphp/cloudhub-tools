@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, History } from "lucide-react";
+import { Eye, EyeOff, History } from "lucide-react";
 import { runningInTauri } from "../../platform/api";
 import { antigravityClient, type AntigravityQuotaRefreshLog } from "../../platform/clients/antigravity";
 import { SharedDialog } from "../../shared/SharedDialog";
@@ -16,6 +16,7 @@ export function AntigravityQuotaLogsDialog({ accountId, label, onClose }: {
   const [entries, setEntries] = useState<AntigravityQuotaRefreshLog[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [selected, setSelected] = useState<AntigravityQuotaRefreshLog | null>(null);
+  const [showPrivacy, setShowPrivacy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -53,8 +54,8 @@ export function AntigravityQuotaLogsDialog({ accountId, label, onClose }: {
     {selected && <SharedDialog sizeStorageKey="features/antigravity/quota-log-detail"
       title="日志详情" subtitle={displayTime(selected.createdAt)}
       className="codex-account-log-detail-dialog" bodyClassName="codex-account-log-detail-body"
-      onClose={() => setSelected(null)}
-      footer={<button type="button" onClick={() => setSelected(null)}>关闭</button>}
+      onClose={() => { setSelected(null); setShowPrivacy(false); }}
+      footer={<><button type="button" className="secondary" aria-pressed={showPrivacy} onClick={() => setShowPrivacy(value => !value)}>{showPrivacy ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}{showPrivacy ? "隐藏隐私" : "显示隐私"}</button><button type="button" onClick={() => { setSelected(null); setShowPrivacy(false); }}>关闭</button></>}
     >
       <p>{resultLabel(selected)}</p>
       <p>刷新方式：{sources[selected.source]}</p>
@@ -65,10 +66,10 @@ export function AntigravityQuotaLogsDialog({ accountId, label, onClose }: {
           <code>POST {request.url}</code>
           <p>{request.status == null ? "未收到 HTTP 响应" : `HTTP ${request.status}`}</p>
           <strong>请求参数（JSON）</strong>
-          <pre>{JSON.stringify(request.parameters, null, 2)}</pre>
+          <pre>{JSON.stringify(showPrivacy ? request.parameters : { project: "[已隐藏]" }, null, 2)}</pre>
           <strong>返回参数（JSON）</strong>
           {request.response !== undefined
-            ? <pre>{JSON.stringify(request.response, null, 2)}</pre>
+            ? <pre>{JSON.stringify(showPrivacy ? request.response : { omitted: "返回内容默认隐藏；点击‘显示隐私’后查看原始返回 JSON" }, null, 2)}</pre>
             : <p>未记录 JSON 响应。</p>}
         </li>)}
       </ol> : <p>这条记录没有上游请求详情。旧日志仅保存刷新结果，部分刷新也可能在发出查询前失败。</p>}
