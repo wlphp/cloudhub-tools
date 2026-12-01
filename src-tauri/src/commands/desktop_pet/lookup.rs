@@ -608,6 +608,74 @@ pub async fn pet_chat_lookup(
     Ok(Some(response))
 }
 
+/// 供桌宠内置 Agent 调用的只读云枢资产查询（强制校验应用锁，永不返回凭据/密钥）。
+#[cfg(desktop)]
+pub(crate) async fn agent_lookup(
+    app: AppHandle,
+    scope: &str,
+    keyword: &str,
+) -> Result<String, String> {
+    let scope = scope.trim().to_ascii_lowercase();
+    let allowed = [
+        "assets",
+        "accounts",
+        "balance",
+        "ecs",
+        "swas",
+        "domain",
+        "domain_assets",
+        "certificates",
+        "expiry",
+        "oss",
+        "rds",
+        "redis",
+        "esa",
+        "hosts",
+        "panels",
+        "notes",
+    ];
+    if !allowed.contains(&scope.as_str()) {
+        return Err(format!("不支持的云枢查询类别：{scope}"));
+    }
+    let term = keyword.trim().to_ascii_lowercase();
+    if term.chars().count() > 160 {
+        return Err("查询关键词过长，请缩短至 160 字符以内".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = open_db().map_err(|_| "无法打开云枢本地资料".to_string())?;
+        crate::commands::app_lock::require_unlocked(&app, &db)?;
+        if scope == "balance" {
+            let reply = account_balance(&db, &term).map_err(|_| "无法读取本地余额缓存")?;
+            crate::commands::app_lock::require_unlocked(&app, &db)?;
+            return Ok(format!("【本地来源 · 多云账号与余额缓存】\n{reply}"));
+        }
+        if scope == "domain_assets" {
+            let reply = domain_assets(&db, &term)?;
+            crate::commands::app_lock::require_unlocked(&app, &db)?;
+            return Ok(reply);
+        }
+        let items = match scope.as_str() {
+            "notes" => notes(&db, &term).map_err(|_| "无法查询备忘录")?,
+            "certificates" | "expiry" => certificates(&db, &scope, &term)?,
+            _ => summaries(&db, &scope, &term).map_err(|_| "无法查询云枢本地资料")?,
+        };
+        crate::commands::app_lock::require_unlocked(&app, &db)?;
+        let source = match scope.as_str() {
+            "notes" => "备忘录",
+            "certificates" | "expiry" => "证书管理",
+            "accounts" => "多云账号",
+            "hosts" => "受管主机",
+            "panels" => "运维面板",
+            _ => "云资源缓存",
+        };
+        let mut reply = String::new();
+        append_local_section(&mut reply, source, &items, "本地没有匹配的记录。");
+        Ok::<_, String>(reply.trim_start().to_owned())
+    })
+    .await
+    .map_err(|_| "云枢本地查询任务失败".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

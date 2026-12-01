@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { lazy, Suspense } from "react";
+import { AppErrorBoundary } from "../shared/AppErrorBoundary";
+import { installPreloadRecovery } from "../shared/preloadRecovery";
 const query = new URLSearchParams(window.location.search);
 const desktopPet = query.get("desktopPet") === "1";
 if (desktopPet) document.documentElement.classList.add("pet-window-page");
@@ -18,8 +20,12 @@ import "../terminal-workbench.css";
 import "../ide-theme.css";
 import "../features/app/startup-splash.css";
 
+installPreloadRecovery();
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Suspense fallback={null}><Root /></Suspense>
+    <AppErrorBoundary>
+      <Suspense fallback={null}><Root /></Suspense>
+    </AppErrorBoundary>
   </React.StrictMode>,
 );

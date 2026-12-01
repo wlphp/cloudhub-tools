@@ -23,6 +23,7 @@ export interface PetActivityEntry {
 export interface PetSettings {
   chatPrompt?: string;
   agentAccessMode?: "ask" | "full";
+  agentWorkspacePath?: string;
   harnessTraceEnabled?: boolean;
   life: PetLifeSettings;
   appearance: "alpaca" | "dog" | "penguin" | "fish" | "human";
@@ -76,15 +77,29 @@ export const emptyPetLifeState: PetLifeState = { notices: [], weatherCheckedAt: 
 export interface PetChatService { id: string; name: string; model: string; models?: string[]; revision: number; supportsImages: boolean; supportsMimoSpeech: boolean }
 export interface PetChatAttachment { name: string; text: string }
 export interface PetChatMessage { role: "user" | "assistant"; text: string; image?: string; attachment?: PetChatAttachment }
-export interface PetChatTurn { id: number | string; user: string; reply: string; image?: string; attachment?: PetChatAttachment; local?: boolean; failed?: boolean }
-export interface PetChatTraceStep { id: number; tool: string; title: string; state: "running" | "completed" | "failed"; detail?: string }
-export interface PetChatStreamEvent { text: string; status?: string; step?: PetChatTraceStep }
+export interface PetChatSession {
+  id: string;
+  title: string;
+  workspacePath: string;
+  updatedAt: number;
+}
+export interface PetChatTurn { id: number | string; user: string; reply: string; image?: string; attachment?: PetChatAttachment; artifacts?: string[]; toolSummary?: string; local?: boolean; failed?: boolean }
+export interface PetAgentApprovalRequest {
+  approvalId: string;
+  tool: string;
+  title: string;
+  summary: string;
+  preview: string;
+}
+export interface PetChatTraceStep { id: number; tool: string; title: string; state: "running" | "completed" | "failed"; detail?: string; output?: string }
+export interface PetChatStreamEvent { text: string; status?: string; step?: PetChatTraceStep; approval?: PetAgentApprovalRequest }
 export interface PetChatHistoryPage { turns: PetChatTurn[]; hasOlder: boolean }
 export type PetChatResizeEdge = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 export const petSeverityLabel = monitorSeverityLabel;
 export const sortPetAlerts = sortMonitorAlerts;
 export const defaultPetSettings: PetSettings = {
   agentAccessMode: "ask",
+  agentWorkspacePath: "",
   harnessTraceEnabled: false,
   life: defaultPetLife,
   appearance: "alpaca",
@@ -135,15 +150,20 @@ export const desktopPetClient = {
     return `【云枢本地来源 · 应用目录】\n${result}\n\n可在云枢的应用列表中打开对应模块。本次仅查询应用名称。`;
   },
   /** 流式聊天：增量文本经 onDelta 回调透出（服务商不支持流式时不触发），完整回复以返回值为准。 */
-  chatStream: (requestId: string, service: PetChatService, message: string, onDelta: (event: PetChatStreamEvent) => void, image?: AiImage, model?: string, compactContext = false, limitResponse = false, attachment?: PetChatAttachment) => nativeOnly<PetChatTurn>("pet_chat_stream", { requestId, profileId: service.id, revision: service.revision, model, message, image: image ?? null, attachment: attachment ?? null, compactContext, limitResponse, onDelta: new Channel<PetChatStreamEvent>(onDelta) }),
-  chatHistory: (before?: number) => nativeOnly<PetChatHistoryPage>("pet_chat_history", { before: before ?? null }),
+  chatSessions: () => nativeOnly<PetChatSession[]>("pet_chat_sessions"),
+  createChatSession: (title?: string, workspacePath?: string) => nativeOnly<PetChatSession>("pet_chat_create_session", { title: title ?? null, workspacePath: workspacePath ?? null }),
+  deleteChatSession: (sessionId: string) => nativeOnly<void>("pet_chat_delete_session", { sessionId }),
+  chatStream: (requestId: string, service: PetChatService, message: string, onDelta: (event: PetChatStreamEvent) => void, image?: AiImage, model?: string, compactContext = false, limitResponse = false, attachment?: PetChatAttachment, sessionId?: string) => nativeOnly<PetChatTurn>("pet_chat_stream", { requestId, sessionId: sessionId ?? null, profileId: service.id, revision: service.revision, model, message, image: image ?? null, attachment: attachment ?? null, compactContext, limitResponse, onDelta: new Channel<PetChatStreamEvent>(onDelta) }),
+  chatHistory: (before?: number, sessionId?: string) => nativeOnly<PetChatHistoryPage>("pet_chat_history", { sessionId: sessionId ?? null, before: before ?? null }),
   chatCalls: () => nativeOnly<PetChatCall[]>("pet_chat_calls"),
   activityHistory: (kind: PetActivityKind) => nativeOnly<PetActivityEntry[]>("pet_activity_history", { kind }),
-  clearChatHistory: () => nativeOnly<void>("pet_chat_clear_history"),
+  clearChatHistory: (sessionId?: string) => nativeOnly<void>("pet_chat_clear_history", { sessionId: sessionId ?? null }),
   readChatImage: (sourcePath: string) => nativeOnly<string>("pet_chat_read_image", { sourcePath }),
   readChatDocument: (sourcePath: string) => nativeOnly<PetChatAttachment>("pet_chat_read_document", { sourcePath }),
   readChatDocumentBytes: (name: string, contentBase64: string) => nativeOnly<PetChatAttachment>("pet_chat_read_document_bytes", { name, contentBase64 }),
   cancelChat: (requestId: string) => nativeOnly<void>("pet_chat_cancel", { requestId }),
+  approveAgentTool: (approvalId: string, decision: "allow_once" | "allow_session" | "deny", reason?: string) => nativeOnly<void>("pet_agent_approve", { approvalId, decision, reason: reason ?? null }),
+  openAgentPath: (path: string, reveal = false) => nativeOnly<void>("pet_agent_open_path", { path, reveal }),
   settings: () => nativeOnly<PetSettings>("pet_settings"),
   snapshot: () => nativeOnly<PetSnapshot>("pet_snapshot"),
   notice: () => nativeOnly<PetAlert | null>("pet_notice"), dismiss: () => nativeOnly<void>("pet_dismiss"),

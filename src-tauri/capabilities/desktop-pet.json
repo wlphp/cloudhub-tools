@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop-pet",
-  "description": "羊驼窗口只使用事件和自身拖动，不授予文件、外链或通用窗口创建权限",
+  "description": "桌宠窗口使用事件、自身拖动与授权工作区目录选择，不授予通用文件系统、外链或窗口创建权限",
   "platforms": ["windows", "linux", "macOS"],
   "windows": ["desktop-pet", "desktop-pet-alert"],
-  "permissions": ["core:event:default", "core:window:allow-start-dragging"]
+  "permissions": ["core:event:default", "core:window:allow-start-dragging", "dialog:allow-open"]
 }

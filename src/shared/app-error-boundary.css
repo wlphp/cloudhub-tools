@@ -1,0 +1,78 @@
+/* 应用级渲染兜底：仅在 React 渲染异常时出现，替换空白窗口。 */
+.app-error-boundary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--jb-bg, #f7f7f8);
+  color: var(--jb-text, #1f2328);
+}
+
+.app-error-card {
+  box-sizing: border-box;
+  width: min(560px, 100%);
+  padding: 18px 20px 20px;
+  border: 1px solid var(--jb-border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--jb-surface, #ffffff);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+.app-error-card > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b45309;
+}
+
+.app-error-card > header h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.app-error-summary {
+  margin: 10px 0 12px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--jb-text, #1f2328);
+}
+
+.app-error-detail {
+  box-sizing: border-box;
+  max-height: 148px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--jb-border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--jb-surface-2, #f3f3f4);
+  color: var(--jb-text, #1f2328);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.app-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-error-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.app-error-copied {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--jb-text-muted, #6b7280);
+}

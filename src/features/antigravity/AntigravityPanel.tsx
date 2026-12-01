@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
@@ -499,21 +499,35 @@ function SwitchTargetButton({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  function openMenu() {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const popoverWidth = 286;
-    const popoverHeight = 64;
-    const below = rect.top < popoverHeight + 16;
-    const center = rect.left + rect.width / 2;
-    const clampedLeft = Math.max(popoverWidth / 2 + 8, Math.min(center, window.innerWidth - popoverWidth / 2 - 8));
-    setPos({
-      top: below ? rect.bottom + 8 : rect.top - 8,
-      left: clampedLeft,
-      below,
-    });
-    setOpen(true);
-  }
+  // 依据弹层真实尺寸定位：即使用户缩放、窄屏或主题改变按钮宽度也不会被视口裁切。
+  // 滚动/缩放时重新贴合按钮而不是直接关闭，避免列表滚动或平滑滚动把弹层"闪没"。
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    const popover = popoverRef.current;
+    if (!trigger || !popover) return;
+    const rect = trigger.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      setOpen(false);
+      return;
+    }
+    const width = popover.offsetWidth;
+    const height = popover.offsetHeight;
+    const margin = 8;
+    const minLeft = margin + width / 2;
+    const maxLeft = Math.max(minLeft, window.innerWidth - margin - width / 2);
+    const center = Math.min(Math.max(rect.left + rect.width / 2, minLeft), maxLeft);
+    const spaceAbove = rect.top - margin;
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const below = spaceAbove < height + 8 && spaceBelow > spaceAbove;
+    const top = below
+      ? Math.min(rect.bottom + 8, window.innerHeight - margin)
+      : Math.max(rect.top - 8, margin);
+    setPos({ top, left: center, below });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (open) updatePosition();
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -535,17 +549,26 @@ function SwitchTargetButton({
         triggerRef.current?.focus({ preventScroll: true });
       }
     };
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        updatePosition();
+      });
+    };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   const hasActive = activeTargets.length > 0;
 
@@ -562,24 +585,28 @@ function SwitchTargetButton({
         onClick={event => {
           event.stopPropagation();
           if (open) setOpen(false);
-          else openMenu();
+          else {
+            setPos(null);
+            setOpen(true);
+          }
         }}
       >
         <ArrowLeftRight size={13} />
         <span>切换</span>
       </button>
 
-      {open && pos && createPortal(
+      {open && createPortal(
         <div
           ref={popoverRef}
-          className={`ag-switch-popover${pos.below ? " is-below" : ""}`}
+          className={`ag-switch-popover${pos?.below ? " is-below" : ""}`}
           role="menu"
           aria-label={`选择 ${account.email} 的切换目标`}
           style={{
             position: "fixed",
-            top: pos.top,
-            left: pos.left,
-            transform: pos.below ? "translateX(-50%)" : "translate(-50%, -100%)",
+            top: pos?.top ?? 0,
+            left: pos?.left ?? 0,
+            transform: pos?.below ? "translateX(-50%)" : "translate(-50%, -100%)",
+            visibility: pos ? undefined : "hidden",
           }}
           onClick={event => event.stopPropagation()}
         >

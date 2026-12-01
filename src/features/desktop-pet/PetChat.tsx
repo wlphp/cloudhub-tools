@@ -1,8 +1,10 @@
 import type { PetSettings, PetSpeechPreset, PetVoiceStatus } from "../../platform/clients/desktopPet";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ListChecks, Mic, Paperclip, Plus, ScissorsLineDashed, Send, ShieldAlert, Square, Volume2, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, FileCode2, FolderOpen, ListChecks, MessageSquarePlus, Mic, Paperclip, Plus, ScissorsLineDashed, Send, ShieldAlert, Square, Trash2, Volume2, X } from "lucide-react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { desktopPetClient as client, type PetChatAttachment, type PetChatMessage, type PetChatService, type PetChatTraceStep, type PetChatTurn, type PetChatStreamEvent } from "../../platform/clients/desktopPet";
+import { desktopPetClient as client, type PetAgentApprovalRequest, type PetChatAttachment, type PetChatMessage, type PetChatService, type PetChatSession, type PetChatTraceStep, type PetChatTurn, type PetChatStreamEvent } from "../../platform/clients/desktopPet";
+import { PetMarkdown } from "./PetMarkdown";
 import { platformErrorMessage, runningInTauri, runningOnWindows } from "../../platform/api";
 import type { AiImage } from "../../platform/clients/ai";
 import { AiImageEditor } from "../ai/AiImageEditor";
@@ -10,7 +12,6 @@ import { petAppearances } from "./appearances";
 import { PetChatSettings, type PetChatPage } from "./PetChatSettings";
 import { petComputerCommand, requestsDesktopWorkbook, type PetComputerCommand } from "./petComputerCommand";
 import { PetChatModelDialog, petChatModels } from "./PetChatModelDialog";
-import { extractHtmlDocument, requestsDesktopHtml } from "./petComputerCommand";
 
 const RECORD_RATE = 16000;
 const hasWindowsSnipping = runningInTauri && runningOnWindows;
@@ -153,6 +154,97 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
   const [imageReading, setImageReading] = useState(false);
   const [dropActive, setDropActive] = useState(false);
   const [accessMenuOpen, setAccessMenuOpen] = useState(false);
+  const accessControlRef = useRef<HTMLDivElement>(null);
+  const sessionControlRef = useRef<HTMLDivElement>(null);
+  const [pendingApproval, setPendingApproval] = useState<PetAgentApprovalRequest | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalDenyReason, setApprovalDenyReason] = useState("");
+  const [sessions, setSessions] = useState<PetChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>("default");
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [forceCompactNext, setForceCompactNext] = useState(false);
+  const activeSessionTitle = sessions.find(item => item.id === activeSessionId)?.title || "默认对话";
+  useEffect(() => {
+    if (!accessMenuOpen && !sessionMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (accessMenuOpen && accessControlRef.current && (!target || !accessControlRef.current.contains(target))) {
+        setAccessMenuOpen(false);
+      }
+      if (sessionMenuOpen && sessionControlRef.current && (!target || !sessionControlRef.current.contains(target))) {
+        setSessionMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAccessMenuOpen(false);
+        setSessionMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [accessMenuOpen, sessionMenuOpen]);
+  async function refreshSessions() {
+    try {
+      const list = await client.chatSessions();
+      if (mounted.current) setSessions(list);
+    } catch {
+      // ignore in preview or transient error
+    }
+  }
+  async function createNewSession() {
+    if (busy) return;
+    try {
+      const created = await client.createChatSession("新对话", settings.agentWorkspacePath ?? "");
+      if (!mounted.current) return;
+      setSessions(current => [created, ...current.filter(item => item.id !== created.id)]);
+      setActiveSessionId(created.id);
+      setTraceSteps([]);
+      setTraceResult("");
+      setError("");
+    } catch (reason) {
+      setError(platformErrorMessage(reason, "无法创建新会话"));
+    }
+  }
+  async function switchSession(nextId: string) {
+    if (busy || nextId === activeSessionId) return;
+    setActiveSessionId(nextId);
+    setTraceSteps([]);
+    setTraceResult("");
+    const target = sessions.find(item => item.id === nextId);
+    if (target && target.workspacePath && target.workspacePath !== (settings.agentWorkspacePath ?? "")) {
+      try {
+        await onSettingsSave({ ...settings, agentWorkspacePath: target.workspacePath });
+      } catch {
+        // non-blocking
+      }
+    }
+  }
+  async function resolveAgentApproval(decision: "allow_once" | "allow_session" | "deny") {
+    if (!pendingApproval || approvalBusy) return;
+    setApprovalBusy(true);
+    try {
+      const reason = decision === "deny" ? approvalDenyReason.trim() || undefined : undefined;
+      await client.approveAgentTool(pendingApproval.approvalId, decision, reason);
+      setPendingApproval(null);
+      setApprovalDenyReason("");
+    } catch (reason) {
+      setError(platformErrorMessage(reason, "提交工具审批失败"));
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+  async function openArtifactPath(path: string, reveal = false) {
+    try {
+      await client.openAgentPath(path, reveal);
+    } catch (reason) {
+      setError(platformErrorMessage(reason, reveal ? "无法定位文件" : "无法打开文件"));
+    }
+  }
   async function setAgentAccessMode(mode: "ask" | "full") {
     try {
       await onSettingsSave({ ...settings, agentAccessMode: mode });
@@ -160,6 +252,33 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       setError("");
     } catch (reason) {
       setError(platformErrorMessage(reason, "无法保存本机操作权限"));
+    }
+  }
+  const workspacePath = (settings.agentWorkspacePath ?? "").trim();
+  const workspaceLabel = workspacePath ? workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || workspacePath : "";
+  async function pickWorkspaceDir() {
+    try {
+      if (!runningInTauri) {
+        setError("浏览器预览模式不支持系统目录选择，请在桌面客户端中绑定工作区。");
+        return;
+      }
+      const selected = await openDialog({ directory: true, multiple: false, title: "选择智能体授权工作区" });
+      if (typeof selected === "string" && selected.trim()) {
+        await onSettingsSave({ ...settings, agentWorkspacePath: selected.trim() });
+        setAccessMenuOpen(false);
+        setError("");
+      }
+    } catch (reason) {
+      setError(platformErrorMessage(reason, "无法保存工作区目录"));
+    }
+  }
+  async function clearWorkspaceDir() {
+    try {
+      await onSettingsSave({ ...settings, agentWorkspacePath: "" });
+      setAccessMenuOpen(false);
+      setError("");
+    } catch (reason) {
+      setError(platformErrorMessage(reason, "无法清除工作区目录"));
     }
   }
   async function toggleHarnessTrace() {
@@ -327,7 +446,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     setTurns([]);
     setHasOlder(false);
     setError("");
-    void client.chatHistory().then(result => {
+    void client.chatHistory(undefined, activeSessionId).then(result => {
       if (read !== historyRead.current) return;
       setTurns(result.turns);
       setHasOlder(result.hasOlder);
@@ -335,7 +454,11 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     }).catch(e => { if (read === historyRead.current) setError(platformErrorMessage(e)); })
       .finally(() => { if (read === historyRead.current) setHistoryLoading(false); });
     return () => { historyRead.current++; prependScroll.current = null; };
-  }, [historyVersion, historyRetry]);
+  }, [historyVersion, historyRetry, activeSessionId]);
+
+  useEffect(() => {
+    void refreshSessions();
+  }, [visible, historyVersion]);
 
   async function loadOlder() {
     if (!hasOlder || historyLoading || clearingHistory || !turns.length) return;
@@ -344,7 +467,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     try {
       const before = turns.find(turn => typeof turn.id === "number")?.id;
       if (typeof before !== "number") return;
-      const result = await client.chatHistory(before);
+      const result = await client.chatHistory(before, activeSessionId);
       if (read !== historyRead.current) return;
       if (log.current && result.turns.length) prependScroll.current = { height: log.current.scrollHeight, top: log.current.scrollTop };
       setTurns(current => [...result.turns, ...current]);
@@ -534,6 +657,40 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     const sentImage = background ? null : image;
     const sentAttachment = background ? null : attachment;
     if (!historyReady || clearingHistory || (!content.trim() && !sentImage && !sentAttachment) || request.current || (!background && imageBusy)) return;
+    const trimmedSlash = !background && !sentImage && !sentAttachment ? content.trim().toLowerCase() : "";
+    if (trimmedSlash === "/new") {
+      setText("");
+      await createNewSession();
+      return;
+    }
+    if (trimmedSlash === "/clear") {
+      setText("");
+      try {
+        await client.clearChatHistory(activeSessionId);
+        setTurns([]);
+        setHasOlder(false);
+        setTraceSteps([]);
+        setTraceResult("");
+      } catch (reason) {
+        setError(platformErrorMessage(reason, "无法清空当前会话记录"));
+      }
+      return;
+    }
+    if (trimmedSlash === "/compact") {
+      setText("");
+      setForceCompactNext(true);
+      setTurns(current => [...current, { id: crypto.randomUUID(), user: "/compact", reply: "已开启下一轮上下文精简模式，下一条消息将仅保留最近 3 轮对话。", local: true }]);
+      return;
+    }
+    if (trimmedSlash === "/open") {
+      setText("");
+      if (workspacePath) {
+        await openArtifactPath(workspacePath, false);
+      } else {
+        setError("尚未绑定工作区，请先点击下方权限菜单选择工作区目录。");
+      }
+      return;
+    }
     const userMessage = {
       role: "user" as const,
       text: content.trim() || (sentImage ? "请看看这张图片。" : `请查看附件：${sentAttachment?.name ?? ""}`),
@@ -615,35 +772,9 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       }
       if (!service) throw new Error("请先在 AI 设置中配置聊天服务，或输入“查资料”查看本地查询用法。");
       setWaitingForModel(true);
-      const requestsShell = !sentImage && settings.voice.shellEnabled && /(?:执行|运行|打开|查询|查看|列出|创建|新建|写入|删除).{0,24}(?:命令|cmd|powershell|文件|文件夹|程序|电脑|本机)/i.test(userMessage.text);
-      if (requestsShell) {
-        const intent = await client.voiceIntent(id, service, userMessage.text, true);
-        if (!mounted.current || request.current !== id) return;
-        if (intent.action === "shell" && intent.command) {
-          if (settings.agentAccessMode === "full") {
-            setActionExecuting(true);
-            try {
-              const result = await client.shellCommand(intent.command);
-              const status = result.timedOut ? "命令执行超时" : result.exitCode === 0 ? "命令执行完成" : `命令退出，退出码 ${result.exitCode}`;
-              const output = result.output.trim();
-              setTurns(current => [...current, { id: crypto.randomUUID(), user: userMessage.text, reply: `${status}${output ? `。\n\n${output.slice(0, 4000)}${output.length > 4000 ? "\n…（输出已截断）" : ""}` : "，命令没有输出。"}`, local: true, failed: result.exitCode !== 0 || result.timedOut }]);
-            } catch (reason) {
-              setTurns(current => [...current, { id: crypto.randomUUID(), user: userMessage.text, reply: platformErrorMessage(reason, "本机操作执行失败"), local: true, failed: true }]);
-            } finally { setActionExecuting(false); setBusy(false); setPendingMessage(null); }
-            return;
-          }
-          setPendingAction({ kind: "shell", command: intent.command, summary: intent.summary || "桌宠建议执行本机命令", userText: userMessage.text });
-          setTurns(current => [...current, { id: crypto.randomUUID(), user: userMessage.text, reply: `待确认的本机命令：\n${intent.command}\n\n请在 90 秒内点击确认或取消；不确认不会执行。`, local: true }]);
-          setPendingMessage(null);
-          return;
-        }
-      }
       let receivedSpeechDelta = false;
       let queuedSpeech = false;
-      const wantsDesktopHtml = !sentImage && requestsDesktopHtml(userMessage.text);
-      const modelMessage = wantsDesktopHtml
-        ? `${userMessage.text}\n\n请直接生成精简、可运行的 HTML5 单文件网页，所有 CSS 和 JavaScript 内嵌，控制在 12000 个字符内，并提供一个完整的 html 代码块，不要只给片段或保存说明。`
-        : userMessage.text;
+      const modelMessage = userMessage.text;
       const receiveDelta = (delta: string) => {
         if (!mounted.current || request.current !== id) return;
         setStreamedReply(previous => previous + delta);
@@ -659,20 +790,37 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       };
       const receiveEvent = (event: PetChatStreamEvent) => {
         if (!mounted.current || request.current !== id) return;
-        if (event.step) setTraceSteps(current => {
-          const existing = current.findIndex(step => step.id === event.step!.id);
-          if (existing < 0) return [...current, event.step!];
-          const next = [...current]; next[existing] = event.step!; return next;
-        });
+        if (event.approval) {
+          setPendingApproval(event.approval);
+        }
+        if (event.step) {
+          setPendingApproval(null);
+          setTraceSteps(current => {
+            const existing = current.findIndex(step => step.id === event.step!.id);
+            if (existing < 0) return [...current, event.step!];
+            const next = [...current];
+            const prev = next[existing];
+            next[existing] = {
+              ...prev,
+              ...event.step!,
+              detail: event.step!.detail ?? prev.detail,
+              output: event.step!.output ?? prev.output,
+              state: event.step!.output && !event.step!.detail ? prev.state : event.step!.state,
+            };
+            return next;
+          });
+        }
         if (event.status) {
           setHarnessStatus(event.status);
           if (event.status.startsWith("已创建桌面文件：")) harnessCreatedFile.current = event.status.slice("已创建桌面文件：".length);
         }
         if (event.text) receiveDelta(event.text);
       };
+      const shouldCompact = forceCompactNext;
+      if (shouldCompact) setForceCompactNext(false);
       let turn: PetChatTurn;
       try {
-        turn = await client.chatStream(id, service, modelMessage, receiveEvent, sentImage || undefined, selectedModel, false, false, sentAttachment || undefined);
+        turn = await client.chatStream(id, service, modelMessage, receiveEvent, sentImage || undefined, selectedModel, shouldCompact, false, sentAttachment || undefined, activeSessionId);
       } catch (firstError) {
         const detail = platformErrorMessage(firstError, "");
         if (!/模型响应超过本地 4 MiB 接收上限|AI上下文超过模型限制|上下文.{0,8}(?:超限|过长)|context.{0,12}(?:length|limit|too large)|maximum context|too many tokens|prompt is too long/i.test(detail)) throw firstError;
@@ -682,7 +830,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
         speakBuffer.current = "";
         if (receivedSpeechDelta) { stopSpeakQueue(); receivedSpeechDelta = false; queuedSpeech = false; }
         try {
-          turn = await client.chatStream(id, service, modelMessage, receiveEvent, sentImage || undefined, selectedModel, true, responseTooLarge, sentAttachment || undefined);
+          turn = await client.chatStream(id, service, modelMessage, receiveEvent, sentImage || undefined, selectedModel, true, responseTooLarge, sentAttachment || undefined, activeSessionId);
         } catch (retryError) {
           throw new Error(`${responseTooLarge ? "限制回复长度并压缩上下文后" : "压缩上下文后"}重试仍失败：${platformErrorMessage(retryError, "请缩短问题后重试")}`);
         } finally { setCompressionRetry(null); }
@@ -690,11 +838,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       if (mounted.current && request.current === id) {
         if (settings.harnessTraceEnabled) setTraceResult(turn.reply);
         setTurns(current => [...current, { ...turn, user: userMessage.text, ...(sentAttachment ? { attachment: sentAttachment } : {}) }]);
-        if (wantsDesktopHtml && !harnessCreatedFile.current) {
-          const html = extractHtmlDocument(turn.reply);
-          if (html) await saveDesktopHtml(html);
-          else setTurns(current => [...current, { id: crypto.randomUUID(), user: "创建桌面 HTML 文件", reply: "模型没有返回完整 HTML 文档，未创建文件。可以让它重新生成完整 HTML。", local: true, failed: true }]);
-        }
+        void refreshSessions();
         speakQueue.current.replyKey = `${turn.id}-assistant`;
         setAutomaticReplyKey(key => key === "pending-reply" ? `${turn.id}-assistant` : key);
         if (suppressedSpeech.current !== id) {
@@ -717,7 +861,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       }
     } finally {
       if (lookupRequest.current === id) lookupRequest.current = null;
-      if (mounted.current && request.current === id) { request.current = null; setPendingMessage(null); setBusy(false); setWaitingForModel(false); setStreamedReply(""); setHarnessStatus(""); harnessCreatedFile.current = ""; if (visibleRef.current) input.current?.focus(); }
+      if (mounted.current && request.current === id) { request.current = null; setPendingMessage(null); setPendingApproval(null); setBusy(false); setWaitingForModel(false); setStreamedReply(""); setHarnessStatus(""); harnessCreatedFile.current = ""; if (visibleRef.current) input.current?.focus(); }
     }
   }
   async function startRecording() {
@@ -789,6 +933,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       return;
     }
     try {
+      setPendingApproval(null);
       await client.cancelChat(id);
       if (mounted.current && request.current === id) setWaitingForModel(false);
     } catch (e) { if (mounted.current) setError(platformErrorMessage(e)); }
@@ -831,29 +976,10 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     <span>{selectedModel || (loaded ? "选择模型" : "读取中…")}</span><ChevronDown size={13} aria-hidden="true" />
   </button>;
   const serviceControls = <div className="pet-chat-service">{modelButton}</div>;
-  const messages = turns.flatMap<PetChatMessage & { key: string; local?: boolean; failed?: boolean }>(turn => [
+  const messages = turns.flatMap<PetChatMessage & { key: string; local?: boolean; failed?: boolean; artifacts?: string[] }>(turn => [
     { key: `${turn.id}-user`, role: "user", text: turn.user, image: turn.image, attachment: turn.attachment },
-    { key: `${turn.id}-assistant`, role: "assistant", text: turn.reply, local: turn.local, failed: turn.failed },
+    { key: `${turn.id}-assistant`, role: "assistant", text: turn.reply, local: turn.local, failed: turn.failed, artifacts: turn.artifacts },
   ]);
-  async function saveDesktopHtml(content: string) {
-    const traceId = 100;
-    if (settings.harnessTraceEnabled) setTraceSteps(current => [...current, { id: traceId, tool: "create_desktop_html", title: "保存 HTML 到桌面", state: "running" }]);
-    try {
-      const name = await client.createDesktopHtml(content);
-      if (settings.harnessTraceEnabled) {
-        setTraceSteps(current => current.map(step => step.id === traceId ? { ...step, state: "completed", detail: `已保存：${name}` } : step));
-        setTraceResult(`HTML 已保存到桌面：${name}`);
-      }
-      if (mounted.current && visibleRef.current) setTurns(current => [...current, { id: crypto.randomUUID(), user: "本机文件操作", reply: `已直接保存到桌面：${name}`, local: true }]);
-    } catch (reason) {
-      const message = platformErrorMessage(reason, "创建桌面 HTML 文件失败");
-      if (settings.harnessTraceEnabled) {
-        setTraceSteps(current => current.map(step => step.id === traceId ? { ...step, state: "failed", detail: message } : step));
-        setTraceResult(`执行失败：${message}`);
-      }
-      if (mounted.current && visibleRef.current) setTurns(current => [...current, { id: crypto.randomUUID(), user: "创建桌面 HTML 文件", reply: message, local: true, failed: true }]);
-    }
-  }
   if (pendingMessage) {
     messages.push({ key: "pending", ...pendingMessage });
     if (streamedReply.trim()) messages.push({ key: "pending-reply", role: "assistant", text: streamedReply });
@@ -880,6 +1006,27 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       onSave={onSettingsSave} onVoicePreview={onVoicePreview} onTry={prompt => { voiceDraft.current = null; setText(previous => previous.trim() ? `${previous}\n${prompt}` : prompt); onPageChange("chat"); }} />}
     <div hidden={page !== "chat"} ref={root} className={`pet-chat${dropActive ? " is-file-drag-over" : ""}`} data-trace-visible={settings.harnessTraceEnabled || undefined} onDragOver={e => { if (Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDropActive(!busy && !voiceInputActive); } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false); }} onDrop={e => { if (runningInTauri) { e.preventDefault(); return; } const files = Array.from(e.dataTransfer.files); if (!files.length) return; e.preventDefault(); setDropActive(false); if (busy || voiceInputActive) return; if (files.length !== 1) { setError("请一次拖入一个文件。"); return; } const file = files[0]; if (file.type.startsWith("image/")) addImage(file); else void addDocumentFile(file); }}>
     <div className="pet-chat-main">
+    <div className="pet-chat-session-bar" role="toolbar" aria-label="会话切换">
+      <div className="pet-chat-session-control" ref={sessionControlRef}>
+        <button type="button" className="pet-chat-session-trigger" aria-haspopup="menu" aria-expanded={sessionMenuOpen} disabled={busy} onClick={() => setSessionMenuOpen(v => !v)}>
+          <span>{activeSessionTitle}</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </button>
+        {sessionMenuOpen && <div className="pet-chat-session-menu" role="menu" aria-label="历史会话">
+          <p>切换会话</p>
+          {(sessions.length ? sessions : [{ id: "default", title: "默认对话", workspacePath: "", updatedAt: 0 }]).map(item => (
+            <div key={item.id} className={`pet-chat-session-item${item.id === activeSessionId ? " is-active" : ""}`}>
+              <button type="button" role="menuitemradio" aria-checked={item.id === activeSessionId} onClick={() => { setSessionMenuOpen(false); void switchSession(item.id); }}>
+                <span><strong>{item.title}</strong>{item.workspacePath && <small>{item.workspacePath.split(/[\\/]/).pop()}</small>}</span>
+                {item.id === activeSessionId && <Check size={13} aria-hidden="true" />}
+              </button>
+              {item.id !== "default" && <button type="button" className="pet-chat-session-del" title="删除会话" aria-label={`删除会话 ${item.title}`} onClick={e => { e.stopPropagation(); setSessionMenuOpen(false); void client.deleteChatSession(item.id).then(() => { setSessions(cur => cur.filter(s => s.id !== item.id)); if (activeSessionId === item.id) setActiveSessionId("default"); }).catch(reason => setError(platformErrorMessage(reason, "无法删除会话"))); }}><Trash2 size={12} aria-hidden="true" /></button>}
+            </div>
+          ))}
+        </div>}
+      </div>
+      <button type="button" className="pet-chat-session-new" disabled={busy} title="新建独立会话（/new）" aria-label="新建会话" onClick={() => { setSessionMenuOpen(false); void createNewSession(); }}><MessageSquarePlus size={13} aria-hidden="true" /><span>新会话</span></button>
+    </div>
     {error && <p className="pet-chat-error" role="alert">{error}</p>}
     <div className="pet-chat-log" ref={log} role="log" aria-label="与宠物的聊天记录" aria-live="polite"
       onScroll={event => {
@@ -889,16 +1036,32 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       }}>
       {hasOlder && <button type="button" className="pet-chat-pill pet-chat-load-older" disabled={historyLoading} onClick={() => void loadOlder()}>{historyLoading ? "读取中…" : "查看更早的消息"}</button>}
       {!historyReady && !historyLoading && <button type="button" className="pet-chat-pill" onClick={() => setHistoryRetry(value => value + 1)}>重试读取聊天记录</button>}
-      {!hasOlder && historyReady &&
+      {!hasOlder && historyReady && messages.length === 0 &&
       <div className="pet-chat-message assistant pet-chat-welcome">
-        <p>你好，我是{petAppearances[appearance].label}。可以试试“查备忘录 项目交接”或“查资料”。</p>
+        <p>你好，我是{petAppearances[appearance].label}。可以帮你写代码、执行命令、整理桌面文件，或查询云枢资产。</p>
+        <div className="pet-chat-quick-prompts" aria-label="快捷示例">
+          {["分析当前工作区结构", "帮我写个网页小游戏", "查云枢即将到期的证书"].map(prompt => (
+            <button key={prompt} type="button" className="pet-chat-quick-chip" disabled={busy || !loaded} onClick={() => void sendText(prompt)}>{prompt}</button>
+          ))}
+        </div>
         {loaded && !services.length && <button type="button" className="pet-chat-pill" onClick={() => onPageChange("general")}>设置聊天服务</button>}
       </div>}
       {messages.map(message => <div key={message.key} className={`pet-chat-message ${message.role}${message.failed ? " is-failed" : ""}`}>
         <span className="pet-chat-input-label">{message.role === "user" ? "你" : petAppearances[appearance].label}</span>
         {message.image && <img className="pet-chat-message-image" src={message.image} alt="本次消息附带的图片" />}
         {message.attachment && <details className="pet-chat-attachment"><summary>附件：{message.attachment.name}{attachmentIsMetadataOnly(message.attachment.text) ? " · 正文未解析" : ""}</summary><pre>{message.attachment.text}</pre></details>}
-        <p data-pet-message-text>{message.text}</p>
+        {message.role === "assistant" && !message.failed ? <PetMarkdown text={message.text} /> : <p data-pet-message-text>{message.text}</p>}
+        {message.artifacts && message.artifacts.length > 0 && <div className="pet-chat-artifacts" aria-label="本次生成或修改的文件">
+          {message.artifacts.map(filePath => {
+            const label = filePath.split(/[\\/]/).pop() || filePath;
+            return <div key={filePath} className="pet-chat-artifact-chip" title={filePath}>
+              <FileCode2 size={13} aria-hidden="true" />
+              <span>{label}</span>
+              <button type="button" onClick={() => void openArtifactPath(filePath, false)} title="用默认应用打开"><ExternalLink size={12} aria-hidden="true" />打开</button>
+              <button type="button" onClick={() => void openArtifactPath(filePath, true)} title="在文件资源管理器中定位"><FolderOpen size={12} aria-hidden="true" />定位</button>
+            </div>;
+          })}
+        </div>}
         {message.role === "assistant" && <div className="pet-chat-message-meta"><small>{message.failed ? "请求失败" : message.local ? "本地查询" : "AI 生成"}</small>
           {!message.local && voice.enabled && voice.speak && !quiet && <button type="button" className="pet-chat-replay"
             data-speaking={speakingReplyKey === message.key || undefined} aria-label={speakingReplyKey === message.key ? "正在朗读这条回复" : "朗读这条回复"}
@@ -918,6 +1081,16 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
         </div>
       </section>}
     </div>
+    {pendingApproval && <div className="pet-chat-tool-proposal" role="alertdialog" aria-label={`等待批准：${pendingApproval.title}`}>
+      <strong><ShieldAlert size={14} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: 5 }} />{pendingApproval.title} · {pendingApproval.summary}</strong>
+      {pendingApproval.preview && <pre>{pendingApproval.preview}</pre>}
+      <input type="text" className="pet-chat-approval-reason" value={approvalDenyReason} disabled={approvalBusy} maxLength={200} placeholder="拒绝原因（可选，点击拒绝后将反馈给模型调整方案）" onChange={e => setApprovalDenyReason(e.target.value)} />
+      <div className="pet-chat-tool-actions">
+        <button type="button" disabled={approvalBusy} onClick={() => void resolveAgentApproval("deny")}>拒绝</button>
+        <button type="button" disabled={approvalBusy} onClick={() => void resolveAgentApproval("allow_session")}>本轮允许同类</button>
+        <button type="button" className="primary" disabled={approvalBusy} onClick={() => void resolveAgentApproval("allow_once")}>允许本次</button>
+      </div>
+    </div>}
     {editingFile && <div className="pet-chat-image-editor"><AiImageEditor initialFile={editingFile} onCancel={() => { imageEpoch.current++; setEditingFile(null); }} onPrepared={prepared => { setImage(prepared); setEditingFile(null); input.current?.focus(); }} /></div>}
     <form className="pet-chat-composer" data-voice-active={voiceInputActive || undefined} data-listening={listening || undefined} onSubmit={e => { e.preventDefault(); submitComposer(); }}>
       {image && <div className="pet-chat-image-preview"><img src={image.dataUrl} alt="待发送的处理后图片" /><span>已准备图片<small>随本条消息发送</small></span><button type="button" aria-label="移除待发送图片" title="移除图片" disabled={busy} onClick={() => setImage(null)}><X size={14} /></button></div>}
@@ -927,6 +1100,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
           <span className="pet-chat-status-dot" aria-hidden="true" />
           <span>{liveStatus.label}</span>
           {recording && <span aria-hidden="true">· {recordSeconds}s</span>}
+          <span className="pet-chat-context-length" aria-label={`当前上下文约 ${contextCharacters.toLocaleString()} 字`} title="按当前会话最近对话、当前输入和角色提示词估算；图片不计入，字符数不等于模型 Token 数。">· {contextCharacters.toLocaleString()} 字</span>
         </div>
         <div className="pet-chat-status-actions">
           <label className="pet-chat-listening-toggle" title={!voice.enabled ? "请先在桌宠设置中启用语音对话" : "开关常驻麦克风监听和语音唤醒"}>
@@ -939,24 +1113,33 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       <label className="pet-chat-input-label" htmlFor="pet-chat-input">和宠物说句话</label><textarea id="pet-chat-input" ref={input} rows={2} maxLength={2000} disabled={busy || imageBusy || voiceInputActive} value={showingVoiceDraft ? voiceDraftText : text} onChange={e => { if (showingVoiceDraft) onVoiceDraftCancel(); if (!e.target.value.trim()) voiceDraft.current = null; setText(e.target.value); }} placeholder={voiceInputActive ? "" : "输入问题，也可拖入任意文件"} onPaste={e => { const file = Array.from(e.clipboardData.items).find(item => item.kind === "file")?.getAsFile(); if (file) { e.preventDefault(); if (file.type.startsWith("image/")) addImage(file); else void addDocumentFile(file); } }} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitComposer(); } }} />
       <div className="pet-chat-compose-tools">
         <button type="button" aria-label="添加文件" disabled={busy || imageBusy || voiceInputActive} title="添加图片或文档" onClick={() => fileInput.current?.click()}><Plus size={18} aria-hidden="true" /></button>
-        <div className="pet-chat-access-control">
-          <button type="button" className={`pet-chat-access-trigger${settings.agentAccessMode === "full" ? " is-full" : ""}`} aria-haspopup="menu" aria-expanded={accessMenuOpen} onClick={() => setAccessMenuOpen(value => !value)}>
-            {settings.agentAccessMode === "full" ? <ShieldAlert size={13} aria-hidden="true" /> : null}{settings.agentAccessMode === "full" ? "完全访问" : "请求批准"}<ChevronDown size={12} aria-hidden="true" />
+        <div className="pet-chat-access-control" ref={accessControlRef}>
+          <button type="button" className={`pet-chat-access-trigger${settings.agentAccessMode === "full" ? " is-full" : ""}`} aria-haspopup="menu" aria-expanded={accessMenuOpen} title={workspacePath ? `当前工作区：${workspacePath}` : "配置本机操作权限与工作区"} onClick={() => setAccessMenuOpen(value => !value)}>
+            {settings.agentAccessMode === "full" ? <ShieldAlert size={13} aria-hidden="true" /> : null}
+            {settings.agentAccessMode === "full" ? "完全访问" : "请求批准"}
+            {workspaceLabel ? ` · ${workspaceLabel}` : ""}
+            <ChevronDown size={12} aria-hidden="true" />
           </button>
-          {accessMenuOpen && <div className="pet-chat-access-menu" role="menu" aria-label="本机操作权限">
+          {accessMenuOpen && <div className="pet-chat-access-menu" role="menu" aria-label="本机操作权限与工作区">
             <p>本机操作权限</p>
             <button type="button" role="menuitemradio" aria-checked={settings.agentAccessMode !== "full"} onClick={() => void setAgentAccessMode("ask")}>
-              <span><strong>请求批准</strong><small>每次执行本机操作前询问</small></span>{settings.agentAccessMode !== "full" && <Check size={14} aria-hidden="true" />}
+              <span><strong>请求批准</strong><small>只读自动放行，写入与执行命令前弹窗审批</small></span>{settings.agentAccessMode !== "full" && <Check size={14} aria-hidden="true" />}
             </button>
             <button type="button" role="menuitemradio" aria-checked={settings.agentAccessMode === "full"} onClick={() => void setAgentAccessMode("full")}>
-              <span><strong>完全访问</strong><small>自动执行已接入的操作；高危命令仍会拦截</small></span>{settings.agentAccessMode === "full" && <Check size={14} aria-hidden="true" />}
+              <span><strong>完全访问</strong><small>自动执行工作区与桌面操作；高危命令仍会拦截</small></span>{settings.agentAccessMode === "full" && <Check size={14} aria-hidden="true" />}
             </button>
+            <p>授权工作区</p>
+            <button type="button" role="menuitem" onClick={() => void pickWorkspaceDir()}>
+              <span><strong><FolderOpen size={13} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: 4 }} />{workspacePath ? `更换：${workspaceLabel}` : "选择项目/工作目录"}</strong><small>{workspacePath || "未绑定（默认仅桌面、文档、下载目录）"}</small></span>
+            </button>
+            {workspacePath && <button type="button" role="menuitem" onClick={() => void clearWorkspaceDir()}>
+              <span><strong>解除工作区绑定</strong><small>恢复默认桌面/文档/下载范围</small></span>
+            </button>}
           </div>}
         </div>
         <button type="button" aria-label={hasWindowsSnipping ? "系统截图" : "粘贴截图"} disabled={busy || imageReading || voiceInputActive || (!hasWindowsSnipping && !visionReady)}
           title={hasWindowsSnipping ? "Windows 截图（Win+Shift+S），截完可用 Ctrl+V 粘贴" : "粘贴剪贴板里的图片"} onClick={captureScreenshot}><ScissorsLineDashed size={17} aria-hidden="true" /></button>
         <div className="pet-chat-compose-actions">
-          <span className="pet-chat-context-length" aria-label={`当前上下文约 ${contextCharacters.toLocaleString()} 字`} title="按最近 9 轮对话、当前输入和角色提示词估算；图片不计入，字符数不等于模型 Token 数。">{contextCharacters.toLocaleString()} 字</span>
           {modelButton}
           {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || !voiceStatus)} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={17} aria-hidden="true" /></button>}
           {busy && <button type="button" className="pet-chat-stop" aria-label="停止生成" title="停止生成" onClick={() => void stop()}><Square size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>}
@@ -969,8 +1152,14 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     {settings.harnessTraceEnabled && <section className="pet-chat-trace-panel" role="region" aria-label="本轮执行步骤" aria-live="polite">
       <header><strong><ListChecks size={15} aria-hidden="true" />执行步骤</strong><span>{busy ? "进行中" : "最近一轮"}</span></header>
       {traceTask && <p className="pet-chat-trace-task" title={traceTask}>{traceTask}</p>}
-      <ol>{traceSteps.map(step => <li key={step.id} data-state={step.state}><span className="pet-chat-trace-marker" aria-hidden="true">{step.state === "completed" ? <Check size={12} /> : step.state === "failed" ? <X size={12} /> : <i />}</span><div><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}</div></li>)}</ol>
-      {!traceSteps.length && <p className="pet-chat-trace-empty">{busy ? "等待模型选择下一步操作…" : "发送指令后，这里会逐条显示工具操作。"}</p>}
+      <ol>{traceSteps.map(step => <li key={step.id} data-state={step.state}><span className="pet-chat-trace-marker" aria-hidden="true">{step.state === "completed" ? <Check size={12} /> : step.state === "failed" ? <X size={12} /> : <i />}</span><div><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}{step.output && <details className="pet-chat-trace-output"><summary>查看详情</summary><pre>{step.output}</pre></details>}</div></li>)}</ol>
+      {!traceSteps.length && <div className="pet-chat-trace-empty">
+        <p>{busy ? "等待模型选择下一步操作…" : "发送指令后，这里会逐条显示工具调用与执行输出。"}</p>
+        <div className="pet-chat-trace-hints">
+          <div className="pet-chat-trace-hint-row"><strong>工作区</strong><span>{workspacePath || "桌面 / 文档 / 下载"}</span></div>
+          <div className="pet-chat-trace-hint-row"><strong>快捷指令</strong><div className="pet-chat-trace-cmds"><span><code>/new</code> 新会话</span><span><code>/open</code> 打开目录</span><span><code>/compact</code> 精简上下文</span></div></div>
+        </div>
+      </div>}
       {traceResult && <section className="pet-chat-trace-result"><strong>{busy ? "当前状态" : traceResult.startsWith("执行失败：") ? "执行失败" : "最终结果"}</strong><p>{traceResult.slice(0, 500)}{traceResult.length > 500 ? "…" : ""}</p></section>}
     </section>}
     </div>

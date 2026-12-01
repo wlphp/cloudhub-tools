@@ -104,11 +104,11 @@ export function PetWindow() {
   const [chatPage, setChatPage] = useState<PetChatPage>("chat");
   const [chatPinned, setChatPinned] = useState(true);
   const [chatMaximized, setChatMaximized] = useState(false);
-  const [chatTraceSplit, setChatTraceSplit] = useState(400);
+  const [chatTraceSplit, setChatTraceSplit] = useState(520);
   const [chatTraceWidth, setChatTraceWidth] = useState<number | null>(null);
   const chatCard = useRef<HTMLElement>(null);
   const chatTraceSplitDrag = useRef<{ pointerId: number; clientX: number; split: number } | null>(null);
-  const maxChatTraceSplit = Math.max(400, window.innerWidth - 320);
+  const maxChatTraceSplit = Math.max(400, window.innerWidth - 260);
   /// 标题栏右键快捷菜单：记录指针位置，菜单项复用同一套聊天操作。
   const [chatMenu, setChatMenu] = useState<{ x: number; y: number; copyText?: string } | null>(null);
   const [copyNotice, setCopyNotice] = useState("");

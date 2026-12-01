@@ -1260,8 +1260,9 @@ body.theme-light .ag-dialog {
 /* ── Floating 4-target Switch Popover (Antigravity / IDE / JEB / AGY CLI) ── */
 .ag-switch-popover {
   z-index: 10060;
-  display: inline-flex;
-  align-items: stretch;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(4, 80px);
   gap: 6px;
   padding: 6px;
   border: 1px solid var(--jb-border, #e5e7eb);
@@ -1289,18 +1290,26 @@ body.theme-light .ag-switch-popover {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-width: 52px;
-  height: 48px;
-  padding: 6px 10px;
+  width: 100%;
+  min-width: 0;
+  height: 50px;
+  padding: 5px 4px;
   border: 1px solid transparent;
   border-radius: 9px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
   cursor: pointer;
   box-shadow: none;
   transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.ag-switch-opt > span {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ag-switch-opt:hover:not(:disabled) {
@@ -1384,6 +1393,20 @@ body.theme-light .ag-switch-opt.is-cli {
 
 body.theme-light .ag-switch-active-dot {
   border-color: #ffffff;
+}
+
+/* 窄屏（含移动端 H5 调试）改为 2x2 等宽网格，保证四个目标名称完整可见且不被视口裁切 */
+@media (max-width: 520px) {
+  .ag-switch-popover {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: calc(100vw - 16px);
+  }
+
+  .ag-switch-opt {
+    height: 48px;
+    padding: 5px 6px;
+    font-size: 11px;
+  }
 }
 
 .ag-page button.ag-act-refresh {

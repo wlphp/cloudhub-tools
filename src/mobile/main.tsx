@@ -2,6 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { MobileApp } from "./MobileApp";
 import { StartupSplash } from "../features/app/StartupSplash";
+import { AppErrorBoundary } from "../shared/AppErrorBoundary";
+import { installPreloadRecovery } from "../shared/preloadRecovery";
 import { readUiTheme } from "../features/app/constants";
 import { preferencesClient } from "../platform/clients/preferences";
 import "./mobile-actions.css";
@@ -41,4 +43,6 @@ function MobileBootstrap() {
   return showSplash ? <StartupSplash onComplete={() => setShowSplash(false)} /> : <MobileApp />;
 }
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode><MobileBootstrap /></React.StrictMode>);
+installPreloadRecovery();
+
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode><AppErrorBoundary><MobileBootstrap /></AppErrorBoundary></React.StrictMode>);

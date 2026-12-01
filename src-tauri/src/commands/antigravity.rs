@@ -351,93 +351,32 @@ fn normalize_tier(raw: Option<&str>) -> String {
     }
 }
 
-fn detect_local_cli_email() -> Option<String> {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(std::path::PathBuf::from)?;
-    let gemini_dir = home.join(".gemini");
-
-    // 1) Antigravity CLI (agy / jetski standalone)
-    let jetski_path = gemini_dir.join("jetski-standalone-oauth-token");
-    if let Ok(raw) = std::fs::read_to_string(&jetski_path) {
-        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-            if let Some(email) = val
-                .get("id_token_email")
-                .or_else(|| val.get("email"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return Some(email.to_string());
-            }
+fn match_local_identity(
+    identity: &super::antigravity_switch::LocalClientIdentity,
+    rt_to_id: &HashMap<String, i64>,
+    email_to_id: &HashMap<String, i64>,
+) -> Option<i64> {
+    if let Some(rt) = identity
+        .refresh_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(&aid) = rt_to_id.get(rt) {
+            return Some(aid);
         }
     }
-
-    // 2) Gemini CLI google_accounts.json
-    let accounts_path = gemini_dir.join("google_accounts.json");
-    if let Ok(raw) = std::fs::read_to_string(&accounts_path) {
-        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-            if let Some(email) = val
-                .get("active")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return Some(email.to_string());
-            }
+    if let Some(email) = identity
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(&aid) = email_to_id.get(&email.to_ascii_lowercase()) {
+            return Some(aid);
         }
     }
-
-    // 3) Fallback: oauth_creds.json email field
-    let oauth_path = gemini_dir.join("oauth_creds.json");
-    if let Ok(raw) = std::fs::read_to_string(&oauth_path) {
-        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-            if let Some(email) = val
-                .get("email")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return Some(email.to_string());
-            }
-        }
-    }
-
     None
-}
-
-fn detect_local_jeb_email() -> Option<String> {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(std::path::PathBuf::from)?;
-    let acp_path = home.join(".gemini").join("antigravity-acp").join("acp_token.json");
-    let raw = std::fs::read_to_string(acp_path).ok()?;
-    let val = serde_json::from_str::<Value>(&raw).ok()?;
-    val.get("email")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-}
-
-fn detect_local_ide_email(target: &str) -> Option<String> {
-    let db_path = antigravity_client_file(target, "state.vscdb");
-    let db_path = db_path.as_ref()?;
-    let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    let raw: String = conn
-        .query_row(
-            "SELECT value FROM ItemTable WHERE key = 'antigravityAuthStatus'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()??;
-    let val = serde_json::from_str::<Value>(&raw).ok()?;
-    val.get("email")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
 }
 
 fn read_state(conn: &Connection) -> Result<AntigravityState, String> {
@@ -509,39 +448,74 @@ fn read_state(conn: &Connection) -> Result<AntigravityState, String> {
         .map_err(|error| format!("读取 Antigravity 账号列表失败: {error}"))?;
 
     let mut accounts = Vec::new();
+    let mut rt_to_id: HashMap<String, i64> = HashMap::new();
     for item in rows {
         accounts.push(item.map_err(|error| format!("解析 Antigravity 账号记录失败: {error}"))?);
     }
 
-    // 实时比对本机 CLI / JetBrains ACP / IDE 实际登录账号，自动同步高亮与标识
+    // 读取各账号 refresh_token 建立反查索引，优先按 refresh_token 精确匹配本机真实客户端登录态
+    if let Ok(mut rt_stmt) =
+        conn.prepare("SELECT id, refresh_token_ciphertext FROM antigravity_accounts")
+    {
+        if let Ok(rt_rows) = rt_stmt.query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        }) {
+            for row in rt_rows.flatten() {
+                if let Ok(plain) = decrypt_secret(&row.1) {
+                    let trimmed = plain.trim();
+                    if !trimmed.is_empty() {
+                        rt_to_id.entry(trimmed.to_string()).or_insert(row.0);
+                    }
+                }
+            }
+        }
+    }
+
+    // 实时比对本机 CLI / JetBrains ACP / IDE / Antigravity 实际登录账号，自动同步高亮与标识
     let email_to_id: HashMap<String, i64> = accounts
         .iter()
         .map(|acc| (acc.email.trim().to_ascii_lowercase(), acc.id))
         .collect();
 
-    if let Some(cli_email) = detect_local_cli_email() {
-        if let Some(&aid) = email_to_id.get(&cli_email.to_ascii_lowercase()) {
+    let keyring_identity = super::antigravity_switch::read_system_keyring_identity().ok();
+
+    if let Some(cli_id) = super::antigravity_switch::detect_cli_dedicated_file_identity()
+        .or_else(|| keyring_identity.clone())
+        .or_else(super::antigravity_switch::detect_cli_fallback_identity)
+    {
+        if let Some(aid) = match_local_identity(&cli_id, &rt_to_id, &email_to_id) {
             target_current_ids.insert("cli".to_string(), aid);
         } else {
             target_current_ids.remove("cli");
         }
     }
 
-    if let Some(jeb_email) = detect_local_jeb_email() {
-        if let Some(&aid) = email_to_id.get(&jeb_email.to_ascii_lowercase()) {
+    if let Some(jeb_id) = super::antigravity_switch::detect_acp_identity() {
+        if let Some(aid) = match_local_identity(&jeb_id, &rt_to_id, &email_to_id) {
             target_current_ids.insert("jeb".to_string(), aid);
         } else {
             target_current_ids.remove("jeb");
         }
     }
 
-    for target in ["antigravity", "ide"] {
-        if let Some(email) = detect_local_ide_email(target) {
-            if let Some(&aid) = email_to_id.get(&email.to_ascii_lowercase()) {
-                target_current_ids.insert(target.to_string(), aid);
+    if let Some(ide_db) = antigravity_client_file("ide", "state.vscdb") {
+        if let Some(ide_id) = super::antigravity_switch::detect_vscdb_identity(&ide_db) {
+            if let Some(aid) = match_local_identity(&ide_id, &rt_to_id, &email_to_id) {
+                target_current_ids.insert("ide".to_string(), aid);
             } else {
-                target_current_ids.remove(target);
+                target_current_ids.remove("ide");
             }
+        }
+    }
+
+    let classic_identity = antigravity_client_file("antigravity", "state.vscdb")
+        .and_then(|db| super::antigravity_switch::detect_vscdb_identity(&db))
+        .or_else(|| keyring_identity.clone());
+    if let Some(classic_id) = classic_identity {
+        if let Some(aid) = match_local_identity(&classic_id, &rt_to_id, &email_to_id) {
+            target_current_ids.insert("antigravity".to_string(), aid);
+        } else {
+            target_current_ids.remove("antigravity");
         }
     }
 
@@ -576,11 +550,11 @@ fn account_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, Strin
     builder.build().map_err(|_| "创建 HTTP 客户端失败".into())
 }
 
-async fn exchange_refresh_token(
+async fn exchange_refresh_token_with_id(
     client: &reqwest::Client,
     refresh_token: &str,
     client_key: Option<&str>,
-) -> Result<(String, i64, String), String> {
+) -> Result<(String, i64, String, Option<String>), String> {
     let enterprise = (
         "antigravity_enterprise",
         decode_credential(CLIENT_ID_B64),
@@ -621,7 +595,13 @@ async fn exchange_refresh_token(
                             .get("expires_in")
                             .and_then(|v| v.as_i64())
                             .unwrap_or(3600);
-                        return Ok((token.to_string(), expires_in, key.to_string()));
+                        let id_token = body
+                            .get("id_token")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        return Ok((token.to_string(), expires_in, key.to_string(), id_token));
                     }
                     last_err = "Google Token 响应缺少 access_token".to_string();
                 } else {
@@ -639,6 +619,16 @@ async fn exchange_refresh_token(
     } else {
         last_err
     })
+}
+
+async fn exchange_refresh_token(
+    client: &reqwest::Client,
+    refresh_token: &str,
+    client_key: Option<&str>,
+) -> Result<(String, i64, String), String> {
+    let (access, expires_in, key, _) =
+        exchange_refresh_token_with_id(client, refresh_token, client_key).await?;
+    Ok((access, expires_in, key))
 }
 
 async fn fetch_userinfo(
@@ -2119,7 +2109,12 @@ pub(crate) async fn antigravity_save_tags(
 fn antigravity_client_file(target: &str, file: &str) -> Option<std::path::PathBuf> {
     let folders: &[&str] = match target {
         "antigravity" => &["Antigravity", "antigravity", "Antigravity - Insiders"],
-        "ide" => &["Antigravity IDE", "antigravity-ide", "AntigravityIDE"],
+        "ide" => &[
+            "Antigravity IDE",
+            "antigravity-ide",
+            "antigravity_ide",
+            "AntigravityIDE",
+        ],
         _ => return None,
     };
     let mut roots = Vec::new();
@@ -2493,65 +2488,9 @@ fn normalize_switch_target(raw: &str) -> Result<&'static str, String> {
 }
 
 fn write_json_file_atomically(path: &std::path::Path, value: &Value) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("创建目标配置目录失败: {error}"))?;
-    }
     let payload = serde_json::to_string_pretty(value)
-        .map_err(|error| format!("序列化客户端凭据失败: {error}"))?;
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, payload.as_bytes())
-        .map_err(|error| format!("写入临时凭据文件失败: {error}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, path)
-        .or_else(|_| {
-            let res = std::fs::write(path, payload.as_bytes());
-            let _ = std::fs::remove_file(&tmp);
-            res
-        })
-        .map_err(|error| format!("写入目标凭据文件失败: {error}"))?;
-    Ok(())
-}
-
-fn apply_vscdb_switch(target: &str, email: &str, access_token: &str) -> Result<(bool, String), String> {
-    let db_path = antigravity_client_file(target, "state.vscdb");
-    let Some(db_path) = db_path.as_ref() else {
-        return Ok((
-            false,
-            "已设为当前账号（本机未检测到 Antigravity IDE 的 state.vscdb，仅更新应用内状态）".to_string(),
-        ));
-    };
-    let conn = Connection::open(db_path)
-        .map_err(|error| format!("打开本机 Antigravity state.vscdb 失败（请先关闭正在运行的客户端）: {error}"))?;
-    let existing: Option<String> = conn
-        .query_row(
-            "SELECT value FROM ItemTable WHERE key = 'antigravityAuthStatus'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("读取 state.vscdb 认证状态失败: {error}"))?;
-    let mut obj = existing
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    obj.insert("email".to_string(), Value::String(email.to_string()));
-    if !access_token.is_empty() {
-        obj.insert("apiKey".to_string(), Value::String(access_token.to_string()));
-    }
-    let serialized = serde_json::to_string(&Value::Object(obj))
-        .map_err(|error| format!("序列化认证状态失败: {error}"))?;
-    conn.execute(
-        "INSERT INTO ItemTable(key, value) VALUES('antigravityAuthStatus', ?1)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![serialized],
-    )
-    .map_err(|error| format!("写入 state.vscdb 失败（若客户端正在运行请先退出后重试）: {error}"))?;
-    Ok((true, "已更新本机 Antigravity state.vscdb 认证状态".to_string()))
+        .map_err(|error| format!("序列化客户端配置失败: {error}"))?;
+    super::antigravity_switch::write_bytes_atomically(path, payload.as_bytes())
 }
 
 #[tauri::command]
@@ -2560,46 +2499,65 @@ pub(crate) async fn antigravity_switch_target(
     target: String,
 ) -> PlatformResult<AntigravitySwitchResult> {
     let target_key = normalize_switch_target(&target)?;
-    let (email, refresh_cipher, access_cipher, expires_at, client_key, device_profile_raw) =
-        tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
-            let conn = open_db()?;
-            ensure_schema(&conn)?;
-            conn.query_row(
-                "SELECT email, refresh_token_ciphertext, access_token_ciphertext, expires_at, oauth_client_key, COALESCE(device_profile_json, '{}')
-                 FROM antigravity_accounts WHERE id = ?1",
-                [id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, Option<i64>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                        row.get::<_, String>(5)?,
-                    ))
-                },
-            )
-            .map_err(|_| "未找到指定的 Antigravity 账号".to_string())
-        })
-        .await
-        .map_err(|_| "读取目标账号失败")??;
+    let (
+        email,
+        refresh_cipher,
+        access_cipher,
+        expires_at,
+        mut client_key,
+        device_profile_raw,
+        project_id,
+        proxy_url,
+    ) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let conn = open_db()?;
+        ensure_schema(&conn)?;
+        conn.query_row(
+            "SELECT email, refresh_token_ciphertext, access_token_ciphertext, expires_at,
+                    oauth_client_key, COALESCE(device_profile_json, '{}'), project_id, proxy_url
+             FROM antigravity_accounts WHERE id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            },
+        )
+        .map_err(|_| "未找到指定的 Antigravity 账号".to_string())
+    })
+    .await
+    .map_err(|_| "读取目标账号失败")??;
 
     let refresh_token = decrypt_secret(&refresh_cipher)?;
-    let now_sec = Utc::now().timestamp();
-    let mut access_token = if !access_cipher.trim().is_empty() && expires_at.unwrap_or(0) > now_sec + 120 {
-        decrypt_secret(&access_cipher).unwrap_or_default()
-    } else {
-        String::new()
-    };
-    let mut expiry_sec = expires_at.unwrap_or(now_sec + 3600);
+    if refresh_token.trim().is_empty() {
+        return Err("该账号缺少 Refresh Token，无法切换到本机客户端".into());
+    }
 
-    if access_token.is_empty() && !refresh_token.trim().is_empty() {
-        if let Ok(client) = http_client() {
-            if let Ok((fresh_access, exp_in, fresh_client_key)) =
-                exchange_refresh_token(&client, &refresh_token, client_key.as_deref()).await
+    let now_sec = Utc::now().timestamp();
+    let mut access_token =
+        if !access_cipher.trim().is_empty() && expires_at.unwrap_or(0) > now_sec + 120 {
+            decrypt_secret(&access_cipher).unwrap_or_default()
+        } else {
+            String::new()
+        };
+    let mut expiry_sec = expires_at.unwrap_or(now_sec + 3600);
+    let mut id_token: Option<String> = None;
+
+    if access_token.is_empty() {
+        if let Ok(client) = account_http_client(proxy_url.as_deref()) {
+            if let Ok((fresh_access, exp_in, fresh_client_key, fresh_id_token)) =
+                exchange_refresh_token_with_id(&client, &refresh_token, client_key.as_deref()).await
             {
                 access_token = fresh_access;
                 expiry_sec = Utc::now().timestamp() + exp_in;
+                client_key = Some(fresh_client_key.clone());
+                id_token = fresh_id_token;
                 if let Ok(access_enc) = encrypt_secret(&access_token) {
                     let _ = tauri::async_runtime::spawn_blocking(move || {
                         if let Ok(conn) = open_db() {
@@ -2617,122 +2575,72 @@ pub(crate) async fn antigravity_switch_target(
         }
     }
 
+    // Antigravity / IDE / AGY CLI 均要求有效的 access_token 写入凭据库（JEB 仅需 refresh_token）
+    if target_key != "jeb" && access_token.trim().is_empty() {
+        return Err("刷新账号 Access Token 失败，请检查网络或代理设置后重试".into());
+    }
+
     let email_clone = email.clone();
     let access_clone = access_token.clone();
     let refresh_clone = refresh_token.clone();
+    let id_token_clone = id_token.clone();
+    let project_id_clone = project_id.clone();
+    let client_key_clone = client_key.clone();
     let target_owned = target_key.to_string();
 
     let (applied_to_client, detail) =
         tauri::async_runtime::spawn_blocking(move || -> Result<(bool, String), String> {
-            let home = std::env::var_os("USERPROFILE")
-                .or_else(|| std::env::var_os("HOME"))
-                .map(std::path::PathBuf::from);
+            let parsed_profile =
+                serde_json::from_str::<AntigravityDeviceProfile>(&device_profile_raw)
+                    .ok()
+                    .filter(|p| !p.is_empty());
+            let default_cid = decode_credential(CLIENT_ID_B64);
+            let default_csecret = decode_credential(CLIENT_SECRET_B64);
+            let creds = super::antigravity_switch::SwitchCredentials {
+                email: &email_clone,
+                access_token: &access_clone,
+                refresh_token: &refresh_clone,
+                expiry_sec,
+                id_token: id_token_clone.as_deref(),
+                project_id: project_id_clone.as_deref(),
+                oauth_client_key: client_key_clone.as_deref(),
+                is_gcp_tos: client_key_clone.as_deref() == Some("antigravity_gcp"),
+                service_machine_id: parsed_profile
+                    .as_ref()
+                    .map(|p| p.mac_machine_id.as_str())
+                    .filter(|s| !s.trim().is_empty()),
+                default_client_id: &default_cid,
+                default_client_secret: &default_csecret,
+            };
+
             match target_owned.as_str() {
                 "antigravity" | "ide" => {
-                    let (applied, mut msg) = apply_vscdb_switch(&target_owned, &email_clone, &access_clone)?;
+                    let vscdb_path = antigravity_client_file(&target_owned, "state.vscdb");
+                    let (applied, mut msg) = super::antigravity_switch::switch_desktop_client(
+                        &target_owned,
+                        vscdb_path.as_deref(),
+                        &creds,
+                    )?;
                     if applied {
-                        if let Ok(profile) = serde_json::from_str::<AntigravityDeviceProfile>(&device_profile_raw) {
-                            if !profile.is_empty() {
-                                match apply_device_profile_to_local_storage(&target_owned, &profile) {
-                                    Ok(true) => msg.push_str("，并已同步绑定设备指纹"),
-                                    Ok(false) => msg.push_str("，未找到对应的 storage.json，设备指纹仍待应用"),
-                                    Err(_) => msg.push_str("，设备指纹同步失败，请关闭客户端后重试"),
-                                }
+                        if let Some(ref profile) = parsed_profile {
+                            match apply_device_profile_to_local_storage(&target_owned, profile) {
+                                Ok(true) => msg.push_str("，并已同步绑定设备指纹"),
+                                Ok(false) => msg.push_str("，未找到对应的 storage.json，设备指纹仍待应用"),
+                                Err(_) => msg.push_str("，设备指纹同步失败"),
                             }
                         }
                     }
                     Ok((applied, msg))
                 }
-                "jeb" => {
-                    let Some(h) = home else {
-                        return Ok((false, "无法定位用户主目录，仅更新应用内当前目标状态".to_string()));
-                    };
-                    let acp_path = h.join(".gemini").join("antigravity-acp").join("acp_token.json");
-                    let payload = json!({
-                        "email": email_clone,
-                        "access_token": access_clone,
-                        "refresh_token": refresh_clone,
-                        "token_type": "Bearer",
-                        "expiry_date": expiry_sec * 1000,
-                    });
-                    write_json_file_atomically(&acp_path, &payload)?;
-                    Ok((true, "已写入 JetBrains 插件凭据（~/.gemini/antigravity-acp/acp_token.json）".to_string()))
-                }
+                "jeb" => super::antigravity_switch::switch_jeb_client(&creds),
                 "cli" => {
-                    let Some(h) = home else {
-                        return Ok((false, "无法定位用户主目录，仅更新应用内当前目标状态".to_string()));
-                    };
-                    let gemini_dir = h.join(".gemini");
-                    let cli_path = gemini_dir.join("oauth_creds.json");
-                    let payload = json!({
-                        "email": email_clone,
-                        "access_token": access_clone,
-                        "refresh_token": refresh_clone,
-                        "token_type": "Bearer",
-                        "expiry_date": expiry_sec * 1000,
-                    });
-                    write_json_file_atomically(&cli_path, &payload)?;
-
-                    // 同步更新 ~/.gemini/jetski-standalone-oauth-token (AGY CLI)
-                    let jetski_path = gemini_dir.join("jetski-standalone-oauth-token");
-                    let existing_jetski = std::fs::read_to_string(&jetski_path)
-                        .ok()
-                        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
-                    let auth_method = existing_jetski
-                        .as_ref()
-                        .and_then(|v| v.get("auth_method").and_then(|m| m.as_str()))
-                        .unwrap_or("consumer")
-                        .to_string();
-                    let expiry_rfc3339 = chrono::DateTime::from_timestamp(expiry_sec, 0)
-                        .unwrap_or_else(Utc::now)
-                        .to_rfc3339();
-                    let expires_in = (expiry_sec - Utc::now().timestamp()).max(0);
-                    let jetski_payload = json!({
-                        "token": {
-                            "access_token": access_clone,
-                            "token_type": "Bearer",
-                            "refresh_token": refresh_clone,
-                            "expiry": expiry_rfc3339,
-                            "expires_in": expires_in,
-                        },
-                        "auth_method": auth_method,
-                        "id_token_email": email_clone,
-                        "id_token": "",
-                    });
-                    let _ = write_json_file_atomically(&jetski_path, &jetski_payload);
-
-                    // 同步更新 ~/.gemini/google_accounts.json (Gemini CLI active email)
-                    let ga_path = gemini_dir.join("google_accounts.json");
-                    let existing_ga = std::fs::read_to_string(&ga_path)
-                        .ok()
-                        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
-                    let mut old_list: Vec<String> = existing_ga
-                        .as_ref()
-                        .and_then(|v| v.get("old").and_then(|o| o.as_array()))
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|x| x.as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    if let Some(prev_active) = existing_ga
-                        .as_ref()
-                        .and_then(|v| v.get("active").and_then(|a| a.as_str()))
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&email_clone))
-                    {
-                        if !old_list.iter().any(|x| x.eq_ignore_ascii_case(prev_active)) {
-                            old_list.push(prev_active.to_string());
+                    let (applied, msg) = super::antigravity_switch::switch_cli_client(&creds)?;
+                    if applied {
+                        if let Some(ref profile) = parsed_profile {
+                            let _ = apply_device_profile_to_local_storage("antigravity", profile);
                         }
                     }
-                    old_list.retain(|x| !x.eq_ignore_ascii_case(&email_clone));
-                    let ga_payload = json!({
-                        "active": email_clone,
-                        "old": old_list,
-                    });
-                    let _ = write_json_file_atomically(&ga_path, &ga_payload);
-
-                    Ok((true, "已切换 AGY CLI 账号（已同步 jetski-standalone-oauth-token 与 google_accounts.json）".to_string()))
+                    Ok((applied, msg))
                 }
                 _ => Ok((false, "已切换当前账号".to_string())),
             }

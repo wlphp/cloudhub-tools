@@ -33,7 +33,23 @@ pub fn request(source: &Value, format: ApiFormat) -> Result<Value, String> {
             }
         }
         if !parts.is_empty() || !tools.is_empty() {
-            let mut m = json!({"role":role,"content":if parts.is_empty(){Value::Null}else{json!(parts)}});
+            let content = if parts.is_empty() {
+                Value::Null
+            } else if parts.iter().all(|p| p["type"] == "text") {
+                let joined = parts
+                    .iter()
+                    .filter_map(|p| p["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if joined.is_empty() && !tools.is_empty() {
+                    Value::Null
+                } else {
+                    json!(joined)
+                }
+            } else {
+                json!(parts)
+            };
+            let mut m = json!({"role":role,"content":content});
             if !tools.is_empty() { m["tool_calls"] = json!(tools); }
             chat.push(m);
         }
@@ -147,9 +163,16 @@ pub fn response(v:&Value,format:ApiFormat,model:&str)->Result<Value,String>{
             let c=v["choices"].get(0).ok_or("上游没有返回有效结果")?;
             let m=&c["message"];
             if let Some(t)=m["reasoning_content"].as_str(){content.push(json!({"type":"thinking","thinking":t}));}
-            if let Some(t)=m["content"].as_str(){content.push(json!({"type":"text","text":t}));}
-            for c in m["tool_calls"].as_array().into_iter().flatten(){
-                content.push(json!({"type":"tool_use","id":c["id"],"name":c["function"]["name"],"input":serde_json::from_str::<Value>(c["function"]["arguments"].as_str().unwrap_or("{}")).map_err(|_|"上游工具参数无效")?}));
+            if let Some(t)=m["content"].as_str().filter(|s| !s.is_empty()){content.push(json!({"type":"text","text":t}));}
+            for call in m["tool_calls"].as_array().into_iter().flatten(){
+                let parsed = serde_json::from_str::<Value>(call["function"]["arguments"].as_str().unwrap_or("{}")).map_err(|_| {
+                    if c["finish_reason"] == "length" {
+                        "模型输出达到长度上限，工具参数被截断，请增大最大输出或让助手分段写入"
+                    } else {
+                        "上游工具参数无效"
+                    }
+                })?;
+                content.push(json!({"type":"tool_use","id":call["id"],"name":call["function"]["name"],"input":parsed}));
                 stop="tool_use";
             }
             if c["finish_reason"]=="length"{stop="max_tokens";}

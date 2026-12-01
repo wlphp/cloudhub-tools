@@ -99,3 +99,5 @@ pub mod claude_providers;
 pub mod lan;
 #[cfg(desktop)]
 pub mod antigravity;
+#[cfg(desktop)]
+pub mod antigravity_switch;
