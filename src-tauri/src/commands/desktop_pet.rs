@@ -1051,6 +1051,7 @@ pub async fn pet_chat_clear_history(window: tauri::WebviewWindow, app: tauri::Ap
 }
 
 /// 桌宠聊天流式增量事件：文本片段按 SSE 到达顺序透出，前端负责累积显示与逐句播报。
+#[cfg(desktop)]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PetChatDelta {
@@ -1063,6 +1064,7 @@ pub struct PetChatDelta {
     pub approval: Option<crate::core::pet_agent::approval::ApprovalRequest>,
 }
 
+#[cfg(desktop)]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PetChatTraceStep {
