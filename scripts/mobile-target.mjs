@@ -70,20 +70,19 @@ if (command !== "dev" && command !== "build") {
     });
     viteChild.on("exit", (code, signal) => {
       if (command === "build" && code === 0 && !stopping) {
-        // 桌宠精灵图只服务桌面端窗口；移动端构建把前端资产整体嵌入 libapp.so，
-        // 不剔除会让四张 PNG（约 7.4MB）白白进入 APK。面板在移动端有诚实提示兜底。
+        // 手机端的小小驼聊天页使用羊驼精灵图。其余桌宠形象不随手机端打包。
         try {
-          const distAssets = resolve("dist/assets");
+          const distAssets = resolve("dist-mobile/assets");
           let removed = 0;
           if (existsSync(distAssets)) {
             for (const entry of readdirSync(distAssets)) {
-              if (/(dog|penguin|alpaca|fish)-sprites-[^.]+\.png$/.test(entry)) {
+              if (/^(dog|penguin|fish)-sprites-[^.]+\.png$/.test(entry)) {
                 unlinkSync(join(distAssets, entry));
                 removed += 1;
               }
             }
           }
-          if (removed > 0) console.log(`移动端构建已剔除桌宠精灵图 ${removed} 张，节省约 7.4MB 安装体积。`);
+          if (removed > 0) console.log(`移动端构建已剔除未使用的桌宠精灵图 ${removed} 张。`);
         } catch (error) {
           console.error(`剔除桌宠精灵图失败: ${error instanceof Error ? error.message : String(error)}`);
         }

@@ -29,7 +29,10 @@ const pages = {
   about: "关于桌宠",
 };
 
-export function PetChatSettings({ page, onPageChange, settings, ready, serviceControls, skillsActions, alerts, supportsImages, canTry, canTryLocal, onSave, onTry, onVoicePreview }: {
+export function PetChatSettings({ page, onPageChange, settings, ready, serviceControls, skillsActions, alerts, supportsImages, canTry, canTryLocal, onSave, onTry, onVoicePreview, mobile = false, preview = false, onManageAi }: {
+  mobile?: boolean;
+  preview?: boolean;
+  onManageAi: () => void;
   page: Exclude<PetChatPage, "chat">;
   onPageChange: (page: PetChatPage) => void;
   settings: PetSettings;
@@ -67,7 +70,7 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
 
   return <div className={`pet-chat-settings${page === "alerts" ? " pet-chat-alerts-page" : ""}`}>
     <div className="pet-chat-page-head">
-      <button type="button" aria-label={petChatParentPage(page) === "records" ? "返回记录" : page === "settings" ? "返回聊天" : "返回设置"} onClick={() => onPageChange(petChatParentPage(page))}><ArrowLeft size={20} aria-hidden="true" /></button>
+      <button type="button" aria-label={mobile && page === "calls" ? "返回设置" : petChatParentPage(page) === "records" ? "返回记录" : page === "settings" ? "返回聊天" : "返回设置"} onClick={() => onPageChange(mobile && page === "calls" ? "settings" : petChatParentPage(page))}><ArrowLeft size={20} aria-hidden="true" /></button>
       <h1 ref={title} tabIndex={-1}>{pages[page]}</h1>
     </div>
     {error && <p className="pet-chat-error" role="alert">{error}</p>}
@@ -75,14 +78,16 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
       <div className="pet-chat-settings-profile">
         <PetPortrait appearance={settings.appearance} pose="happy" />
         <strong>{name}</strong>
-        <span>云枢桌面陪伴</span>
+        <span>{mobile ? "云枢助手" : "云枢桌面陪伴"}</span>
       </div>
-      <nav className="pet-chat-settings-group" aria-label="桌宠设置">
+      <nav className="pet-chat-settings-group" aria-label="聊天设置选项">
         <button type="button" onClick={() => onPageChange("general")}><LayoutGrid size={19} aria-hidden="true" />通用设置<ChevronRight size={16} aria-hidden="true" /></button>
+        {mobile ? !preview && <button type="button" onClick={() => onPageChange("calls")}><History size={19} aria-hidden="true" />模型调用记录<ChevronRight size={16} aria-hidden="true" /></button> : <>
         <button type="button" onClick={() => onPageChange("alerts")}><Bell size={19} aria-hidden="true" />查看提醒{alerts.count > 0 && <small className="pet-chat-alert-count">{alerts.count} 项待处理</small>}<ChevronRight size={16} aria-hidden="true" /></button>
         <button type="button" onClick={() => onPageChange("records")}><History size={19} aria-hidden="true" />调用记录<ChevronRight size={16} aria-hidden="true" /></button>
         <button type="button" onClick={() => onPageChange("skills")}><Box size={19} aria-hidden="true" />本机技能<ChevronRight size={16} aria-hidden="true" /></button>
         <button type="button" onClick={() => onPageChange("about")}><Info size={19} aria-hidden="true" />关于桌宠<ChevronRight size={16} aria-hidden="true" /></button>
+        </>}
       </nav>
     </>}
     {page === "records" && <nav className="pet-chat-settings-group" aria-label="桌宠记录">
@@ -110,6 +115,7 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
           </div>
         </div>
       </section>
+      {!mobile && <>
       <section className="pet-chat-settings-section">
         <h2>桌宠形象</h2>
         <div className="pet-chat-appearances" role="group" aria-label="桌宠形象">
@@ -137,11 +143,12 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
           <button type="button" onClick={() => open("petSettings")}>高级设置<ChevronRight size={16} aria-hidden="true" /></button>
         </div>
       </section>
+      </>}
       <section className="pet-chat-settings-section">
         <h2>聊天服务</h2>
         <div className="pet-chat-settings-group">
           {serviceControls}
-          <button type="button" onClick={() => open("aiSettings")}>管理 AI 服务<ChevronRight size={16} aria-hidden="true" /></button>
+          <button type="button" onClick={onManageAi}>管理 AI 服务<ChevronRight size={16} aria-hidden="true" /></button>
         </div>
       </section>
     </>}

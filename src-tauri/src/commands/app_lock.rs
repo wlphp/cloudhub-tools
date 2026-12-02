@@ -180,7 +180,6 @@ fn load_config() -> AppLockConfig {
         .unwrap_or_default()
 }
 
-#[cfg(desktop)]
 pub(crate) fn require_unlocked(app: &tauri::AppHandle, db: &rusqlite::Connection) -> Result<(), String> {
     use rusqlite::OptionalExtension;
     let saved: Option<String> = db.query_row(

@@ -91,7 +91,7 @@ pub mod esa_certificates;
 pub mod desktop_pet;
 #[cfg(mobile)]
 #[path = "desktop_pet.rs"]
-// The mobile module exports only monitor-alert commands; desktop pet APIs are cfg-gated.
+// Mobile shares the monitor-alert engine and chat storage with the desktop companion.
 pub mod monitoring;
 pub mod notes;
 pub mod trash;

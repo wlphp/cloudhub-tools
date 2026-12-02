@@ -1,4 +1,4 @@
-import { Award, ChevronRight, Cloud, Database, FileText, Folder, GitBranch, Globe2, HardDrive, Layers, Monitor, Server, ShieldCheck, Star, Terminal } from "lucide-react";
+import { Award, ChevronRight, Cloud, Database, FileText, MessageCircle, Folder, GitBranch, Globe2, HardDrive, Layers, Monitor, Server, ShieldCheck, Star, Terminal } from "lucide-react";
 import type { Account, LocalAsset } from "../shared/types";
 
 export type MobileFeatureDestination = "accounts" | "assets" | "favorites" | "servers" | "domains" | "storage" | "databases" | "redis" | "certificates" | "ssh" | "panels" | "flow" | "authenticator" | "operationLogs" | "apiLogs";
@@ -28,7 +28,7 @@ const myResourceFeatures = [
   { tab: "assets", title: "边缘安全加速", description: "边缘安全加速资源", keywords: "ESA 边缘安全加速", icon: ShieldCheck },
 ] satisfies { tab: MobileFeatureDestination; title: string; description: string; keywords: string; icon: typeof Folder }[];
 
-export function MobileMorePage({ onNavigate, accounts, assets, favoriteCount, sshCount, panelCount }: { onNavigate: (tab: MobileFeatureDestination, resourceType?: "ecs" | "swas" | "esa") => void; accounts: Account[]; assets: LocalAsset[]; favoriteCount: number; sshCount: number; panelCount: number }) {
+export function MobileMorePage({ onNavigate, onOpenPetChat, accounts, assets, favoriteCount, sshCount, panelCount }: { onNavigate: (tab: MobileFeatureDestination, resourceType?: "ecs" | "swas" | "esa") => void; onOpenPetChat: () => void; accounts: Account[]; assets: LocalAsset[]; favoriteCount: number; sshCount: number; panelCount: number }) {
   const shortcutTabs: MobileFeatureDestination[] = ["accounts", "assets", "favorites", "panels", "ssh"];
   const shortcuts = shortcutTabs.map(tab => mobileFeatures.find(feature => feature.tab === tab)!).filter(Boolean);
   const counts: Record<MobileFeatureDestination, number> = {
@@ -43,6 +43,13 @@ export function MobileMorePage({ onNavigate, accounts, assets, favoriteCount, ss
       {shortcuts.map(({ tab, title, icon: Icon }) => <button type="button" key={tab} onClick={() => onNavigate(tab)} aria-label={`${title}，${counts[tab]} 项`}>
         <span className="mobile-more-shortcut-icon"><Icon size={21} strokeWidth={1.8} aria-hidden="true" /></span><span>{title}</span><strong className="mobile-more-count-badge">{counts[tab]}</strong>
       </button>)}
+    </div>
+    <div className="mobile-more-feature-list" aria-label="云枢助手">
+      <button type="button" className="mobile-more-feature" onClick={onOpenPetChat}>
+        <span className="mobile-more-feature-icon"><MessageCircle size={20} strokeWidth={1.9} aria-hidden="true" /></span>
+        <span className="mobile-more-feature-copy"><strong>小小驼</strong><small>AI 对话、附件分析与云枢资产查询</small></span>
+        <ChevronRight size={20} className="mobile-more-feature-chevron" aria-hidden="true" />
+      </button>
     </div>
     <div className="mobile-more-feature-list" aria-label="功能入口">
       {otherFeatures.map(({ tab, title, description, icon: Icon, count }) => <button type="button" className="mobile-more-feature" key={title} onClick={() => onNavigate(tab, title === "服务器" ? "ecs" : title === "轻量应用服务器" ? "swas" : title === "边缘安全加速" ? "esa" : undefined)}>

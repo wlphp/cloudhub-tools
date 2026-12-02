@@ -10,7 +10,6 @@ pub mod ai_images;
 pub mod pet_web;
 #[cfg(desktop)]
 pub mod pet_agent;
-#[cfg(desktop)]
 pub mod ai_documents;
 pub mod ai_models;
 pub mod ai_transfer;

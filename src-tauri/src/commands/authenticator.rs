@@ -177,7 +177,6 @@ pub(crate) async fn authenticator_list(
     .await
 }
 
-#[cfg(desktop)]
 pub(super) fn pet_entry_labels(store: &VaultStore) -> Result<Vec<(String, String)>, String> {
     access(store, "main", false, |session, db| {
         Ok(repository::load(db, &session.key)?.into_iter()
