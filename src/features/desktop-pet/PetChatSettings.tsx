@@ -96,10 +96,10 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
       <button type="button" onClick={() => onPageChange("voiceHistory")}><Mic size={19} aria-hidden="true" />语音识别记录<ChevronRight size={16} aria-hidden="true" /></button>
       <button type="button" onClick={() => onPageChange("ttsHistory")}><AudioLines size={19} aria-hidden="true" />语音合成记录<ChevronRight size={16} aria-hidden="true" /></button>
     </nav>}
-    {page === "calls" && (preview ? <p className="pet-chat-setting-note">H5 调试数据不包含手机上保存的模型调用记录。</p> : <PetChatCalls />)}
-    {page === "operations" && (preview ? <p className="pet-chat-setting-note">H5 调试不读取手机的本地操作记录。</p> : <PetActivityHistory key="operation" kind="operation" />)}
-    {page === "voiceHistory" && (preview ? <p className="pet-chat-setting-note">H5 调试不读取手机的语音识别记录。</p> : <PetActivityHistory key="voice" kind="voice" />)}
-    {page === "ttsHistory" && (preview ? <p className="pet-chat-setting-note">H5 调试不读取手机的语音合成记录。</p> : <PetActivityHistory key="tts" kind="tts" />)}
+    {page === "calls" && <PetChatCalls preview={preview} />}
+    {page === "operations" && <PetActivityHistory key="operation" kind="operation" preview={preview} />}
+    {page === "voiceHistory" && <PetActivityHistory key="voice" kind="voice" mobile={mobile} preview={preview} />}
+    {page === "ttsHistory" && <PetActivityHistory key="tts" kind="tts" preview={preview} />}
     {page === "general" && <>
       {mobileVoiceSettings}
       <section className="pet-chat-settings-section">

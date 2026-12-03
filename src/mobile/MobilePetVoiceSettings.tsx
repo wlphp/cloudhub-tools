@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { petAsrPreset } from "../features/desktop-pet/petAsrPreset";
 import { platformErrorMessage } from "../platform/api";
+import { aiClient, type AiProfile } from "../platform/clients/ai";
 import type { PetChatService } from "../platform/clients/desktopPet";
 import type { MobilePetVoiceSettings as VoiceSettings } from "../platform/clients/mobilePet";
 
@@ -13,21 +15,31 @@ export function MobilePetVoiceSettings({ value, ready, preview, loadServices, on
 }) {
   const [draft, setDraft] = useState(value);
   const [services, setServices] = useState<PetChatService[]>([]);
+  const [profiles, setProfiles] = useState<AiProfile[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   useEffect(() => { setDraft(value); }, [value]);
   useEffect(() => {
     let active = true;
-    void loadServices().then(items => { if (active) setServices(items); })
+    void Promise.all([loadServices(), preview ? Promise.resolve([]) : aiClient.list()]).then(([items, availableProfiles]) => {
+      if (active) { setServices(items); setProfiles(availableProfiles); }
+    })
       .catch(reason => { if (active) setError(platformErrorMessage(reason)); });
     return () => { active = false; };
-  }, [loadServices]);
+  }, [loadServices, preview]);
 
   const update = <K extends keyof VoiceSettings>(field: K, next: VoiceSettings[K]) => {
     setDraft(old => ({ ...old, [field]: next }));
     setSaved(false);
   };
+  const presetFor = (id: string) => petAsrPreset(profiles.find(profile => profile.id === id)?.baseUrl);
+  const modelOptions = presetFor(draft.asrProfileId)?.models;
+  function selectAsrProfile(id: string) {
+    const preset = presetFor(id);
+    setDraft(old => ({ ...old, asrProfileId: id, asrModel: preset?.models[0] ?? "whisper-1", asrPath: preset?.path ?? "" }));
+    setSaved(false);
+  }
   async function save() {
     setSaving(true);
     setError("");
@@ -49,10 +61,11 @@ export function MobilePetVoiceSettings({ value, ready, preview, loadServices, on
     <fieldset className="pet-chat-settings-group mobile-pet-voice-settings" disabled={!ready || saving}>
       <p>{preview ? "H5 调试使用示例转写和浏览器语音。"
         : "主动录音会发送到所选转写渠道。开启自动播报后，回复文本会发送到所选 MiMo 渠道。"}</p>
-      <label>识别渠道<select value={draft.asrProfileId} onChange={event => update("asrProfileId", event.target.value)}>
+      <label>识别渠道<select value={draft.asrProfileId} onChange={event => selectAsrProfile(event.target.value)}>
         {channelOptions(services, draft.asrProfileId)}
       </select></label>
-      <label>识别模型<input value={draft.asrModel} maxLength={80} onChange={event => update("asrModel", event.target.value)} /></label>
+      <label>识别模型<input value={draft.asrModel} maxLength={80} list={modelOptions ? "mobile-pet-asr-models" : undefined} onChange={event => update("asrModel", event.target.value)} /></label>
+      {modelOptions && <datalist id="mobile-pet-asr-models">{modelOptions.map(model => <option key={model} value={model} />)}</datalist>}
       <details>
         <summary>高级设置</summary>
         <label>接口路径<input value={draft.asrPath} maxLength={250} placeholder="默认 /audio/transcriptions" onChange={event => update("asrPath", event.target.value)} /></label>

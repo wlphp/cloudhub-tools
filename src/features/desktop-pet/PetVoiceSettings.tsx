@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { defaultPetVoice, desktopPetClient as client, type PetVoiceDownloadProgress, type PetVoiceSettings as VoiceSettings, type PetVoiceStatus, type PetVoiceXfyunCredentials } from "../../platform/clients/desktopPet";
 import { aiClient, type AiProfile } from "../../platform/clients/ai";
 import { platformErrorMessage, runningInTauri } from "../../platform/api";
+import { petAsrPreset } from "./petAsrPreset";
 
 /// 桌宠语音设置卡片：语音开关、常驻唤醒词、识别模型下载与状态检测。
 const MODEL_NOTES: Record<string, string> = {
@@ -22,16 +23,6 @@ const WAKE_RESULTS = {
   command: "已识别指令",
   failed: "转写失败",
 } satisfies Record<NonNullable<PetVoiceStatus["lastResult"]>, string>;
-/// 已知服务商的语音识别模型与转写端点预置：选择 AI 配置后自动带出，免手填。
-const CLOUD_ASR_PRESETS: Array<{ match: string; models: string[]; endpoint?: (baseUrl: string) => string }> = [
-  { match: "minimax", models: ["asr-1.0"], endpoint: (baseUrl) => `${originOf(baseUrl)}/v1/speech_to_text` },
-  { match: "siliconflow", models: ["FunAudioLLM/SenseVoiceSmall"] },
-  { match: "api.openai.com", models: ["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe"] },
-];
-function cloudAsrPreset(baseUrl: string | undefined) {
-  const lower = (baseUrl || "").toLowerCase();
-  return CLOUD_ASR_PRESETS.find(preset => lower.includes(preset.match));
-}
 function originOf(baseUrl: string) {
   try { return new URL(baseUrl).origin; } catch { return baseUrl.trim().replace(/\/.*$/, ""); }
 }
@@ -107,7 +98,7 @@ export function PetVoiceSettings({ value, quiet, onSave, disabled, petEnabled }:
   const check = (key: "enabled" | "wakeEnabled" | "autoSend" | "speak" | "cloudAsrEnabled" | "shellEnabled", label: string, description?: string) => <label className="pet-option"><span>{label}{description && <small>{description}</small>}</span><input type="checkbox" checked={draft[key]} onChange={e => change({ [key]: e.target.checked })} /></label>;
   const percent = download?.progress?.totalBytes ? Math.min(100, Math.round((download.progress.downloadedBytes / download.progress.totalBytes) * 100)) : null;
   const cloudProfile = profiles.find(profile => profile.id === draft.cloudProfileId);
-  const cloudPreset = cloudAsrPreset(cloudProfile?.baseUrl);
+  const cloudPreset = petAsrPreset(cloudProfile?.baseUrl);
   const cloudModelOptions = cloudPreset?.models ?? [];
   const useCustomCloudModel = customCloudModel || (draft.cloudModel !== "" && !cloudModelOptions.includes(draft.cloudModel));
   return <article className="pet-voice-settings">
@@ -158,9 +149,9 @@ export function PetVoiceSettings({ value, quiet, onSave, disabled, petEnabled }:
             {draft.cloudAsrEnabled && draft.cloudProvider === "xfyun" && <label>讯飞 APISecret<SecretField key={`xfyun-apisecret-${xfyunEpoch}`} secretLabel="讯飞 APISecret" aria-label="讯飞 APISecret" value={xfyun.apiSecret} maxLength={128} autoComplete="new-password" spellCheck={false} placeholder={status?.xfyunConfigured ? "已保存，留空保持不变" : "应用的 APISecret"} reveal={() => revealXfyun("apiSecret")} revealErrorMessage={failure => platformErrorMessage(failure, "无法读取已保存的讯飞凭据")} onChange={e => setXfyun(current => ({ ...current, apiSecret: e.target.value }))} /><small>本地加密保存；需在讯飞控制台开通「语音听写」（免费额度每日 500 次）</small></label>}
             {draft.cloudAsrEnabled && draft.cloudProvider !== "xfyun" && <label>云端识别配置（用它的密钥）<select value={draft.cloudProfileId} onChange={e => {
               const profile = profiles.find(item => item.id === e.target.value);
-              const preset = cloudAsrPreset(profile?.baseUrl);
+              const preset = petAsrPreset(profile?.baseUrl);
               setCustomCloudModel(false);
-              change({ cloudProfileId: e.target.value, cloudEndpoint: preset?.endpoint ? preset.endpoint(profile?.baseUrl ?? "") : "", cloudModel: "" });
+              change({ cloudProfileId: e.target.value, cloudEndpoint: preset?.path ? `${originOf(profile?.baseUrl ?? "")}${preset.path}` : "", cloudModel: "" });
             }}><option value="">请选择</option>{profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.model}</option>)}</select><small>选择后自动带出转写地址与识别模型</small></label>}
             {draft.cloudAsrEnabled && draft.cloudProvider !== "xfyun" && <label>转写接口地址<input value={draft.cloudEndpoint} maxLength={200} placeholder="留空 = {服务地址}/audio/transcriptions" onChange={e => change({ cloudEndpoint: e.target.value })} /><small>MiniMax 已自动填 speech_to_text；密钥只发往此地址，请使用官方文档地址</small></label>}
             {draft.cloudAsrEnabled && draft.cloudProvider !== "xfyun" && <label>云端识别模型

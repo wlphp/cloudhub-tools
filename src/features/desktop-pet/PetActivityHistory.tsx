@@ -3,11 +3,17 @@ import { listen } from "@tauri-apps/api/event";
 import { platformErrorMessage } from "../../platform/api";
 import { desktopPetClient as client, type PetActivityEntry, type PetActivityKind } from "../../platform/clients/desktopPet";
 
-export function PetActivityHistory({ kind }: { kind: PetActivityKind }) {
+export function PetActivityHistory({ kind, mobile = false, preview = false }: { kind: PetActivityKind; mobile?: boolean; preview?: boolean }) {
   const [entries, setEntries] = useState<PetActivityEntry[] | null>(null);
   const [error, setError] = useState("");
+  const label = kind === "voice" ? "语音识别" : kind === "tts" ? "语音合成" : "本地操作";
+  const rows: PetActivityEntry[] | null = preview ? [{
+    id: "preview", time: Date.UTC(2026, 0, 1, 8), durationMs: 250,
+    title: `示例${label}`, status: "模拟完成", detail: "此记录用于预览详情布局。",
+  }] : entries;
 
   useEffect(() => {
+    if (preview) return;
     let active = true;
     let revision = 0;
     async function refresh() {
@@ -33,13 +39,17 @@ export function PetActivityHistory({ kind }: { kind: PetActivityKind }) {
       active = false;
       void subscription.then(stop => stop(), () => {});
     };
-  }, [kind]);
+  }, [kind, preview]);
 
-  const label = kind === "voice" ? "语音识别" : kind === "tts" ? "语音合成" : "本地操作";
+  let description = `本机加密保留最近 100 条${label}记录。`;
+  if (preview) description = "H5 调试使用示例记录。";
+  else if (kind === "voice") description = mobile
+    ? "本机加密保留最近 100 条识别调用的时间、耗时和状态。"
+    : "本机加密保留最近 100 条识别记录，含未触发唤醒的语音文字，不保存录音。";
   return <section className="pet-chat-calls" aria-label={`${label}记录`}>
-    <p>{kind === "voice" ? "本机加密保留最近 100 条识别记录，含未触发唤醒的语音文字，不保存录音。" : kind === "tts" ? "本机加密保留最近 100 条语音合成调用记录。" : "本机加密保留最近 100 条操作记录。"}</p>
-    {error ? <p role="alert">{error}</p> : !entries ? <p role="status">正在加载…</p> : entries.length === 0 && <p>暂无记录。</p>}
-    {entries?.map(entry => <details key={entry.id}>
+    <p>{description}</p>
+    {error ? <p role="alert">{error}</p> : !rows ? <p role="status">正在加载…</p> : rows.length === 0 && <p>暂无记录。</p>}
+    {rows?.map(entry => <details key={entry.id}>
       <summary>
         <strong>{entry.title}</strong>
         <span>{entry.status} · {entry.durationMs.toLocaleString()} ms</span>

@@ -903,10 +903,15 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined" || !AudioContext.prototype.createScriptProcessor) { setError("当前环境不支持麦克风录音。"); return; }
     setRequestingMic(true);
+    let stream: MediaStream | undefined;
+    let context: AudioContext | undefined;
+    let recordingStarted = false;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current || !visibleRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
-      const context = new AudioContext({ sampleRate: RECORD_RATE });
+      // 手机 WebView 使用设备采样率，采集后的音频由 mergePcm 转为 16 kHz。
+      context = new AudioContext(mobile ? undefined : { sampleRate: RECORD_RATE });
+      void context.resume().catch(() => {});
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current || !visibleRef.current || (mobile && document.visibilityState !== "visible")) return;
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
       const chunks: Float32Array[] = [];
@@ -922,10 +927,15 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
         if (Date.now() - startedAt >= voice.maxSeconds * 1000) stopRef.current(false);
       }, 250);
       session.current = { stream, context, processor, source, chunks, startedAt, timer };
+      recordingStarted = true;
       setRecording(true); setRecordSeconds(0);
     } catch (e) {
-      setError(microphoneError(e));
+      if (mounted.current && visibleRef.current) setError(microphoneError(e));
     } finally {
+      if (!recordingStarted) {
+        stream?.getTracks().forEach(track => track.stop());
+        void context?.close().catch(() => {});
+      }
       if (mounted.current) setRequestingMic(false);
     }
   }
@@ -935,11 +945,11 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     session.current = null;
     window.clearInterval(current.timer);
     setRecording(false);
-    try {
-      current.processor.disconnect(); current.source.disconnect();
-      current.stream.getTracks().forEach(track => track.stop());
-      void current.context.close();
-    } catch { /* 录音清理失败不影响转写 */ }
+    current.stream.getTracks().forEach(track => track.stop());
+    current.processor.onaudioprocess = null;
+    current.processor.disconnect();
+    current.source.disconnect();
+    void current.context.close().catch(() => {});
     if (cancel) return;
     setTranscribing(true);
     try {
