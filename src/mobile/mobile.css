@@ -3955,8 +3955,8 @@ body.theme-light .mobile-shell .mobile-tab-bar button.active { border: 0; backgr
 
 /* Match the compact personal header: identity low-left, controls top-right. */
 .mobile-shell .mobile-header { position: relative; min-height: 116px; align-items: flex-end; margin: 0; padding: 54px 12px 12px; border: 0; border-bottom: 1px solid var(--mobile-border); border-radius: 0 0 18px 18px; background: var(--mobile-surface); box-shadow: none; backdrop-filter: none; }
-.mobile-shell .mobile-profile-header { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 3px; width: 100%; min-width: 0; margin-top: auto; }
-.mobile-shell .mobile-profile-header-main { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 48px; padding: 0; border: 0; background: transparent; color: var(--mobile-text); text-align: left; cursor: pointer; }
+.mobile-shell .mobile-profile-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 3px; width: 100%; min-width: 0; margin-top: auto; }
+.mobile-shell .mobile-profile-header-main { display: flex; grid-column: 1 / 3; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 48px; padding: 0; border: 0; background: transparent; color: var(--mobile-text); text-align: left; cursor: pointer; }
 .mobile-shell .mobile-profile-header-avatar { display: grid; flex: 0 0 44px; width: 44px; height: 44px; place-items: center; overflow: hidden; border: 1px solid var(--mobile-border); border-radius: 50%; background: var(--mobile-raised); }
 .mobile-shell .mobile-profile-header-avatar.is-guest { flex-basis: 40px; width: 40px; height: 40px; }
 .mobile-shell .mobile-profile-header-avatar.is-guest .app-sidebar-avatar svg { width: 36px; height: 36px; }
@@ -3985,7 +3985,9 @@ body.theme-light .mobile-shell .mobile-tab-bar button.active { border: 0; backgr
 .mobile-shell .mobile-member-status-badge.is-vip.is-active { border-color: color-mix(in srgb, #b78220 30%, transparent); color: #9a6810; background: #f8e6b5; }
 .mobile-shell .mobile-member-status-badge.is-experience-officer { border-color: color-mix(in srgb, #16836d 25%, transparent); color: #16836d; background: color-mix(in srgb, #22a889 10%, transparent); }
 .mobile-shell .mobile-member-status-badge.is-super-admin { border-color: color-mix(in srgb, #4f62c8 25%, transparent); color: #4f62c8; background: color-mix(in srgb, #6879df 10%, transparent); }
-.mobile-shell .mobile-profile-header-main:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 3px; border-radius: 8px; }
+.mobile-shell .mobile-profile-pet-chat { grid-column: 3; grid-row: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 1px solid var(--mobile-border); border-radius: 8px; background: var(--mobile-surface); color: var(--mobile-accent-strong); font-size: var(--mobile-fs-control); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.mobile-shell .mobile-profile-pet-chat:active { background: var(--mobile-raised); }
+.mobile-shell :is(.mobile-profile-header-main,.mobile-profile-pet-chat):focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 3px; border-radius: 8px; }
 .mobile-shell .mobile-header-actions { position: absolute; top: 7px; right: 9px; display: flex; gap: 4px; }
 .mobile-shell .mobile-header-actions .mobile-icon-button { width: 44px; min-width: 44px; min-height: 44px; flex: 0 0 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mobile-text); }
 .mobile-shell .mobile-header-actions .mobile-icon-button:hover:not(:disabled) { background: var(--mobile-raised); }
@@ -3993,7 +3995,7 @@ body.theme-light .mobile-shell .mobile-tab-bar button.active { border: 0; backgr
 @media (max-width: 360px) {
   .mobile-shell .mobile-header { min-height: 108px; padding: 50px 10px 10px; }
   .mobile-shell .mobile-profile-header-avatar { width: 40px; height: 40px; flex-basis: 40px; }
-  .mobile-shell .mobile-profile-header { grid-template-columns: 40px minmax(0, 1fr); column-gap: 8px; }
+  .mobile-shell .mobile-profile-header { grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 8px; }
   .mobile-shell .mobile-identity-card { padding: 22px; }
 }
 

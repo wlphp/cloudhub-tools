@@ -208,7 +208,6 @@ const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_EMIT_INTERVAL: Duration = Duration::from_millis(250);
 /// 云端语音识别单段超时：超时后自动回落本地 whisper。
-const CLOUD_ASR_TIMEOUT: Duration = Duration::from_secs(6);
 /// 云端空结果退避：连续 N 段空结果（判定为噪声）后暂停云端识别一段时间，
 /// 避免环境噪声排队占用云端配额与识别循环，延误紧随其后的真实指令。
 const CLOUD_EMPTY_BACKOFF_AFTER: u32 = 3;
@@ -1723,23 +1722,7 @@ fn pcm16_bytes(samples: &[f32]) -> Vec<u8> {
 
 /// 将 16k 单声道采样打包为内存 WAV（无临时文件）。
 fn wav_bytes(samples: &[f32]) -> Vec<u8> {
-    let pcm = pcm16_bytes(samples);
-    let data_len = pcm.len() as u32;
-    let mut wav = Vec::with_capacity(44 + pcm.len());
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&16000u32.to_le_bytes());
-    wav.extend_from_slice(&(16000u32 * 2).to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
-    wav.extend_from_slice(&pcm);
-    wav
+    crate::core::pet_speech::pcm16_wav(&pcm16_bytes(samples))
 }
 
 /// 读取语音设置所选 AI 配置的凭据（密钥走既有加密存储，保持零化包装不落普通字符串）。
@@ -1751,49 +1734,10 @@ fn cloud_profile_credentials(profile_id: &str) -> Result<(String, impl AsRef<str
 
 /// 云端语音识别：multipart 上传 + JSON 返回 text（OpenAI /audio/transcriptions 与 MiniMax /v1/speech_to_text 均兼容）。
 async fn cloud_transcribe(app: &AppHandle, url: &str, key: impl AsRef<str>, model: &str, wav: &[u8]) -> Result<String, String> {
-    let url = url.trim();
-    if url.is_empty() { return Err("云端识别地址为空".into()); }
-    if !url.starts_with("https://") { return Err("云端识别地址必须为 https".into()); }
-    if model.trim().is_empty() { return Err("云端识别模型未填写".into()); }
     let mut call = super::activity::ApiCall::new(app, super::activity::Kind::Voice, "云端语音识别 API", "POST", url,
         serde_json::json!({"model":model.trim(),"file":{"filename":"audio.wav","contentType":"audio/wav","bytes":wav.len(),"说明":"音频内容不保存"}}), &[key.as_ref()]);
-    let boundary = "CloudHubVoiceBoundary7d1a";
-    let mut body = Vec::with_capacity(wav.len() + 512);
-    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
-    body.extend_from_slice(wav);
-    body.extend_from_slice(b"\r\n");
-    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{}\r\n--{boundary}--\r\n", model.trim()).as_bytes());
-    let client = reqwest::Client::new();
-    let mut response = client
-        .post(url)
-        .header("Authorization", format!("Bearer {}", key.as_ref()))
-        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
-        .timeout(CLOUD_ASR_TIMEOUT)
-        .body(body)
-        .send()
-        .await
-        .map_err(|_| "云端识别请求失败，请检查网络".to_string())?;
-    let http_status = response.status();
-    call.response(serde_json::json!({"httpStatus":http_status.as_u16()}));
-    let mut response_bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "云端识别响应读取失败".to_string())? {
-        if chunk.len() > (256 * 1024usize).saturating_sub(response_bytes.len()) { return Err("云端识别响应过大".into()); }
-        response_bytes.extend_from_slice(&chunk);
-    }
-    let parsed = serde_json::from_slice::<serde_json::Value>(&response_bytes);
-    call.response(serde_json::json!({"httpStatus":http_status.as_u16(),"body":parsed.as_ref().ok().cloned().unwrap_or_else(|| serde_json::json!({"说明":"非JSON响应","receivedBytes":response_bytes.len()}))}));
-    if !http_status.is_success() { return Err(format!("云端识别返回错误状态：{}", http_status.as_u16())); }
-    let json = parsed.map_err(|_| "云端识别响应非 JSON".to_string())?;
-    // MiniMax 等服务商把业务错误包在 HTTP 200 的 base_resp 里（如密钥无效、欠费），必须显式检查。
-    if let Some(base) = json.get("base_resp") {
-        let code = base.get("status_code").and_then(|value| value.as_i64()).unwrap_or(0);
-        if code != 0 {
-            return Err(format!("服务商返回错误 {code}"));
-        }
-    }
-    let text = json.get("text").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let text = crate::core::pet_speech::transcribe(url, key.as_ref(), model, wav, Duration::from_secs(6), |data| call.response(data)).await?;
     call.success();
-    // 空文本 = 服务端判定无清晰语音（噪声段），由调用方静默回落本地识别，不算错误。
     Ok(text)
 }
 

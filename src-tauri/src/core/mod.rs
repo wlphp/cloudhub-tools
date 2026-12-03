@@ -8,8 +8,8 @@ pub mod ai_stream;
 pub mod ai_images;
 #[cfg(desktop)]
 pub mod pet_web;
-#[cfg(desktop)]
 pub mod pet_agent;
+pub mod pet_speech;
 pub mod ai_documents;
 pub mod ai_models;
 pub mod ai_transfer;
@@ -24,7 +24,6 @@ pub mod claude_desktop;
 pub mod pi_config;
 #[cfg(desktop)]
 pub mod claude_gateway;
-#[cfg(desktop)]
 pub mod claude_protocol;
 #[cfg(desktop)]
 pub mod claude_workspace;

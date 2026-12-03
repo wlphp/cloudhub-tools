@@ -19,7 +19,7 @@ export interface ContextMenuItem {
  * 打开后焦点落在第一项，可用方向键移动；点击外部、Escape、滚动或窗口失焦时关闭。
  * 点击菜单项会先关闭菜单再执行动作，避免动作打开新的弹层时菜单仍停留。
  */
-export function ContextMenu({ x, y, label, items, onClose }: { x: number; y: number; label: string; items: ContextMenuItem[]; onClose: () => void }) {
+export function ContextMenu({ x, y, label, items, onClose, className = "" }: { x: number; y: number; label: string; items: ContextMenuItem[]; onClose: () => void; className?: string }) {
   const doc = useDialogDocument();
   const view = doc.defaultView!;
   const menuRef = useRef<HTMLDivElement>(null);
@@ -74,7 +74,7 @@ export function ContextMenu({ x, y, label, items, onClose }: { x: number; y: num
   }, [doc, view]);
 
   return createPortal(
-    <div ref={menuRef} className="shared-context-menu" role="menu" aria-label={label} style={{ left: position.left, top: position.top }} onContextMenu={event => event.preventDefault()}>
+    <div ref={menuRef} className={`shared-context-menu ${className}`} role="menu" aria-label={label} style={{ left: position.left, top: position.top }} onContextMenu={event => event.preventDefault()}>
       {items.map(item => <Fragment key={item.id}>
         {item.separated && <div className="shared-context-separator" role="separator" />}
         <button type="button" role="menuitem" className={item.danger ? "danger" : undefined} disabled={item.disabled} onClick={() => { close.current(); item.onSelect?.(); }}>

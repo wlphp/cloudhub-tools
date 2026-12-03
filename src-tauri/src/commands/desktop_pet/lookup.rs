@@ -609,7 +609,6 @@ pub async fn pet_chat_lookup(
 }
 
 /// 供桌宠内置 Agent 调用的只读云枢资产查询（强制校验应用锁，永不返回凭据/密钥）。
-#[cfg(desktop)]
 pub(crate) async fn agent_lookup(
     app: AppHandle,
     scope: &str,

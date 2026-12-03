@@ -30,7 +30,7 @@ import { useSortableDrag } from "../shared/useSortableDrag";
 import { applyStoredOrder, moveStoredKeys, persistStoredOrder, readStoredOrder } from "./mobile-list-order";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet } from "lucide-react";
+import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MessageCircle, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet } from "lucide-react";
 import type { Account, ApiLog, LocalAsset, ManagedHost, PanelConnection, PanelConnectionDraft, TransferAccount } from "../shared/types";
 import packageJson from "../../package.json";
 import { accountsClient, balancesClient, certificatesClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, storageClient } from "../platform/clients";
@@ -80,6 +80,25 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 const MobilePetChat = lazy(() => import("./MobilePetChat"));
 
 type MobileTab = MobileMigrationDestination | "accounts" | "servers" | "domains" | "assets" | "favorites" | "storage" | "databases" | "redis" | "certificates" | "ssh" | "panels" | "sync" | "settings" | "settingsMenu" | "networkSettings" | "appLock" | "appLockPin" | "appLockPattern" | "operationLogs" | "apiLogs" | "about" | "flow" | "authenticator" | "personalProfile" | "member" | "more" | "home" | "monitorAlerts" | "softwareStore" | "petChat";
+
+const petToolDestinations = new Map<string, { label: string; tab: MobileTab | "notes" }>([
+  ["assets", { label: "资产", tab: "assets" }],
+  ["accounts", { label: "云账号", tab: "accounts" }],
+  ["balance", { label: "云账号", tab: "accounts" }],
+  ["ecs", { label: "服务器", tab: "servers" }],
+  ["swas", { label: "轻量应用服务器", tab: "servers" }],
+  ["domain", { label: "域名", tab: "domains" }],
+  ["domain_assets", { label: "域名", tab: "domains" }],
+  ["certificates", { label: "证书管理", tab: "certificates" }],
+  ["expiry", { label: "证书管理", tab: "certificates" }],
+  ["oss", { label: "对象存储", tab: "storage" }],
+  ["rds", { label: "云数据库", tab: "databases" }],
+  ["redis", { label: "Redis", tab: "redis" }],
+  ["esa", { label: "资产", tab: "assets" }],
+  ["hosts", { label: "SSH 终端", tab: "ssh" }],
+  ["panels", { label: "运维面板", tab: "panels" }],
+  ["notes", { label: "备忘录", tab: "notes" }],
+]);
 
 function mobilePanelIp(panelUrl: string): string {
   try {
@@ -2069,6 +2088,17 @@ export function MobileApp() {
     <p className="mobile-settings-version">云枢工具箱 · v{packageJson.version}</p>
   </div>;
 
+  function petToolLink(scope: string) {
+    const destination = petToolDestinations.get(scope);
+    if (!destination) return undefined;
+    return { label: `打开${destination.label}`, open: () => {
+      if (scope === "ecs" || scope === "swas") setServerKind(scope);
+      if (scope === "esa") setMobileAssetTypeFilter("esa");
+      if (destination.tab === "notes") openHomeApplication("cloudhub.notes");
+      else setTab(destination.tab);
+    } };
+  }
+
   const resourcePage = tab === "settingsMenu" ? renderSettingsMenuContent() : tab === "assets" || tab === "favorites" ? <>
           <div className="mobile-page-title mobile-assets-header">
             <div className="mobile-accounts-heading">
@@ -2370,7 +2400,7 @@ export function MobileApp() {
               <a href="https://github.com/wlphp/cloudhub-tools" target="_blank" rel="noreferrer"><Star size={17} aria-hidden="true" /><span>给个好评 · GitHub</span><ExternalLink size={14} aria-hidden="true" /></a>
             </section>
           </div>
-        </> : tab === "personalProfile" && member ? <MobilePersonalProfile member={member} onMember={setMember} onBack={settingsPageOpen ? returnToSettingsMenu : () => setTab("more")} onNotice={setNotice} showHeader={!settingsPageOpen} /> : tab === "member" ? <MobileMemberPage member={member} onMember={setMember} onBack={settingsPageOpen ? returnToSettingsMenu : () => setTab("more")} onNotice={setNotice} openInbox={memberInboxRequested} onInboxOpened={() => setMemberInboxRequested(false)} onUnreadCount={setMemberUnreadCount} /> : <MobileMorePage onOpenPetChat={() => { settingsReturnToMenuRef.current = false; setNotice(""); setTab("petChat"); }} onNavigate={(destination, resourceType) => {
+        </> : tab === "personalProfile" && member ? <MobilePersonalProfile member={member} onMember={setMember} onBack={settingsPageOpen ? returnToSettingsMenu : () => setTab("more")} onNotice={setNotice} showHeader={!settingsPageOpen} /> : tab === "member" ? <MobileMemberPage member={member} onMember={setMember} onBack={settingsPageOpen ? returnToSettingsMenu : () => setTab("more")} onNotice={setNotice} openInbox={memberInboxRequested} onInboxOpened={() => setMemberInboxRequested(false)} onUnreadCount={setMemberUnreadCount} /> : <MobileMorePage onNavigate={(destination, resourceType) => {
     if (resourceType === "ecs" || resourceType === "swas") {
       setServerKind(resourceType);
       setServerSearch("");
@@ -2461,6 +2491,9 @@ export function MobileApp() {
             {member && <small className="mobile-profile-header-joined">注册日期：{member.created_at.slice(0, 10)}</small>}
           </span>
         </button>
+        <button type="button" className="mobile-profile-pet-chat" onClick={() => { settingsReturnToMenuRef.current = false; setNotice(""); setTab("petChat"); }}>
+          <MessageCircle size={18} aria-hidden="true" /><span>小小驼</span>
+        </button>
         <MemberIdentityBadges member={member} className="mobile-member-status-badges" onSelect={setActiveMemberIdentity} />
         </div>
         <div className="mobile-header-actions">
@@ -2481,7 +2514,7 @@ export function MobileApp() {
         <section className="mobile-content mobile-settings-menu-page-content">{renderSettingsMenuContent()}</section>
       </div>}
 
-      {tab === "petChat" ? <Suspense fallback={<MobileLoadingSkeleton label="正在打开小小驼" />}><MobilePetChat onBack={() => setTab("more")} /></Suspense> : <section ref={mobileContentRef} className={(resourceConfig && !productDialog ? "mobile-content mobile-resource-page" : "mobile-content") + (settingsPageOpen ? " mobile-settings-page-content" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-page-content${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "")}>
+      {tab === "petChat" ? <Suspense fallback={<MobileLoadingSkeleton label="正在打开小小驼" />}><MobilePetChat onBack={() => setTab("more")} onOpenAbout={() => setTab("about")} toolLink={petToolLink} alerts={{ count: mobileActiveAlertCount ?? 0, page: <MobileMonitorAlertsPage compact accounts={accounts} cachedAssets={mobileAssetRows} onActiveCount={setMobileActiveAlertCount} onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} /> }} /></Suspense> : <section ref={mobileContentRef} className={(resourceConfig && !productDialog ? "mobile-content mobile-resource-page" : "mobile-content") + (settingsPageOpen ? " mobile-settings-page-content" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-page-content${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "")}>
         <MobilePullRefresh containerRef={mobileContentRef} actionRef={pullRefreshActionRef} scopeKey={`${tab}:${selectedAccountId}:${selectedDomain?.asset_key ?? ""}:${selectedBucket?.asset_key ?? ""}:${objectPrefix}:${selectedDatabase?.asset_key ?? ""}:${selectedRedis?.asset_key ?? ""}`} disabled={!!productDialog || tab === "settingsMenu"} onError={setNotice}>
 
         {mobileUpdate.info?.available && tab !== "about" && tab !== "settingsMenu" && <button type="button" className="mobile-update-banner" onClick={() => setTab("about")}><ArrowDownToLine size={15} aria-hidden="true" />发现新版 v{mobileUpdate.info.version} · 查看更新</button>}

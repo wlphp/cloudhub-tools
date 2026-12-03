@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { petChatParentPage } from "./PetChatSettings";
 import type { PetComputerAction, PetMonitor } from "../../platform/clients/desktopPet";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { Bell, Box, Copy, Droplets, History, Home, Moon, Move, Settings, X, EyeOff, MessageCircle, Footprints, Briefcase, Heart, Plane, Power, RotateCw, MonitorCog, LockKeyhole, FolderOpen, Mic, Minus, Pin, PinOff, Trash2, Maximize2, Minimize2, MoreHorizontal } from "lucide-react";
+import { Bell, Box, Droplets, Home, Moon, Move, Settings, X, EyeOff, MessageCircle, Footprints, Briefcase, Heart, Plane, Power, RotateCw, MonitorCog, LockKeyhole, FolderOpen, Mic, Minus, Pin, PinOff, Trash2, Maximize2, Minimize2 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { defaultPetSettings, isMimoSpeechPreset, sortPetAlerts, desktopPetClient as client, type PetSettings, type PetSnapshot, type PetAlert, type PetSpeechPreset } from "../../platform/clients/desktopPet";
@@ -13,7 +13,8 @@ import { petAppearances, petSpriteStyle, petFrameFor, type PetPose } from "./app
 import { PetPortrait } from "./PetPortrait";
 import { PetHumanoid } from "./PetHumanoid";
 import { DialogHeaderActions } from "../../shared/DialogHeaderActions";
-import { ContextMenu, type ContextMenuItem } from "../../shared/ContextMenu";
+import { petChatCopyTarget, petChatMenuItems } from "./petChatMenu";
+import { ContextMenu } from "../../shared/ContextMenu";
 import { PetChat, type PetChatPage, type PetVoiceTurn } from "./PetChat";
 import { usePetLife } from "./usePetLife";
 import { usePetVoice } from "./usePetVoice";
@@ -399,12 +400,7 @@ export function PetWindow() {
     if (!(event.target instanceof Element)) return;
     if (chatPage !== "chat" && !event.target.closest(".pet-panel-titlebar")) return;
     event.preventDefault();
-    const body = event.target.closest("[data-pet-message-text]");
-    const selection = body?.ownerDocument.getSelection();
-    const selected = body?.contains(selection?.anchorNode ?? null) && body.contains(selection?.focusNode ?? null)
-      ? selection?.toString() : undefined;
-    const copyText = selected?.trim() ? selected : body?.textContent?.trim() ? body.textContent : undefined;
-    setChatMenu({ x: event.clientX, y: event.clientY, copyText });
+    setChatMenu({ x: event.clientX, y: event.clientY, copyText: petChatCopyTarget(event.target) });
   }
 
   async function copyChatText(text: string) {
@@ -506,23 +502,23 @@ export function PetWindow() {
     ...chatActions,
     actions: [...chatActions.actions, { label: "全部技能", icon: Box, onClick: () => openChatPage("skills") }],
   };
-  const textToCopy = chatMenu?.copyText;
-  const chatMenuItems: ContextMenuItem[] = [
-    ...(textToCopy ? [{ id: "copy", label: "复制", icon: <Copy size={14} aria-hidden="true" />, onSelect: () => void copyChatText(textToCopy) }] : []),
-    ...(chatPage !== "chat" ? [{ id: "chat", label: "回到聊天", icon: <MessageCircle size={14} aria-hidden="true" />, onSelect: () => setChatPage("chat") }] : []),
-    ...(chatPage !== "settings" ? [{ id: "settings", label: "设置", icon: <Settings size={14} aria-hidden="true" />, onSelect: () => setChatPage("settings") }] : []),
-    { id: "records", label: "调用记录", icon: <History size={14} aria-hidden="true" />, onSelect: () => changeChatPage("records") },
-    { id: "skills", label: "全部技能", icon: <Box size={14} aria-hidden="true" />, onSelect: () => changeChatPage("skills") },
-    { id: "maximize", label: chatMaximized ? "还原窗口" : "最大化", icon: chatMaximized ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />, onSelect: () => {
-      const expanded = !chatMaximized;
-      setChatMaximized(expanded);
-      if (!expanded && settings.harnessTraceEnabled) void client.save({ ...settings, harnessTraceEnabled: false }).catch(reason => setError(platformErrorMessage(reason, "无法关闭步骤面板")));
-    } },
-    { id: "pin", label: chatPinned ? "取消置顶" : "置顶窗口", icon: chatPinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />, onSelect: () => setChatPinned(value => !value) },
-    { id: "more", label: "更多操作…", icon: <MoreHorizontal size={14} aria-hidden="true" />, onSelect: () => setPanel("menu") },
-    { id: "clear", label: "清理聊天记录", icon: <Trash2 size={14} aria-hidden="true" />, danger: true, separated: true, onSelect: requestClearHistory },
-    { id: "close", label: "关闭", icon: <X size={14} aria-hidden="true" />, onSelect: () => { setChatPage("chat"); closePanel(); } },
-  ];
+  const chatMenuItems = petChatMenuItems({
+    page: chatPage,
+    copyText: chatMenu?.copyText,
+    onCopy: text => void copyChatText(text),
+    onPage: changeChatPage,
+    onMore: () => setPanel("menu"),
+    onClear: requestClearHistory,
+    onClose: () => { setChatPage("chat"); closePanel(); },
+    windowItems: [
+      { id: "maximize", label: chatMaximized ? "还原窗口" : "最大化", icon: chatMaximized ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />, onSelect: () => {
+        const expanded = !chatMaximized;
+        setChatMaximized(expanded);
+        if (!expanded && settings.harnessTraceEnabled) void client.save({ ...settings, harnessTraceEnabled: false }).catch(reason => setError(platformErrorMessage(reason, "无法关闭步骤面板")));
+      } },
+      { id: "pin", label: chatPinned ? "取消置顶" : "置顶窗口", icon: chatPinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />, onSelect: () => setChatPinned(value => !value) },
+    ],
+  });
   return <main className={`pet-stage ${docked ? "pet-docked-stage" : dockEdge === "top" && panelOpen ? "pet-top-stage" : ""} ${reduced ? "pet-reduced" : ""}`} data-chat-open={chatVisible || undefined} data-docked={docked ? "true" : undefined} data-edge={docked ? dockEdge : undefined} style={{ "--pet-size": `${settings.size}px`, ...(petAppearances[appearance].sprite ? { "--pet-sprite-image": `url("${petAppearances[appearance].sprite}")` } : {}), "--pet-edge-shift": `${edgeShift}px` } as React.CSSProperties}>
     {chatStarted && <section ref={chatCard} hidden={!chatVisible} style={chatVisible ? { "--pet-chat-trace-split": `${chatTraceSplit}px`, "--pet-chat-main-width": chatTraceWidth === null ? undefined : `${chatTraceWidth}px` } as React.CSSProperties : { display: "none" }} className="modal-form-layout dialog-common-theme pet-floating-card pet-chat-card" data-page={chatPage} data-maximized={chatMaximized || undefined} data-trace-visible={chatVisible && settings.harnessTraceEnabled || undefined} role="dialog" aria-label={`与${petName}聊天`} onContextMenu={openChatMenu}>
       <header className="pet-panel-titlebar" onPointerDown={dragPanel} title="拖动标题栏移动 · 右键打开菜单">

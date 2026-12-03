@@ -91,7 +91,7 @@ export interface PetAgentApprovalRequest {
   summary: string;
   preview: string;
 }
-export interface PetChatTraceStep { id: number; tool: string; title: string; state: "running" | "completed" | "failed"; detail?: string; output?: string }
+export interface PetChatTraceStep { id: number; tool: string; title: string; state: "running" | "completed" | "failed"; detail?: string; output?: string; scope?: string }
 export interface PetChatStreamEvent { text: string; status?: string; step?: PetChatTraceStep; approval?: PetAgentApprovalRequest }
 export interface PetChatHistoryPage { turns: PetChatTurn[]; hasOlder: boolean }
 export type PetChatResizeEdge = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";

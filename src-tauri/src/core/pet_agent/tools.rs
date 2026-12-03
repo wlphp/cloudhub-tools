@@ -85,26 +85,7 @@ pub fn tool_definitions(local_access: bool, has_workspace: bool) -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
-        json!({
-            "name": "cloudhub_lookup",
-            "description": "Query read-only local CloudHub Tools inventory (cloud accounts, balances, ECS/SWAS servers, domains, certificates/expiry, OSS, RDS, Redis, ESA, managed SSH hosts, Baota panels, or notes). Never exposes credentials or secrets.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "scope": {
-                        "type": "string",
-                        "enum": ["assets", "accounts", "balance", "ecs", "swas", "domain", "domain_assets", "certificates", "expiry", "oss", "rds", "redis", "esa", "hosts", "panels", "notes"],
-                        "description": "Resource category to query"
-                    },
-                    "keyword": {
-                        "type": "string",
-                        "description": "Optional filter keyword (domain name, server name, account name, etc.)"
-                    }
-                },
-                "required": ["scope"],
-                "additionalProperties": false
-            }
-        }),
+        super::cloudhub::definition(),
     ];
 
     if local_access || has_workspace {
@@ -221,22 +202,7 @@ pub async fn execute(
     workspace_root: Option<&Path>,
 ) -> Result<Value, String> {
     match name {
-        "cloudhub_lookup" => {
-            let app = app.ok_or("当前环境无法查询云枢本地资产")?;
-            let scope = input
-                .get("scope")
-                .and_then(Value::as_str)
-                .ok_or("缺少 scope 参数")?;
-            let keyword = input.get("keyword").and_then(Value::as_str).unwrap_or("");
-            let content =
-                crate::commands::desktop_pet::lookup::agent_lookup(app.clone(), scope, keyword)
-                    .await?;
-            Ok(json!({
-                "scope": scope,
-                "content": content,
-                "note": "结果来自本机云枢只读缓存，已脱敏。"
-            }))
-        }
+        "cloudhub_lookup" => super::cloudhub::lookup(app, input).await,
         "web_search" => {
             let query = input
                 .get("query")

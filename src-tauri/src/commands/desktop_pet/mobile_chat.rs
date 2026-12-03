@@ -1,15 +1,16 @@
 use super::{
-    chat_attachment_text, chat_caller, chat_calls, chat_error, chat_history, chat_image_allowed,
-    open_db, ChatAttachmentInput, ChatGuard,
+    activity, chat_attachment_text, chat_caller, chat_calls, chat_error, chat_history,
+    chat_image_allowed, open_db, ChatAttachmentInput, ChatGuard, PetChatTraceStep,
 };
 use crate::core::{
     ai::{self, PetRequestTrace, RequestStore, DEFAULT_PET_CHAT_PROMPT},
     ai_images::{self, ImageInput},
     error::PlatformResult,
+    pet_agent::{self, AgentConfig, HistoryTurn},
     repositories::{ai as profiles, preferences},
 };
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Channel, Emitter, State, WebviewWindow};
+use tauri::{ipc::Channel, Emitter, Manager, State, WebviewWindow};
 
 const SETTINGS_KEY: &str = "mobile-pet-chat-v1";
 
@@ -18,9 +19,11 @@ const SETTINGS_KEY: &str = "mobile-pet-chat-v1";
 pub struct MobileChatSettings {
     chat_prompt: String,
     harness_trace_enabled: bool,
+    appearance: Option<String>,
+    pub(super) voice: super::mobile_voice::MobileVoiceSettings,
 }
 
-fn settings() -> Result<MobileChatSettings, String> {
+pub(super) fn settings() -> Result<MobileChatSettings, String> {
     let values = preferences::list(&open_db()?)?;
     values.get(SETTINGS_KEY).map_or_else(
         || Ok(MobileChatSettings::default()),
@@ -45,10 +48,18 @@ pub fn pet_mobile_chat_save_settings(
         return Err(chat_error("聊天提示词不能超过 2,000 字符".into()));
     }
     validate_text(&input.chat_prompt, "").map_err(chat_error)?;
+    input.voice.validate().map_err(chat_error)?;
+    if input
+        .appearance
+        .as_deref()
+        .is_some_and(|name| !matches!(name, "alpaca" | "dog" | "penguin" | "fish" | "human"))
+    {
+        return Err(chat_error("小小驼形象无效".into()));
+    }
     super::save_json(SETTINGS_KEY, &input).map_err(chat_error)
 }
 
-fn validate_text(text: &str, key: &str) -> Result<(), String> {
+pub(super) fn validate_text(text: &str, key: &str) -> Result<(), String> {
     if (!key.is_empty() && text.contains(key)) || ai::preview(text)?.removed_lines > 0 {
         return Err("内容包含疑似凭据，请移除后重试".into());
     }
@@ -58,16 +69,8 @@ fn validate_text(text: &str, key: &str) -> Result<(), String> {
 #[derive(Clone, Serialize)]
 pub struct MobileChatEvent {
     text: &'static str,
-    status: &'static str,
-    step: MobileChatStep,
-}
-
-#[derive(Clone, Serialize)]
-struct MobileChatStep {
-    id: u8,
-    tool: &'static str,
-    title: &'static str,
-    state: &'static str,
+    status: String,
+    step: PetChatTraceStep,
 }
 
 #[tauri::command]
@@ -140,23 +143,61 @@ pub async fn pet_chat_stream(
         let mut bytes = current.len();
         for turn in recent {
             let attachment = turn.attachment.map(|item| chat_attachment_text(&item.name, &item.text));
-            let context = format!("用户：{}{}\n助手：{}\n\n", turn.user, attachment.as_deref().unwrap_or(""), turn.reply);
-            if bytes + context.len() > 32_000 { break; }
-            validate_text(&context, &key)?;
-            bytes += context.len();
-            history.push(context);
+            let user = format!("{}{}", turn.user, attachment.as_deref().unwrap_or(""));
+            if bytes + user.len() + turn.reply.len() > 32_000 { break; }
+            validate_text(&user, &key)?;
+            validate_text(&turn.reply, &key)?;
+            bytes += user.len() + turn.reply.len();
+            history.push(HistoryTurn { user, assistant: turn.reply });
         }
         history.reverse();
-        let context = format!("{}用户：{current}", history.concat());
-        let prompt = settings()?.chat_prompt;
+        let chat_settings = settings()?;
+        let prompt = chat_settings.chat_prompt;
         let prompt = if prompt.is_empty() { DEFAULT_PET_CHAT_PROMPT } else { &prompt };
         validate_text(prompt, &key)?;
-        let prompt = format!("你的名字是小小驼。当前界面是云枢手机端。没有可执行工具，只能提供文本和图片问答。\n{prompt}");
-        let send_status = |status, state| {
+        let config = AgentConfig {
+            max_steps: 8,
+            max_context_chars: 32_000,
+            max_tool_result_chars: 8_000,
+            custom_prompt: prompt.into(),
+            pet_label: match chat_settings.appearance.as_deref() {
+                Some("dog") => "小狗（柯基）",
+                Some("penguin") => "企鹅",
+                Some("fish") => "大鱼（DeepSeek）",
+                Some("human") => "小人（语音助手）",
+                _ => "小小驼",
+            }.into(),
+            ..AgentConfig::default()
+        };
+        let send = |id, tool: &str, title: &str, state: &str, status: String, detail, output, scope| {
             let _ = on_delta.send(MobileChatEvent {
                 text: "", status,
-                step: MobileChatStep { id: 1, tool: "model", title: "请求聊天模型", state },
+                step: PetChatTraceStep { id, tool: tool.into(), title: title.into(), state: state.into(), detail, output, scope },
             });
+        };
+        let send_status = |status: &str, state: &str| send(0, "model", "请求聊天模型", state, status.into(), None, None, None);
+        let mut tool_start = None;
+        let progress = |phase: &str, index: usize| {
+            let id = index + 1;
+            let tool = "cloudhub_lookup";
+            let title = "查询云枢资产";
+            if phase == "tool:start:cloudhub_lookup" {
+                tool_start = Some(std::time::Instant::now());
+                send(id, tool, title, "running", "正在查询本机云枢资料…".into(), None, None, None);
+            } else if let Some(detail) = phase.strip_prefix("tool:done:cloudhub_lookup:") {
+                let state = if detail.starts_with("执行失败：") { "failed" } else { "completed" };
+                if let Some(started) = tool_start.take() {
+                    activity::record(window.app_handle(), activity::Kind::Operation, started, title, if state == "failed" { "失败" } else { "成功" }, None);
+                }
+                let detail = validate_text(detail, &key).is_ok().then(|| detail.to_owned());
+                send(id, tool, title, state, "正在整理查询结果…".into(), detail, None, None);
+            } else if let Some(output) = phase.strip_prefix("tool:output:cloudhub_lookup:") {
+                if validate_text(output, &key).is_ok() {
+                    send(id, tool, title, "completed", "正在整理查询结果…".into(), None, Some(output.to_owned()), None);
+                }
+            } else if let Some(scope) = phase.strip_prefix("tool:scope:") {
+                send(id, tool, title, "completed", "正在整理查询结果…".into(), None, None, Some(scope.to_owned()));
+            }
         };
         chat_caller(&window)?;
         send_status("正在请求模型…", "running");
@@ -166,7 +207,7 @@ pub async fn pet_chat_stream(
         let (reply, outcome) = tokio::select! {
             biased;
             _ = cancelled.changed() => (Err("聊天已停止".into()), "cancelled"),
-            result = ai::request_pet_reply(&profile, &key, &context, image.as_ref(), |_, _| {}, |_| {}, Some(&mut trace), &prompt) => {
+            result = pet_agent::run_turn(Some(window.app_handle()), &profile, &key, &history, &current, image.as_ref(), &config, progress, |_| {}, |_| {}, Some(&mut trace)) => {
                 let outcome = if result.is_ok() { "success" } else { "failed" };
                 (result, outcome)
             },
@@ -183,13 +224,13 @@ pub async fn pet_chat_stream(
             }
         }
         if reply.is_err() { send_status("模型请求结束", "failed"); }
-        let reply = reply?;
+        let result = reply?;
         chat_caller(&window)?;
         if *cancelled.borrow() { return Err("聊天已停止".into()); }
         let turn = chat_history::Turn {
-            user: message, reply, image: image.map(|item| item.data_url),
+            user: message, reply: result.reply, image: image.map(|item| item.data_url),
             attachment: attachment.map(|item| chat_history::Attachment { name: item.name, text: item.text }),
-            artifacts: Vec::new(), tool_summary: None,
+            artifacts: Vec::new(), tool_summary: result.tool_summary,
         };
         let saved = tauri::async_runtime::spawn_blocking(move ||
             chat_history::append(&session_id, &profile_id, revision, "", turn)

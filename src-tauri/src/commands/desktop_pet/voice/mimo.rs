@@ -1,9 +1,9 @@
 use super::{Engine, Ordering};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use crate::core::pet_speech::{mimo_endpoint, mimo_request_body, synthesize_mimo};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
 use std::{
-    sync::{atomic::AtomicU32, mpsc, Arc, OnceLock},
+    sync::{atomic::AtomicU32, mpsc, Arc},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter};
@@ -16,37 +16,14 @@ struct VoiceAmplitude {
     level: f32,
 }
 
-const MAX_RESPONSE: usize = 16 * 1024 * 1024;
 const PROFILE_ERROR: &str = "请在播报音色中选择有效的小米 MiMo AI 配置";
 const AUDIO_ERROR: &str = "小米 MiMo 返回的音频无效";
 const OUTPUT_ERROR: &str = "无法播放小米 MiMo 音频，请检查系统播放设备";
 
-fn endpoint(base: &str) -> Option<reqwest::Url> {
-    let mut url = reqwest::Url::parse(base).ok()?;
-    if url.scheme() != "https"
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !matches!(
-            url.host_str()?,
-            "api.xiaomimimo.com"
-                | "token-plan-cn.xiaomimimo.com"
-                | "token-plan-sgp.xiaomimimo.com"
-                | "token-plan-ams.xiaomimimo.com"
-        )
-    {
-        return None;
-    }
-    url.set_path("/v1/chat/completions");
-    Some(url)
-}
-
 pub(in crate::commands::desktop_pet) fn profile_available(
     profile: &crate::core::repositories::ai::Profile,
 ) -> bool {
-    profile.enabled && profile.has_key && endpoint(&profile.base_url).is_some()
+    profile.enabled && profile.has_key && mimo_endpoint(&profile.base_url).is_some()
 }
 
 pub(super) async fn synthesize(
@@ -69,89 +46,22 @@ pub(super) async fn synthesize(
         if key.is_empty() {
             return Err(PROFILE_ERROR.into());
         }
-        (endpoint(&profile.base_url).ok_or(PROFILE_ERROR)?, key)
+        (mimo_endpoint(&profile.base_url).ok_or(PROFILE_ERROR)?, key)
     };
     if text.contains(key.as_str()) {
         return Err("播报文本含已配置的凭据，已跳过云端合成".into());
     }
-    static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
-    let client = CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(4))
-                .timeout(Duration::from_secs(12))
-                .build()
-        })
-        .as_ref()
-        .map_err(|_| "小米 MiMo 网络客户端不可用")?;
-    let request = request_body(voice, &super::speech_text(text, language));
+    let request = mimo_request_body(voice, &super::speech_text(text, language));
     let mut call = super::super::activity::ApiCall::new(app, super::super::activity::Kind::Tts, "MiMo 语音合成 API", "POST", url.as_str(), request.clone(), &[key.as_str()]);
-    let mut response = client
-        .post(url)
-        .bearer_auth(key.as_str())
-        .json(&request)
-        .send()
-        .await
-        .map_err(|_| "无法连接小米 MiMo，请检查网络后重试")?;
-    let status = response.status();
-    call.response(serde_json::json!({"httpStatus":status.as_u16()}));
-    let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "读取小米 MiMo 音频失败")?
-    {
-        if chunk.len() > MAX_RESPONSE - body.len() {
-            return Err("小米 MiMo 返回的音频过长".into());
-        }
-        body.extend_from_slice(&chunk);
-    }
-    let mut response_json = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_else(|_| serde_json::json!({"说明":"响应不是JSON","receivedBytes":body.len()}));
-    if let Some(choices) = response_json.get_mut("choices").and_then(serde_json::Value::as_array_mut) {
-        for choice in choices {
-            if let Some(audio) = choice.pointer_mut("/message/audio").and_then(serde_json::Value::as_object_mut) {
-                if let Some(data) = audio.remove("data") {
-                    audio.insert("data".into(), serde_json::json!({"说明":"音频数据不保存","encodedCharacters":data.as_str().map(str::len)}));
-                }
-            }
-        }
-    }
-    call.response(serde_json::json!({"httpStatus":status.as_u16(),"body":response_json}));
-    if !status.is_success() {
-        return Err(match response.status().as_u16() {
-            401 | 403 => "小米 MiMo 拒绝请求，请检查 API Key 和账户权限",
-            402 => "小米 MiMo 账户额度不足，请检查账户",
-            429 => "小米 MiMo 请求过于频繁，请稍后重试",
-            _ => "小米 MiMo 合成失败，请稍后重试",
-        }
-        .into());
-    }
-    let audio = parse_response(&body).ok_or_else(|| AUDIO_ERROR.to_string())?;
+    let wave = synthesize_mimo(url, key.as_str(), &request, |data| call.response(data)).await?;
+    let audio = parse_wave(&wave).ok_or_else(|| AUDIO_ERROR.to_string())?;
     call.success();
     Ok(audio)
-}
-
-fn request_body(voice: &str, text: &str) -> serde_json::Value {
-    serde_json::json!({
-        "model": "mimo-v2.5-tts",
-        "messages": [{"role": "assistant", "content": text}],
-        "audio": {"format": "wav", "voice": voice},
-        "stream": false,
-    })
 }
 
 pub(super) struct PcmVoice {
     samples: Vec<i16>,
     sample_rate: u32,
-}
-
-fn parse_response(body: &[u8]) -> Option<PcmVoice> {
-    let response: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let data = response
-        .pointer("/choices/0/message/audio/data")?
-        .as_str()?;
-    parse_wave(&STANDARD.decode(data).ok()?)
 }
 
 pub(super) fn parse_wave(wave: &[u8]) -> Option<PcmVoice> {
@@ -309,18 +219,19 @@ fn output_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
 
 #[cfg(test)]
 mod tests {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
     use super::*;
 
     #[test]
     fn mimo_routes_to_official_origin() {
         assert_eq!(
-            endpoint("https://api.xiaomimimo.com/anthropic")
+            mimo_endpoint("https://api.xiaomimimo.com/anthropic")
                 .unwrap()
                 .as_str(),
             "https://api.xiaomimimo.com/v1/chat/completions"
         );
         assert_eq!(
-            endpoint("https://token-plan-cn.xiaomimimo.com/v1")
+            mimo_endpoint("https://token-plan-cn.xiaomimimo.com/v1")
                 .unwrap()
                 .as_str(),
             "https://token-plan-cn.xiaomimimo.com/v1/chat/completions"
@@ -332,13 +243,13 @@ mod tests {
             "https://user@api.xiaomimimo.com/v1",
             "https://api.xiaomimimo.com/v1?key=value",
         ] {
-            assert!(endpoint(url).is_none());
+            assert!(mimo_endpoint(url).is_none());
         }
     }
 
     #[test]
     fn mimo_uses_stock_voice_and_validates_audio() {
-        let request = request_body("茉莉", "我在。");
+        let request = mimo_request_body("茉莉", "我在。");
         assert_eq!(request["model"], "mimo-v2.5-tts");
         assert_eq!(request["audio"]["voice"], "茉莉");
         assert_eq!(request["messages"][0]["role"], "assistant");
@@ -347,10 +258,10 @@ mod tests {
         let response = |bytes: &[u8]| {
             serde_json::json!({"choices": [{"message": {"audio": {"data": STANDARD.encode(bytes)}}}]}).to_string()
         };
-        let audio = parse_response(response(&wave).as_bytes()).unwrap();
+        let audio = parse_wave(&crate::core::pet_speech::mimo_audio(response(&wave).as_bytes()).unwrap()).unwrap();
         assert_eq!(audio.sample_rate, 16_000);
         assert_eq!(audio.samples.len(), 3);
-        assert!(parse_response(response(&wave[..wave.len() - 1]).as_bytes()).is_none());
-        assert!(parse_response(br#"{"choices":[]}"#).is_none());
+        assert!(crate::core::pet_speech::mimo_audio(response(&wave[..wave.len() - 1]).as_bytes()).is_none());
+        assert!(crate::core::pet_speech::mimo_audio(br#"{"choices":[]}"#).is_none());
     }
 }

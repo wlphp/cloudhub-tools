@@ -102,7 +102,10 @@ export interface PetVoiceTurn {
 export type { PetChatPage } from "./PetChatSettings";
 export type PetChatModelChoice = { channelId: string; model: string };
 
-export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageChange, skillsActions, alerts, visible, historyVersion, clearingHistory, pendingVoice, voiceActivity, onVoiceConsumed, onVoiceTranscript, voiceDraftText, onVoiceDraftSend, onVoiceDraftCancel, onPrepareSentence, onSpeakSentence, onInterruptSpeech, onVoiceReplyDone, onVoiceError, onReplay, onVoicePreview, onComputerCommand, client = desktopPetClient, mobile = false, preview = false, initialModelChoice, onModelChoice }: {
+export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageChange, skillsActions, alerts, visible, historyVersion, clearingHistory, pendingVoice, voiceActivity, onVoiceConsumed, onVoiceTranscript, voiceDraftText, onVoiceDraftSend, onVoiceDraftCancel, onPrepareSentence, onSpeakSentence, onInterruptSpeech, onVoiceReplyDone, onVoiceError, onReplay, onVoicePreview, onComputerCommand, client = desktopPetClient, mobile = false, preview = false, initialModelChoice, onModelChoice, onOpenAbout, mobileVoice, toolLink }: {
+  onOpenAbout?: () => void;
+  toolLink?: (scope: string) => { label: string; open: () => void } | undefined;
+  mobileVoice?: { ready: boolean; canSpeak: boolean; settings: ReactNode; preparePlayback: () => void };
   initialModelChoice?: PetChatModelChoice;
   onModelChoice?: (choice: PetChatModelChoice) => void;
   client?: typeof desktopPetClient;
@@ -514,17 +517,22 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     return () => window.clearTimeout(timer);
   }, [pendingAction?.kind, pendingAction?.kind === "shell" ? pendingAction.command : "", pendingAction?.userText]);
   useEffect(() => {
-    if (!runningInTauri || !visible || !voice.enabled) return;
+    if (mobile || !runningInTauri || !visible || !voice.enabled) return;
     let disposed = false;
     void client.voiceStatus().then(status => { if (!disposed) setVoiceStatus(status); }).catch(() => {});
     return () => { disposed = true; };
-  }, [visible, voice.enabled]);
+  }, [visible, voice.enabled, mobile]);
   useEffect(() => {
     if (!recording) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); stopRef.current(true); } };
+    const background = () => { if (mobile && document.hidden) stopRef.current(true); };
     window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [recording]);
+    document.addEventListener("visibilitychange", background);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      document.removeEventListener("visibilitychange", background);
+    };
+  }, [recording, mobile]);
   useEffect(() => {
     if (!pendingVoice || !loaded || !historyReady || clearingHistory || busy || recording || transcribing || request.current) return;
     const { text: incoming, autoSend } = pendingVoice;
@@ -664,6 +672,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     const sentImage = background ? null : image;
     const sentAttachment = background ? null : attachment;
     if (!historyReady || clearingHistory || (!content.trim() && !sentImage && !sentAttachment) || request.current || (!background && imageBusy)) return;
+    if (mobile && voice.speak) mobileVoice?.preparePlayback();
     const trimmedSlash = !background && !sentImage && !sentAttachment ? content.trim().toLowerCase() : "";
     if (trimmedSlash === "/new") {
       setText("");
@@ -767,13 +776,19 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
         return;
       }
       const command = !mobile && typeof voiceTurn?.localReply !== "string" && !sentImage ? petComputerCommand(userMessage.text) : null;
-      const localReply = sentAttachment ? null : command ? await onComputerCommand(command) : voiceTurn?.localReply === undefined
+      const useMobileAgent = mobile && !preview && !!service && !/^查云枢即将到期的证书[。？?！!]*$/.test(userMessage.text);
+      const localReply = sentAttachment || useMobileAgent ? null : command ? await onComputerCommand(command) : voiceTurn?.localReply === undefined
         ? await client.chatLookup(userMessage.text, !!sentImage)
         : voiceTurn.localReply;
       if (!mounted.current || request.current !== id) return;
       lookupRequest.current = null;
       if (localReply !== null) {
-        if (settings.harnessTraceEnabled) setTraceResult(localReply);
+        if (settings.harnessTraceEnabled) {
+          setTraceResult(localReply);
+          if (mobile && /^查云枢即将到期的证书[。？?！!]*$/.test(userMessage.text)) {
+            setTraceSteps([{ id: 1, tool: "cloudhub_lookup", title: "查询证书缓存", state: "completed", scope: "certificates" }]);
+          }
+        }
         if (visibleRef.current) setTurns(current => [...current, { id, user: userMessage.text, reply: localReply, local: true }]);
         return;
       }
@@ -880,6 +895,12 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
   async function startRecording() {
     if (voiceInputActive || session.current || busy || imageBusy) return;
     setError("");
+    if (mobile && !mobileVoice?.ready) { onPageChange("general"); return; }
+    if (mobile && voice.speak) mobileVoice?.preparePlayback();
+    if (mobile && preview) {
+      onVoiceTranscript("查云枢即将到期的证书");
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined" || !AudioContext.prototype.createScriptProcessor) { setError("当前环境不支持麦克风录音。"); return; }
     setRequestingMic(true);
     try {
@@ -924,7 +945,8 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     try {
       const pcm = mergePcm(current.chunks, current.context.sampleRate);
       const transcript = await client.voiceTranscribe(pcmToBase64(pcm));
-      if (!mounted.current || transcript === null) return;
+      if (!mounted.current || (mobile && !visibleRef.current)) return;
+      if (transcript === null) { if (mobile) setError("没有识别到清晰语音，请重新录音。"); return; }
       onVoiceTranscript(transcript);
     } catch (e) {
       if (mounted.current) setError(platformErrorMessage(e));
@@ -979,6 +1001,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     : wakeEnabled ? { label: "正在启动监听", tone: "active" }
     : { label: "待命", tone: "idle" };
   const voiceTitle = !voice.enabled ? "语音对话未启用，可在宠物设置中开启"
+    : mobile ? recording ? "停止录音并识别" : !mobileVoice?.ready ? "配置语音识别" : preview ? "模拟一次语音输入" : "点击开始录音"
     : !voiceStatus ? "正在检查语音模型…"
     : !voiceStatus.ready ? `尚未放置语音模型，请先在宠物设置中配置（模型文件夹：${voiceStatus.modelsDir}）`
     : recording ? "停止录音并识别" : "语音输入，点击开始说话";
@@ -989,9 +1012,9 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     <span>{selectedModel || (loaded ? "选择模型" : "读取中…")}</span><ChevronDown size={13} aria-hidden="true" />
   </button>;
   const serviceControls = <div className="pet-chat-service">{modelButton}</div>;
-  const messages = turns.flatMap<PetChatMessage & { key: string; local?: boolean; failed?: boolean; artifacts?: string[] }>(turn => [
+  const messages = turns.flatMap<PetChatMessage & { key: string; local?: boolean; failed?: boolean; artifacts?: string[]; toolSummary?: string }>(turn => [
     { key: `${turn.id}-user`, role: "user", text: turn.user, image: turn.image, attachment: turn.attachment },
-    { key: `${turn.id}-assistant`, role: "assistant", text: turn.reply, local: turn.local, failed: turn.failed, artifacts: turn.artifacts },
+    { key: `${turn.id}-assistant`, role: "assistant", text: turn.reply, local: turn.local, failed: turn.failed, artifacts: turn.artifacts, toolSummary: turn.toolSummary },
   ]);
   if (pendingMessage) {
     messages.push({ key: "pending", ...pendingMessage });
@@ -1020,7 +1043,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
         }
         setModelDialogOpen(false);
       }} />}
-    {page !== "chat" && <PetChatSettings mobile={mobile} preview={preview} onManageAi={openAiSettings} page={page} onPageChange={onPageChange} settings={settings} ready={settingsReady} serviceControls={serviceControls} skillsActions={skillsActions} alerts={alerts}
+    {page !== "chat" && <PetChatSettings mobile={mobile} mobileVoiceSettings={mobileVoice?.settings} preview={preview} onOpenAbout={onOpenAbout} onManageAi={openAiSettings} page={page} onPageChange={onPageChange} settings={settings} ready={settingsReady} serviceControls={serviceControls} skillsActions={skillsActions} alerts={alerts}
       supportsImages={visionReady} canTry={!!service && !busy && !imageBusy && !recording} canTryLocal={!busy && !imageBusy && !recording}
       onSave={onSettingsSave} onVoicePreview={onVoicePreview} onTry={prompt => { voiceDraft.current = null; setText(previous => previous.trim() ? `${previous}\n${prompt}` : prompt); onPageChange("chat"); }} />}
     <div hidden={page !== "chat"} ref={root} className={`pet-chat${dropActive ? " is-file-drag-over" : ""}`} data-trace-visible={settings.harnessTraceEnabled || undefined} onDragOver={e => { if (Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDropActive(!busy && !voiceInputActive); } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false); }} onDrop={e => { if (runningInTauri && !mobile) { e.preventDefault(); return; } const files = Array.from(e.dataTransfer.files); if (!files.length) return; e.preventDefault(); setDropActive(false); if (busy || voiceInputActive) return; if (files.length !== 1) { setError("请一次拖入一个文件。"); return; } const file = files[0]; if (file.type.startsWith("image/")) addImage(file); else void addDocumentFile(file); }}>
@@ -1081,8 +1104,8 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
             </div>;
           })}
         </div>}
-        {message.role === "assistant" && <div className="pet-chat-message-meta"><small>{message.failed ? "请求失败" : message.local ? "本地查询" : preview ? "模拟回复" : "AI 生成"}</small>
-          {!message.local && voice.enabled && voice.speak && !quiet && <button type="button" className="pet-chat-replay"
+        {message.role === "assistant" && <div className="pet-chat-message-meta"><small>{message.failed ? "请求失败" : message.local ? "本地查询" : preview ? "模拟回复" : mobile && message.toolSummary ? message.toolSummary : "AI 生成"}</small>
+          {!message.failed && (mobile ? mobileVoice?.canSpeak : !message.local && voice.enabled && voice.speak && !quiet) && <button type="button" className="pet-chat-replay"
             data-speaking={speakingReplyKey === message.key || undefined} aria-label={speakingReplyKey === message.key ? "正在朗读这条回复" : "朗读这条回复"}
             title={speakingReplyKey === message.key ? "正在朗读这条回复" : "朗读这条回复"} onClick={() => replayReply(message.key, message.text)}><Volume2 size={15} aria-hidden="true" /></button>}
         </div>}
@@ -1160,7 +1183,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
           title={hasWindowsSnipping ? "Windows 截图（Win+Shift+S），截完可用 Ctrl+V 粘贴" : "粘贴剪贴板里的图片"} onClick={captureScreenshot}><ScissorsLineDashed size={17} aria-hidden="true" /></button>}
         <div className="pet-chat-compose-actions">
           {modelButton}
-          {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || !voiceStatus)} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={17} aria-hidden="true" /></button>}
+          {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || (!mobile && !voiceStatus))} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={17} aria-hidden="true" /></button>}
           {busy && <button type="button" className="pet-chat-stop" aria-label="停止生成" title="停止生成" onClick={() => void stop()}><Square size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>}
           {!busy && hasDraft && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!historyReady || clearingHistory || imageBusy}><Send size={16} aria-hidden="true" /></button>}
         </div>
@@ -1171,7 +1194,16 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     {settings.harnessTraceEnabled && <section className="pet-chat-trace-panel" role="region" aria-label="本轮执行步骤" aria-live="polite">
       <header><strong><ListChecks size={15} aria-hidden="true" />执行步骤</strong><span>{busy ? "进行中" : "最近一轮"}</span></header>
       {traceTask && <p className="pet-chat-trace-task" title={traceTask}>{traceTask}</p>}
-      <ol>{traceSteps.map(step => <li key={step.id} data-state={step.state}><span className="pet-chat-trace-marker" aria-hidden="true">{step.state === "completed" ? <Check size={12} /> : step.state === "failed" ? <X size={12} /> : <i />}</span><div><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}{step.output && <details className="pet-chat-trace-output"><summary>查看详情</summary><pre>{step.output}</pre></details>}</div></li>)}</ol>
+      <ol>{traceSteps.map(step => {
+        const link = step.state === "completed" && step.scope ? toolLink?.(step.scope) : undefined;
+        return <li key={step.id} data-state={step.state}>
+          <span className="pet-chat-trace-marker" aria-hidden="true">{step.state === "completed" ? <Check size={12} /> : step.state === "failed" ? <X size={12} /> : <i />}</span>
+          <div><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}
+            {step.output && <details className="pet-chat-trace-output"><summary>查看详情</summary><pre>{step.output}</pre></details>}
+            {link && <button type="button" className="pet-chat-pill" disabled={busy} onClick={link.open}>{link.label}</button>}
+          </div>
+        </li>;
+      })}</ol>
       {!traceSteps.length && <div className="pet-chat-trace-empty">
         <p>{mobile ? "发送消息后可查看模型请求进度。" : busy ? "等待模型选择下一步操作…" : "发送指令后，这里会逐条显示工具调用与执行输出。"}</p>
         {!mobile && <div className="pet-chat-trace-hints">

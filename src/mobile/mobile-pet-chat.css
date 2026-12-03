@@ -28,7 +28,7 @@
 
 .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar {
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  grid-template-columns: 88px minmax(0, 1fr) 88px;
   align-items: center;
   padding: 0;
   cursor: default;
@@ -44,7 +44,9 @@
   font-size: var(--mobile-fs-title);
 }
 
-.mobile-pet-chat .pet-panel-titlebar > button {
+.mobile-pet-chat .mobile-pet-header-actions { display: flex; }
+
+.mobile-pet-chat .pet-panel-titlebar button {
   display: grid;
   place-items: center;
   width: 44px;
@@ -53,6 +55,20 @@
   border: 0;
   background: transparent;
 }
+
+.mobile-pet-context-menu {
+  --jb-surface: var(--mobile-surface);
+  --jb-surface-3: var(--mobile-raised);
+  --jb-border: var(--mobile-border);
+  --jb-border-strong: var(--mobile-border);
+  --jb-text: var(--mobile-text);
+  --jb-muted: var(--mobile-muted);
+  --jb-danger: var(--mobile-danger, #d85b55);
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+}
+.mobile-pet-context-menu > button { min-height: 44px; flex-shrink: 0; }
+.mobile-pet-chat .pet-chat-log { -webkit-touch-callout: none; }
 
 .mobile-pet-preview {
   flex: none;
@@ -85,6 +101,36 @@
 }
 .mobile-pet-chat .pet-chat-composer textarea { font-size: 16px; }
 .mobile-pet-chat .pet-chat-compose-tools .pet-chat-model-button { flex: 1 1 155px; }
+
+.mobile-pet-chat .mobile-pet-voice-settings {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+}
+.mobile-pet-voice-settings > p,
+.mobile-pet-voice-settings details p { margin: 0; color: var(--jb-muted); font-size: 12px; }
+.mobile-pet-voice-settings label:not(.pet-chat-setting-toggle) {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.mobile-pet-voice-settings :is(input:not([type="checkbox"]), select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--pet-chat-background);
+  color: var(--jb-text);
+  font-size: 16px;
+}
+.mobile-pet-voice-settings summary { min-height: 44px; padding-block: 11px; }
+.mobile-pet-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mobile-pet-voice-actions .pet-chat-pill { min-height: 44px; }
 
 @media (max-height: 480px) {
   .mobile-pet-chat .pet-chat-trace-panel { max-height: 22%; }

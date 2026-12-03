@@ -66,12 +66,14 @@ pub(in crate::commands) fn record(app: &AppHandle, kind: Kind, start: Instant, t
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if append(kind, &entry).is_ok() {
-            let _ = app.emit_to(super::LABEL, "pet-activity-changed", kind.key());
+            let label = if cfg!(mobile) { "main" } else { super::LABEL };
+            let _ = app.emit_to(label, "pet-activity-changed", kind.key());
         }
     });
 }
 
 /// Records actual network calls, including early failures and cancellations.
+#[cfg(desktop)]
 pub(in crate::commands::desktop_pet) struct ApiCall {
     app: AppHandle,
     kind: Kind,
@@ -80,6 +82,7 @@ pub(in crate::commands::desktop_pet) struct ApiCall {
     secrets: Vec<Zeroizing<String>>,
 }
 
+#[cfg(desktop)]
 impl ApiCall {
     pub(in crate::commands::desktop_pet) fn new(app: &AppHandle, kind: Kind, title: &str, method: &str, endpoint: &str, request: serde_json::Value, secrets: &[&str]) -> Self {
         let secrets: Vec<_> = secrets.iter().map(|value| Zeroizing::new((*value).to_owned())).collect();
@@ -112,6 +115,7 @@ impl ApiCall {
     pub(in crate::commands::desktop_pet) fn success(&mut self) { self.entry.status = "成功".into(); }
 }
 
+#[cfg(desktop)]
 impl Drop for ApiCall {
     fn drop(&mut self) {
         self.entry.duration_ms = self.start.elapsed().as_millis() as u64;

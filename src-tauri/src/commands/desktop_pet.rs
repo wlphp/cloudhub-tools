@@ -31,7 +31,10 @@ mod chat_calls;
 #[cfg(mobile)]
 #[path = "desktop_pet/mobile_chat.rs"]
 pub(crate) mod mobile_chat;
-#[cfg(desktop)]
+#[cfg(mobile)]
+#[path = "desktop_pet/mobile_voice.rs"]
+pub(crate) mod mobile_voice;
+#[cfg_attr(mobile, path = "desktop_pet/activity.rs")]
 pub(super) mod activity;
 #[cfg_attr(mobile, path = "desktop_pet/lookup.rs")]
 pub(crate) mod lookup;
@@ -744,7 +747,6 @@ pub async fn pet_create_desktop_workbook(window: tauri::WebviewWindow, app: taur
     result.map_err(Into::into)
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub async fn pet_activity_history(window: tauri::WebviewWindow, app: tauri::AppHandle, kind: activity::Kind) -> PlatformResult<Vec<activity::Entry>> {
     chat_caller(&window)?;
@@ -912,7 +914,7 @@ pub fn pet_chat_services(window: tauri::WebviewWindow) -> PlatformResult<Vec<Cha
             #[cfg(desktop)]
             let supports_mimo_speech = voice::mimo_profile_available(&p);
             #[cfg(mobile)]
-            let supports_mimo_speech = false;
+            let supports_mimo_speech = p.enabled && p.has_key && crate::core::pet_speech::mimo_endpoint(&p.base_url).is_some();
             ChatService { id: p.id, name: p.name, model: p.model, models: p.models, revision: p.updated_at, supports_images: p.vision_status == "supported", supports_mimo_speech }
         }).collect())
 }
@@ -1065,7 +1067,6 @@ pub struct PetChatDelta {
     pub approval: Option<crate::core::pet_agent::approval::ApprovalRequest>,
 }
 
-#[cfg(desktop)]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PetChatTraceStep {
@@ -1077,6 +1078,9 @@ pub struct PetChatTraceStep {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    #[cfg(mobile)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 #[cfg(desktop)]

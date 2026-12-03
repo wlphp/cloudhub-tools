@@ -8,5 +8,7 @@
   <string>用于解锁云枢工具箱的应用锁。</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>用于在同一局域网内接收用户主动开启的加密迁移包；传输会在成功一次或五分钟后自动关闭。</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>你主动点击小小驼的语音输入时，麦克风用于录音，录音会发送到你选择的语音识别服务。</string>
 </dict>
 </plist>
