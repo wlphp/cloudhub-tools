@@ -9,6 +9,10 @@ pub mod approval;
 mod cloudhub;
 #[cfg_attr(mobile, path = "mobile_tools.rs")]
 pub mod tools;
+#[cfg(all(test, desktop))]
+#[allow(dead_code)]
+#[path = "mobile_tools.rs"]
+mod mobile_tools_test;
 
 use crate::core::ai::{self, PetRequestTrace, PET_CHAT_RULES};
 use crate::core::ai_images::NormalizedImage;
@@ -788,6 +792,20 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(desktop)]
+    #[test]
+    fn mobile_registry_only_exposes_the_cloudhub_query() {
+        let registry = mobile_tools_test::tool_definitions(true, true);
+        assert_eq!(registry, vec![cloudhub::definition()]);
+        let scopes = registry[0].pointer("/input_schema/properties/scope/enum").unwrap();
+        assert_eq!(scopes.as_array().unwrap().len(), 16);
+        assert!(matches!(
+            mobile_tools_test::tool_risk("cloudhub_lookup"),
+            mobile_tools_test::ToolRisk::ReadOnly
+        ));
+        assert_eq!(mobile_tools_test::tool_display_title("cloudhub_lookup"), "查询云枢资产");
+    }
 
     #[test]
     fn truncates_large_tool_results_with_head_and_tail() {

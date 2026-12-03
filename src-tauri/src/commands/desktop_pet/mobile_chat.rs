@@ -177,26 +177,29 @@ pub async fn pet_chat_stream(
         };
         let send_status = |status: &str, state: &str| send(0, "model", "请求聊天模型", state, status.into(), None, None, None);
         let mut tool_start = None;
+        let mut tool_state = "running";
         let progress = |phase: &str, index: usize| {
             let id = index + 1;
             let tool = "cloudhub_lookup";
             let title = "查询云枢资产";
             if phase == "tool:start:cloudhub_lookup" {
                 tool_start = Some(std::time::Instant::now());
-                send(id, tool, title, "running", "正在查询本机云枢资料…".into(), None, None, None);
+                tool_state = "running";
+                send(id, tool, title, tool_state, "正在查询本机云枢资料…".into(), None, None, None);
             } else if let Some(detail) = phase.strip_prefix("tool:done:cloudhub_lookup:") {
-                let state = if detail.starts_with("执行失败：") { "failed" } else { "completed" };
+                let failed = detail.starts_with("执行失败：");
+                tool_state = if failed { "failed" } else { "completed" };
                 if let Some(started) = tool_start.take() {
-                    activity::record(window.app_handle(), activity::Kind::Operation, started, title, if state == "failed" { "失败" } else { "成功" }, None);
+                    activity::record(window.app_handle(), activity::Kind::Operation, started, title, if failed { "失败" } else { "成功" }, None);
                 }
                 let detail = validate_text(detail, &key).is_ok().then(|| detail.to_owned());
-                send(id, tool, title, state, "正在整理查询结果…".into(), detail, None, None);
+                send(id, tool, title, tool_state, "正在整理查询结果…".into(), detail, None, None);
             } else if let Some(output) = phase.strip_prefix("tool:output:cloudhub_lookup:") {
                 if validate_text(output, &key).is_ok() {
-                    send(id, tool, title, "completed", "正在整理查询结果…".into(), None, Some(output.to_owned()), None);
+                    send(id, tool, title, tool_state, "正在整理查询结果…".into(), None, Some(output.to_owned()), None);
                 }
             } else if let Some(scope) = phase.strip_prefix("tool:scope:") {
-                send(id, tool, title, "completed", "正在整理查询结果…".into(), None, None, Some(scope.to_owned()));
+                send(id, tool, title, tool_state, "正在整理查询结果…".into(), None, None, Some(scope.to_owned()));
             }
         };
         chat_caller(&window)?;

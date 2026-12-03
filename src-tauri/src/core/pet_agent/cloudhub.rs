@@ -46,7 +46,7 @@ pub async fn lookup(app: Option<&tauri::AppHandle>, input: &Value) -> Result<Val
         return Err("查询结果含有疑似凭据，已停止外发".into());
     }
     Ok(json!({
-        "scope": input.scope,
+        "scope": input.scope.trim().to_ascii_lowercase(),
         "content": content,
         "note": "结果来自本机云枢只读缓存，已脱敏。"
     }))
