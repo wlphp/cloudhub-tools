@@ -20,6 +20,13 @@ pub(crate) fn network_proxy_get() -> PlatformResult<ProxyPoolStatus> {
 }
 
 #[tauri::command]
+pub(crate) fn network_proxy_reveal_password(proxy_id: String) -> PlatformResult<String> {
+    let pool = read_pool()?;
+    let proxy = pool.proxies.into_iter().find(|item| item.id == proxy_id).ok_or("代理配置不存在")?;
+    Ok(proxy.password)
+}
+
+#[tauri::command]
 pub(crate) fn network_proxy_save(enabled: bool, proxies: Vec<ProxyEntry>, selected_id: Option<String>) -> PlatformResult<ProxyPoolStatus> {
     let conn = open_db()?;
     let previous = read_pool()?;

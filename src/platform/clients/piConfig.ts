@@ -33,12 +33,17 @@ export type PiConfigAction =
   | { type: "restore_backup"; id: string }
   | { type: "save"; provider: PiProviderInput }
   | { type: "import_providers"; providers: PiProviderInput[] }
+  | { type: "reveal_key"; id: string }
   | { type: "delete"; id: string }
   | { type: "delete_providers"; ids: string[] }
   | { type: "set_default"; provider: string; model: string; thinking?: PiThinkingLevel };
 
 export function piConfigAction(action: PiConfigAction) {
   return nativeOnly<PiConfigState>("pi_config_action", { action });
+}
+
+export function piRevealKey(id: string) {
+  return nativeOnly<string>("pi_config_action", { action: { type: "reveal_key", id } });
 }
 
 export function piModelCatalog(input: { provider?: string; baseUrl: string; api: PiApi; apiKey?: string }) {

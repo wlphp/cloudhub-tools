@@ -9,6 +9,7 @@ import { platformErrorMessage, runningInTauri, runningOnWindows } from "../../pl
 import type { AiImage } from "../../platform/clients/ai";
 import { AiImageEditor } from "../ai/AiImageEditor";
 import { petAppearances } from "./appearances";
+import { PetPortrait } from "./PetPortrait";
 import { PetChatSettings, type PetChatPage } from "./PetChatSettings";
 import { petComputerCommand, requestsDesktopWorkbook, type PetComputerCommand } from "./petComputerCommand";
 import { PetChatModelDialog, petChatModels } from "./PetChatModelDialog";
@@ -1019,7 +1020,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     aria-label={selectedModel ? `切换聊天模型，当前 ${selectedModel}` : "选择聊天模型"}
     aria-haspopup="dialog" title={service ? `${service.name} · ${selectedModel}` : "选择聊天模型"}
     disabled={busy || !loaded || voiceInputActive} onClick={() => setModelDialogOpen(true)}>
-    <span>{selectedModel || (loaded ? "选择模型" : "读取中…")}</span><ChevronDown size={13} aria-hidden="true" />
+    <span>{selectedModel || (loaded ? "选择模型" : "读取中…")}</span>{!mobile && <ChevronDown size={13} aria-hidden="true" />}
   </button>;
   const serviceControls = <div className="pet-chat-service">{modelButton}</div>;
   const messages = turns.flatMap<PetChatMessage & { key: string; local?: boolean; failed?: boolean; artifacts?: string[]; toolSummary?: string }>(turn => [
@@ -1090,7 +1091,14 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       {!historyReady && !historyLoading && <button type="button" className="pet-chat-pill" onClick={() => setHistoryRetry(value => value + 1)}>重试读取聊天记录</button>}
       {!hasOlder && historyReady && messages.length === 0 &&
       <div className="pet-chat-message assistant pet-chat-welcome">
-        <p>你好，我是{petAppearances[appearance].label}。{mobile ? "可以帮你写代码、分析附件，或查询云枢资产。" : "可以帮你写代码、执行命令、整理桌面文件，或查询云枢资产。"}</p>
+        {mobile && <div className="mobile-pet-welcome-hero">
+          <div className="mobile-pet-welcome-badge">
+            <PetPortrait appearance={appearance} className="pet-chat-welcome-avatar" />
+          </div>
+          <h2>你好，我是{petAppearances[appearance].label}</h2>
+          <p>可以帮你写代码、分析附件，或查询云枢资产。</p>
+        </div>}
+        {!mobile && <p>你好，我是{petAppearances[appearance].label}。可以帮你写代码、执行命令、整理桌面文件，或查询云枢资产。</p>}
         <div className="pet-chat-quick-prompts" aria-label="快捷示例">
           {[mobile ? "分析我上传的文件" : "分析当前工作区结构", "帮我写个网页小游戏", "查云枢即将到期的证书"].map(prompt => (
             <button key={prompt} type="button" className="pet-chat-quick-chip" disabled={busy || !loaded} onClick={() => { if (mobile && prompt === "分析我上传的文件" && !hasDraft) fileInput.current?.click(); else void sendText(prompt); }}>{prompt}</button>
@@ -1195,7 +1203,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
           {modelButton}
           {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || (!mobile && !voiceStatus))} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={17} aria-hidden="true" /></button>}
           {busy && <button type="button" className="pet-chat-stop" aria-label="停止生成" title="停止生成" onClick={() => void stop()}><Square size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>}
-          {!busy && hasDraft && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!historyReady || clearingHistory || imageBusy}><Send size={16} aria-hidden="true" /></button>}
+          {!busy && (mobile || hasDraft) && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!hasDraft || !historyReady || clearingHistory || imageBusy}><Send size={16} aria-hidden="true" /></button>}
         </div>
       </div>
       <input hidden ref={fileInput} type="file" accept="*/*" aria-label="选择聊天附件" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) { if (file.type.startsWith("image/")) addImage(file); else void addDocumentFile(file); } }} />

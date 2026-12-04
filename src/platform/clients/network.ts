@@ -31,6 +31,10 @@ export const networkClient = {
     if (networkPreviewEnabled) return Promise.resolve(previewPoolCopy());
     return nativeOnly<PoolStatus>("network_proxy_get");
   },
+  revealPassword: (proxyId: string) => {
+    if (networkPreviewEnabled) return Promise.resolve("");
+    return nativeOnly<string>("network_proxy_reveal_password", { proxyId });
+  },
   save: (input: ProxySaveInput) => {
     if (networkPreviewEnabled) {
       previewPool.enabled = input.enabled;

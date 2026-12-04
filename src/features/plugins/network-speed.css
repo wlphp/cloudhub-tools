@@ -131,3 +131,195 @@ body:has(.mobile-shell) .network-speed .speed-history td { min-width: 0; padding
 body:has(.mobile-shell) .network-speed .speed-history td:first-child,
 body:has(.mobile-shell) .network-speed .speed-history td:last-child { grid-column: 1 / -1; }
 body:has(.mobile-shell) .network-speed .speed-history td::before { display: block; margin-bottom: 3px; color: var(--jb-muted); content: attr(data-label); font-size: 11px; }
+
+/* 移动端 H5 网络测速页视觉精修 */
+body:has(.mobile-shell) .network-speed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .network-speed .speed-preview-notice {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 26%, var(--mobile-border));
+  border-left: 3px solid var(--mobile-accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--mobile-accent) 7%, var(--mobile-surface));
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+body:has(.mobile-shell) .network-speed .speed-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .network-speed .speed-tabs button {
+  min-height: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mobile-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+body:has(.mobile-shell) .network-speed .speed-tabs button.is-active {
+  background: var(--mobile-surface);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--mobile-text) 8%, transparent);
+}
+body:has(.mobile-shell) .network-speed .speed-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 14px;
+  background: var(--mobile-surface);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--mobile-text) 4%, transparent);
+}
+body:has(.mobile-shell) .network-speed .speed-form > label:first-child,
+body:has(.mobile-shell) .network-speed .speed-form .speed-custom,
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions {
+  grid-column: 1 / -1;
+}
+body:has(.mobile-shell) .network-speed .speed-form label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .network-speed :is(.speed-form select, .speed-form input) {
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 13.5px;
+}
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions {
+  margin-top: 2px;
+}
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions button {
+  width: 100%;
+  min-height: 44px;
+  height: 44px;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 600;
+}
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary {
+  border-color: var(--mobile-accent);
+  background: var(--mobile-accent) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--mobile-accent) 26%, transparent);
+}
+body:has(.mobile-shell) .network-speed .speed-status {
+  padding: 4px 2px 0;
+}
+body:has(.mobile-shell) .network-speed .speed-status strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .network-speed .speed-status strong::before {
+  width: 7px;
+  height: 7px;
+}
+body:has(.mobile-shell) .network-speed .speed-metrics,
+body:has(.mobile-shell) .network-speed .speed-metrics.is-download-only {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+body:has(.mobile-shell) .network-speed .speed-metrics > div {
+  padding: 12px 13px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 14px;
+  background: var(--mobile-surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--mobile-text) 3%, transparent);
+}
+body:has(.mobile-shell) .network-speed .speed-metrics > div + div {
+  border-left: 1px solid var(--mobile-border);
+}
+body:has(.mobile-shell) .network-speed .speed-metrics strong {
+  font-size: 24px;
+}
+body:has(.mobile-shell) .network-speed .speed-chart {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 14px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .network-speed .speed-chart-idle {
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--mobile-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mobile-surface) 70%, var(--mobile-bg));
+}
+body:has(.mobile-shell) .network-speed .speed-network,
+body:has(.mobile-shell) .network-speed .speed-method {
+  border: 1px solid var(--mobile-border);
+  border-radius: 14px;
+  background: var(--mobile-surface);
+  overflow: hidden;
+}
+body:has(.mobile-shell) .network-speed .speed-network summary,
+body:has(.mobile-shell) .network-speed .speed-method summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: var(--mobile-text);
+  font-size: 13px;
+  font-weight: 550;
+}
+body:has(.mobile-shell) .network-speed .speed-network details > dl,
+body:has(.mobile-shell) .network-speed .speed-network details > .speed-network-error,
+body:has(.mobile-shell) .network-speed .speed-network details > .speed-network-note,
+body:has(.mobile-shell) .network-speed .speed-method > p {
+  padding-inline: 14px;
+}
+body:has(.mobile-shell) .network-speed .speed-method > p {
+  margin: 0;
+  padding-top: 10px;
+  padding-bottom: 12px;
+  border-top: 1px solid var(--mobile-border);
+}
+body:has(.mobile-shell) .network-speed .speed-network-head {
+  top: 6px;
+  right: 10px;
+}
+body:has(.mobile-shell) .network-speed .speed-network-head button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .network-speed .speed-history tr {
+  padding: 14px;
+  border-color: var(--mobile-border);
+  border-radius: 14px;
+  background: var(--mobile-surface);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--mobile-text) 4%, transparent);
+}

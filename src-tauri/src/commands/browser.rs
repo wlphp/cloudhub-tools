@@ -5,6 +5,13 @@ use tauri::State;
 pub(crate) fn browser_snapshot(state: State<'_, BrowserState>) -> PlatformResult<Snapshot> { state.snapshot() }
 
 #[tauri::command]
+pub(crate) async fn browser_reveal_proxy_password(state: State<'_, BrowserState>, id: String) -> PlatformResult<String> {
+    browser::require_supported()?;
+    let _guard = state.operations.lock().await;
+    Ok(model::password(&id)?.unwrap_or_default())
+}
+
+#[tauri::command]
 pub(crate) async fn browser_save(state: State<'_, BrowserState>, input: SaveEnvironment) -> PlatformResult<Environment> {
     browser::require_supported()?;
     let _guard = state.operations.lock().await;
@@ -102,6 +109,148 @@ pub(crate) async fn browser_cookie_list(state: State<'_, BrowserState>, id: Stri
         return Ok(items.iter().map(CookieView::from_live).collect());
     }
     browser::cookies_offline::read(&id)
+}
+
+#[tauri::command]
+pub(crate) async fn browser_cookie_update(
+    state: State<'_, BrowserState>,
+    id: String,
+    domain: String,
+    name: String,
+    path: String,
+    value: String,
+) -> PlatformResult<()> {
+    browser::require_supported()?;
+    if name.is_empty() || name.len() > 4096 || name.chars().any(|c| c.is_control() || "=;".contains(c)) {
+        return Err(browser::error("Cookie 名称格式无效"));
+    }
+    if value.len() > 16384 || value.chars().any(char::is_control) {
+        return Err(browser::error("Cookie 值格式无效（不能包含控制字符或超过 16 KiB）"));
+    }
+    if domain.is_empty() || domain.len() > 253 || domain.chars().any(|c| !c.is_ascii_alphanumeric() && !".-:[]".contains(c)) {
+        return Err(browser::error("Cookie 域名无效"));
+    }
+    if !path.starts_with('/') || path.len() > 4096 || path.chars().any(char::is_control) {
+        return Err(browser::error("Cookie 路径无效"));
+    }
+    let _guard = state.operations.lock().await;
+    if state.is_running(&id)? {
+        let cookies = state.cookies(&id, None).await?;
+        let items = cookies["cookies"].as_array().cloned().unwrap_or_default();
+        let existing = items.iter().find(|item| {
+            item["domain"].as_str() == Some(domain.as_str())
+                && item["name"].as_str() == Some(name.as_str())
+                && item["path"].as_str() == Some(path.as_str())
+        }).ok_or_else(|| browser::error("未找到对应的 Cookie 条目，可能已过期或被移除"))?;
+        let mut updated = serde_json::json!({
+            "name": name,
+            "value": value,
+            "domain": domain,
+            "path": path,
+        });
+        for field in ["secure", "httpOnly"] {
+            if let Some(flag) = existing[field].as_bool() {
+                updated[field] = serde_json::json!(flag);
+            }
+        }
+        if let Some(same_site) = existing["sameSite"].as_str() {
+            if matches!(same_site, "Strict" | "Lax" | "None") {
+                updated["sameSite"] = serde_json::json!(same_site);
+            }
+        }
+        if let Some(expires) = existing.get("expires").and_then(serde_json::Value::as_f64) {
+            if expires.is_finite() && expires > 0.0 {
+                updated["expires"] = serde_json::json!(expires);
+            }
+        }
+        state.cookies(&id, Some(serde_json::Value::Array(vec![updated]))).await?;
+        return Ok(());
+    }
+    let _lease = browser::profile_lease(&id)?;
+    browser::cookies_offline::update(&id, &domain, &name, &path, &value)
+}
+
+#[tauri::command]
+pub(crate) async fn browser_profile_inspect(
+    state: State<'_, BrowserState>,
+    id: String,
+) -> PlatformResult<browser::profile_data::ProfileInspection> {
+    browser::require_supported()?;
+    let _guard = state.operations.lock().await;
+    let disk = browser::profile_data::read_disk_inspection(&id)?;
+    let running = state.is_running(&id)?;
+    if running {
+        match state.inspect(&id).await {
+            Ok((tabs, local_storage)) => {
+                let note = if local_storage.is_empty() {
+                    if tabs.iter().any(|t| t.url.starts_with("http://") || t.url.starts_with("https://")) {
+                        "已打开网页中暂未写入 LocalStorage 数据。".to_string()
+                    } else {
+                        "当前没有打开 http/https 网页标签页，访问目标站点后刷新即可读取 LocalStorage。".to_string()
+                    }
+                } else {
+                    String::new()
+                };
+                return Ok(browser::profile_data::ProfileInspection {
+                    running: true,
+                    profile_bytes: disk.profile_bytes,
+                    tabs,
+                    local_storage,
+                    local_storage_note: note,
+                    history: disk.history,
+                    bookmarks: disk.bookmarks,
+                    extensions: disk.extensions,
+                });
+            }
+            Err(_) => {
+                return Ok(browser::profile_data::ProfileInspection {
+                    running: true,
+                    profile_bytes: disk.profile_bytes,
+                    tabs: Vec::new(),
+                    local_storage: Vec::new(),
+                    local_storage_note: "该环境由其他窗口或外部进程打开，暂无法读取实时 LocalStorage。".to_string(),
+                    history: disk.history,
+                    bookmarks: disk.bookmarks,
+                    extensions: disk.extensions,
+                });
+            }
+        }
+    }
+    Ok(browser::profile_data::ProfileInspection {
+        running: false,
+        profile_bytes: disk.profile_bytes,
+        tabs: Vec::new(),
+        local_storage: Vec::new(),
+        local_storage_note: "环境未运行。请先打开环境并访问目标站点，再点击刷新即可查看和修改实时 LocalStorage。".to_string(),
+        history: disk.history,
+        bookmarks: disk.bookmarks,
+        extensions: disk.extensions,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn browser_local_storage_update(
+    state: State<'_, BrowserState>,
+    id: String,
+    origin: String,
+    key: String,
+    value: String,
+) -> PlatformResult<()> {
+    browser::require_supported()?;
+    if !(origin.starts_with("http://") || origin.starts_with("https://"))
+        || origin.len() > 512
+        || origin.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(browser::error("Origin 格式无效"));
+    }
+    if key.is_empty() || key.len() > 4096 || key.chars().any(char::is_control) {
+        return Err(browser::error("LocalStorage 键名格式无效"));
+    }
+    if value.len() > 65536 {
+        return Err(browser::error("LocalStorage 值超过 64 KiB 限制"));
+    }
+    let _guard = state.operations.lock().await;
+    state.set_local_storage(&id, origin, key, value).await
 }
 
 #[tauri::command]

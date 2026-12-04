@@ -73,6 +73,7 @@ pub enum Action {
     },
     Save { provider: ProviderInput },
     ImportProviders { providers: Vec<ProviderInput> },
+    RevealKey { id: String },
     Delete { id: String },
     DeleteProviders { ids: Vec<String> },
     SetDefault {
@@ -146,6 +147,7 @@ pub fn action(action: Action) -> Result<Value, String> {
         Action::ModelCatalog { .. } => return Err("Pi 模型目录命令不可用".into()),
         Action::Save { provider } => save(provider)?,
         Action::ImportProviders { providers } => import_providers(providers)?,
+        Action::RevealKey { id } => return reveal_key(&id),
         Action::Delete { id } => delete(&[id])?,
         Action::DeleteProviders { ids } => delete(&ids)?,
         Action::SetDefault { provider, model, thinking } => set_default(&provider, &model, thinking.as_deref())?,
@@ -790,4 +792,20 @@ fn restore_backup(id: &str) -> Result<(), String> {
     let content = fs::read(&backup).map_err(|_| "读取 Pi 备份失败")?;
     backup_current(&path)?;
     write_bytes(&path, &content)
+}
+
+fn reveal_key(id: &str) -> Result<Value, String> {
+    let id = id.trim();
+    if !valid_id(id) {
+        return Err("Pi 供应商标识无效".into());
+    }
+    let models_path = agent_dir()?.join("models.json");
+    let models = read_object(&models_path)?.ok_or("Pi 供应商配置不存在")?;
+    let provider = models
+        .get("providers")
+        .and_then(Value::as_object)
+        .and_then(|providers| providers.get(id))
+        .ok_or("Pi 供应商不存在")?;
+    let key = provider.get("apiKey").and_then(Value::as_str).unwrap_or_default();
+    Ok(Value::String(key.to_string()))
 }

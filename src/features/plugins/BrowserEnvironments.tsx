@@ -5,10 +5,11 @@ import { ListSortHandle } from "../../shared/ListSortHandle";
 import { useSortableDrag } from "../../shared/useSortableDrag";
 import { MultiSelectFilter } from "../../shared/MultiSelectFilter";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Download, HardDrive, Monitor, Play, Plus, RefreshCw, RotateCcw, Search, Square, Trash2, Pencil, Network, Database, Upload, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, HardDrive, Monitor, Play, Plus, RefreshCw, RotateCcw, Search, Square, Trash2, Pencil, Network, Database, Upload, Eye, EyeOff, X } from "lucide-react";
 import { SharedDialog } from "../../shared/SharedDialog";
+import { SecretField } from "../../shared/SecretField";
 import { runningInTauri, runningOnPhone } from "../../platform/api";
-import { browserClient, type BrowserConfig, type BrowserCookie, type BrowserEnvironment, type BrowserSnapshot } from "../../platform/clients/browser";
+import { browserClient, type BrowserConfig, type BrowserCookie, type BrowserEnvironment, type BrowserLocalStorageEntry, type BrowserProfileInspection, type BrowserSnapshot } from "../../platform/clients/browser";
 import "./browser-environments.css";
 
 interface Props { open: boolean }
@@ -17,6 +18,12 @@ type EditorTab = "basic" | "proxy" | "fingerprint";
 const PHASES: Record<string, string> = { idle: "未安装", downloading: "正在下载", verifying: "正在校验", extracting: "正在解压", ready: "已安装", cancelled: "已取消", failed: "安装失败" };
 const timestamp = (value: number | null) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "未打开";
 const mib = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MiB`;
+const formatBytes = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB`;
+};
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
 const blankConfig = (version: string): BrowserConfig => ({ name: "", group: "", tags: "", note: "", kernelVersion: version, startUrls: [], proxy: { kind: "direct", host: "", port: 8080, username: "" }, language: "zh-CN", timezone: "Asia/Shanghai", width: 1280, height: 900, geolocation: null, fingerprint: null, identity: "native" });
 
@@ -32,11 +39,11 @@ export function BrowserEnvironments({ open }: Props) {
   const [editor, setEditor] = useState<{ id: string | null; config: BrowserConfig; passwordSaved: boolean } | null>(null);
   const [editorTab, setEditorTab] = useState<EditorTab>("basic");
   const passwordDraft = useRef<string | null>(null);
-  const passwordInput = useRef<HTMLInputElement | null>(null);
   function setPassword(value: string | null) {
     passwordDraft.current = value;
-    if (passwordInput.current && (value === null || value === "")) passwordInput.current.value = "";
+    setPasswordValue(value ?? "");
   }
+  const [passwordValue, setPasswordValue] = useState("");
   const [urls, setUrls] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -47,7 +54,25 @@ export function BrowserEnvironments({ open }: Props) {
   const [groupDraft, setGroupDraft] = useState("");
   const [proxyResults, setProxyResults] = useState<Record<string, string>>({});
   const [confirmation, setConfirmation] = useState<{ kind: "kernel" | "environment"; id?: string; name: string } | null>(null);
-  const [cookieView, setCookieView] = useState<{ environmentId: string; name: string; items: BrowserCookie[]; revealed: Record<string, boolean> } | null>(null);
+  type DataTab = "cookies" | "localStorage" | "history" | "bookmarks" | "overview";
+  const [cookieView, setCookieView] = useState<{
+    environment: BrowserEnvironment;
+    environmentId: string;
+    name: string;
+    activeTab: DataTab;
+    items: BrowserCookie[];
+    inspection: BrowserProfileInspection | null;
+    inspectLoading: boolean;
+    revealed: Record<string, boolean>;
+    editingKey: string | null;
+    editingValue: string;
+    savingKey: string | null;
+    lsEditingKey: string | null;
+    lsEditingValue: string;
+    lsSavingKey: string | null;
+    error: string;
+    notice: string;
+  } | null>(null);
   const [confirmationName, setConfirmationName] = useState("");
   const cookieViewOpen = cookieView !== null;
   useEffect(() => {
@@ -112,9 +137,121 @@ export function BrowserEnvironments({ open }: Props) {
     if (busyRef.current) return;
     cookieTriggerRef.current = trigger;
     await operate(async () => {
-      const items = await browserClient.cookies(environment.id);
-      setCookieView({ environmentId: environment.id, name: environment.config.name, items, revealed: {} });
-    }, "已读取当前环境的 Cookie 数据");
+      const [items, inspection] = await Promise.all([
+        browserClient.cookies(environment.id),
+        browserClient.inspectProfile(environment.id).catch(() => null),
+      ]);
+      setCookieView({
+        environment,
+        environmentId: environment.id,
+        name: environment.config.name,
+        activeTab: "cookies",
+        items,
+        inspection,
+        inspectLoading: false,
+        revealed: {},
+        editingKey: null,
+        editingValue: "",
+        savingKey: null,
+        lsEditingKey: null,
+        lsEditingValue: "",
+        lsSavingKey: null,
+        error: "",
+        notice: "",
+      });
+    }, "已读取当前环境的存储数据");
+  }
+
+  async function refreshInspection() {
+    if (!cookieView || cookieView.inspectLoading) return;
+    const id = cookieView.environmentId;
+    setCookieView(current => current ? { ...current, inspectLoading: true, error: "", notice: "" } : current);
+    try {
+      const [items, inspection] = await Promise.all([
+        browserClient.cookies(id),
+        browserClient.inspectProfile(id),
+      ]);
+      setCookieView(current => current && current.environmentId === id ? {
+        ...current,
+        items,
+        inspection,
+        inspectLoading: false,
+        notice: "已刷新当前环境数据",
+      } : current);
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : "刷新环境数据失败";
+      setCookieView(current => current && current.environmentId === id ? { ...current, inspectLoading: false, error: msg } : current);
+    }
+  }
+
+  async function copyText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCookieView(current => current ? { ...current, notice: `已复制${label}`, error: "" } : current);
+    } catch {
+      setCookieView(current => current ? { ...current, error: "无法写入剪贴板" } : current);
+    }
+  }
+
+  async function saveLocalStorageValue(index: number, entry: BrowserLocalStorageEntry, key: string) {
+    if (!cookieView || cookieView.lsSavingKey) return;
+    const nextValue = cookieView.lsEditingValue;
+    setCookieView(current => current ? { ...current, lsSavingKey: key, error: "", notice: "" } : current);
+    try {
+      await browserClient.updateLocalStorage(cookieView.environmentId, {
+        origin: entry.origin,
+        key: entry.key,
+        value: nextValue,
+      });
+      setCookieView(current => {
+        if (!current || !current.inspection) return current;
+        const nextLs = current.inspection.localStorage.map((item, idx) => idx === index ? { ...item, value: nextValue } : item);
+        return {
+          ...current,
+          inspection: { ...current.inspection, localStorage: nextLs },
+          revealed: { ...current.revealed, [key]: true },
+          lsEditingKey: null,
+          lsEditingValue: "",
+          lsSavingKey: null,
+          error: "",
+          notice: `已更新 ${entry.key} 的值`,
+        };
+      });
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : "修改 LocalStorage 失败";
+      setCookieView(current => current ? { ...current, lsSavingKey: null, error: msg } : current);
+    }
+  }
+
+  async function saveCookieValue(index: number, cookie: BrowserCookie, key: string) {
+    if (!cookieView || cookieView.savingKey) return;
+    const nextValue = cookieView.editingValue;
+    setCookieView(current => current ? { ...current, savingKey: key, error: "", notice: "" } : current);
+    try {
+      await browserClient.updateCookie(cookieView.environmentId, {
+        domain: cookie.domain,
+        name: cookie.name,
+        path: cookie.path,
+        value: nextValue,
+      });
+      setCookieView(current => {
+        if (!current) return current;
+        const nextItems = current.items.map((item, idx) => idx === index ? { ...item, value: nextValue, valueUnavailable: false } : item);
+        return {
+          ...current,
+          items: nextItems,
+          revealed: { ...current.revealed, [key]: true },
+          editingKey: null,
+          editingValue: "",
+          savingKey: null,
+          error: "",
+          notice: `已更新 ${cookie.name} 的值`,
+        };
+      });
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : "修改 Cookie 值失败";
+      setCookieView(current => current ? { ...current, savingKey: null, error: msg } : current);
+    }
   }
   async function install(offline = false) {
     if (installing) return;
@@ -152,18 +289,153 @@ export function BrowserEnvironments({ open }: Props) {
   }
   if (!open) return null;
   const config = editor?.config;
-  const cookieDialog = cookieView ? <SharedDialog sizeStorageKey="features/plugins/browser-environments/browser-environments" title="Cookie 原始数据" subtitle={cookieView.name} icon={<Database size={22} aria-hidden="true" />} className="cookie-view-dialog" bodyClassName="cookie-view-body" closeLabel="关闭 Cookie 数据" onClose={() => setCookieView(null)}
-    footer={<><span>共 {cookieView.items.length} 条</span><button type="button" className="secondary" onClick={() => setCookieView(current => current ? { ...current, revealed: {} } : current)}>全部隐藏</button><button type="button" className="primary" onClick={() => setCookieView(null)}>关闭</button></>}>
-        <p className="browser-notice" role="status">Cookie 值默认隐藏，包含登录凭据，请勿分享。</p>
-        {cookieView.items.length === 0 ? <p role="status">当前环境还没有保存任何 Cookie。</p> : <div className="cookie-view-scroll"><table className="browser-table"><thead><tr><th>域名</th><th>名称</th><th>值</th><th>过期</th><th>标志</th></tr></thead><tbody>
-          {cookieView.items.map((cookie, index) => { const key = `${index}:${cookie.domain}:${cookie.name}`; const shown = cookieView.revealed[key] === true; return <tr key={key}>
-            <td data-label="域名">{cookie.domain}<small>{cookie.path}</small></td>
-            <td data-label="名称"><code>{cookie.name}</code></td>
-            <td data-label="值"><div className="cookie-value-cell">{cookie.valueUnavailable ? <em>无法解密此条目</em> : shown ? <code className="cookie-view-value">{cookie.value}</code> : <span aria-hidden="true">••••••</span>}{!cookie.valueUnavailable && <button type="button" aria-expanded={shown} onClick={() => setCookieView(current => current ? { ...current, revealed: { ...current.revealed, [key]: !shown } } : current)} aria-label={shown ? "隐藏" : "显示"} title={shown ? "隐藏 Cookie 值" : "显示 Cookie 值"}>{shown ? <EyeOff size={15} /> : <Eye size={15} />}</button>}</div></td>
-            <td data-label="过期">{cookie.session ? "会话结束时" : cookie.expires ? new Date(cookie.expires * 1000).toLocaleString("zh-CN", { hour12: false }) : "—"}</td>
-            <td data-label="标志">{cookie.secure ? "Secure " : ""}{cookie.httpOnly ? "HttpOnly " : ""}{cookie.sameSite ?? ""}</td>
-          </tr>; })}
-        </tbody></table></div>}
+  const cookieDialog = cookieView ? <SharedDialog sizeStorageKey="features/plugins/browser-environments/browser-environments" title="环境存储与数据" subtitle={cookieView.name} icon={<Database size={22} aria-hidden="true" />} className="cookie-view-dialog" bodyClassName="cookie-view-body" closeLabel="关闭环境数据" onClose={() => setCookieView(null)}
+    footer={<><span>{cookieView.activeTab === "cookies" ? `Cookie ${cookieView.items.length} 条` : cookieView.activeTab === "localStorage" ? `LocalStorage ${cookieView.inspection?.localStorage.length ?? 0} 条` : cookieView.activeTab === "history" ? `历史 ${cookieView.inspection?.history.length ?? 0} 条` : cookieView.activeTab === "bookmarks" ? `书签 ${cookieView.inspection?.bookmarks.length ?? 0} 条` : `占用 ${cookieView.inspection ? formatBytes(cookieView.inspection.profileBytes) : "—"}`}</span><button type="button" className="secondary" disabled={cookieView.inspectLoading} onClick={() => void refreshInspection()}><RefreshCw size={14} aria-hidden="true" />{cookieView.inspectLoading ? "刷新中…" : "刷新"}</button>{(cookieView.activeTab === "cookies" || cookieView.activeTab === "localStorage") && <button type="button" className="secondary" onClick={() => setCookieView(current => current ? { ...current, revealed: {} } : current)}>全部隐藏</button>}<button type="button" className="primary" onClick={() => setCookieView(null)}>关闭</button></>}>
+        <div className="browser-data-tabs" role="tablist" aria-label="环境数据类型">
+          <button type="button" role="tab" aria-selected={cookieView.activeTab === "cookies"} className={cookieView.activeTab === "cookies" ? "is-active" : ""} onClick={() => setCookieView(c => c ? { ...c, activeTab: "cookies", error: "", notice: "" } : c)}>Cookie <small>{cookieView.items.length}</small></button>
+          <button type="button" role="tab" aria-selected={cookieView.activeTab === "localStorage"} className={cookieView.activeTab === "localStorage" ? "is-active" : ""} onClick={() => setCookieView(c => c ? { ...c, activeTab: "localStorage", error: "", notice: "" } : c)}>LocalStorage <small>{cookieView.inspection?.localStorage.length ?? 0}</small></button>
+          <button type="button" role="tab" aria-selected={cookieView.activeTab === "history"} className={cookieView.activeTab === "history" ? "is-active" : ""} onClick={() => setCookieView(c => c ? { ...c, activeTab: "history", error: "", notice: "" } : c)}>访问历史 <small>{cookieView.inspection?.history.length ?? 0}</small></button>
+          <button type="button" role="tab" aria-selected={cookieView.activeTab === "bookmarks"} className={cookieView.activeTab === "bookmarks" ? "is-active" : ""} onClick={() => setCookieView(c => c ? { ...c, activeTab: "bookmarks", error: "", notice: "" } : c)}>书签 <small>{cookieView.inspection?.bookmarks.length ?? 0}</small></button>
+          <button type="button" role="tab" aria-selected={cookieView.activeTab === "overview"} className={cookieView.activeTab === "overview" ? "is-active" : ""} onClick={() => setCookieView(c => c ? { ...c, activeTab: "overview", error: "", notice: "" } : c)}>环境概览</button>
+        </div>
+        {cookieView.error && <ToastNotice message={cookieView.error} tone="error" />}
+        {cookieView.notice && <ToastNotice message={cookieView.notice} />}
+        {cookieView.activeTab === "cookies" && <>
+          <p className="browser-notice" role="status">Cookie 值默认隐藏，包含登录凭据，请勿分享。</p>
+          {cookieView.items.length === 0 ? <p role="status">当前环境还没有保存任何 Cookie。</p> : <div className="cookie-view-scroll"><table className="browser-table"><thead><tr><th>域名</th><th>名称</th><th>值</th><th>过期</th><th>标志</th></tr></thead><tbody>
+            {cookieView.items.map((cookie, index) => {
+              const key = `${index}:${cookie.domain}:${cookie.name}`;
+              const shown = cookieView.revealed[key] === true;
+              const editing = cookieView.editingKey === key;
+              const saving = cookieView.savingKey === key;
+              return <tr key={key}>
+              <td data-label="域名">{cookie.domain}<small>{cookie.path}</small></td>
+              <td data-label="名称"><code>{cookie.name}</code></td>
+              <td data-label="值"><div className="cookie-value-cell">{editing ? <>
+                <input
+                  type="text"
+                  className="cookie-value-input"
+                  aria-label={`编辑 ${cookie.name} 的值`}
+                  value={cookieView.editingValue}
+                  disabled={saving}
+                  autoFocus
+                  onChange={e => setCookieView(current => current ? { ...current, editingValue: e.target.value } : current)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void saveCookieValue(index, cookie, key);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!saving) setCookieView(current => current ? { ...current, editingKey: null, editingValue: "", error: "" } : current);
+                    }
+                  }}
+                />
+                <div className="cookie-value-actions">
+                  <button type="button" className="is-save" disabled={saving} onClick={() => void saveCookieValue(index, cookie, key)} aria-label="保存 Cookie 值" title="保存">{<Check size={14} />}</button>
+                  <button type="button" disabled={saving} onClick={() => setCookieView(current => current ? { ...current, editingKey: null, editingValue: "", error: "" } : current)} aria-label="取消修改" title="取消">{<X size={14} />}</button>
+                </div>
+              </> : <>
+                {cookie.valueUnavailable ? <em>无法解密此条目</em> : shown ? <code className="cookie-view-value">{cookie.value}</code> : <span aria-hidden="true">••••••</span>}
+                {!cookie.valueUnavailable && <div className="cookie-value-actions">
+                  <button type="button" aria-expanded={shown} onClick={() => setCookieView(current => current ? { ...current, revealed: { ...current.revealed, [key]: !shown } } : current)} aria-label={shown ? "隐藏" : "显示"} title={shown ? "隐藏 Cookie 值" : "显示 Cookie 值"}>{shown ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                  <button type="button" onClick={() => setCookieView(current => current ? { ...current, editingKey: key, editingValue: cookie.value, error: "", notice: "" } : current)} aria-label="修改 Cookie 值" title="修改 Cookie 值"><Pencil size={14} /></button>
+                </div>}
+              </>}</div></td>
+              <td data-label="过期">{cookie.session ? "会话结束时" : cookie.expires ? new Date(cookie.expires * 1000).toLocaleString("zh-CN", { hour12: false }) : "—"}</td>
+              <td data-label="标志">{cookie.secure ? "Secure " : ""}{cookie.httpOnly ? "HttpOnly " : ""}{cookie.sameSite ?? ""}</td>
+            </tr>;
+            })}
+          </tbody></table></div>}
+        </>}
+        {cookieView.activeTab === "localStorage" && <>
+          <p className="browser-notice" role="status">{cookieView.inspection?.localStorageNote || "LocalStorage 值默认隐藏，运行中可直接查看与修改。"}</p>
+          {(cookieView.inspection?.localStorage.length ?? 0) === 0 ? <p role="status">暂无可显示的 LocalStorage 数据。</p> : <div className="cookie-view-scroll"><table className="browser-table browser-ls-table"><thead><tr><th>站点 Origin</th><th>键名</th><th>值</th></tr></thead><tbody>
+            {cookieView.inspection!.localStorage.map((entry, index) => {
+              const key = `ls:${index}:${entry.origin}:${entry.key}`;
+              const shown = cookieView.revealed[key] === true;
+              const editing = cookieView.lsEditingKey === key;
+              const saving = cookieView.lsSavingKey === key;
+              return <tr key={key}>
+                <td data-label="站点"><code>{entry.origin}</code></td>
+                <td data-label="键名"><code>{entry.key}</code></td>
+                <td data-label="值"><div className="cookie-value-cell">{editing ? <>
+                  <input
+                    type="text"
+                    className="cookie-value-input"
+                    aria-label={`编辑 ${entry.key} 的值`}
+                    value={cookieView.lsEditingValue}
+                    disabled={saving}
+                    autoFocus
+                    onChange={e => setCookieView(current => current ? { ...current, lsEditingValue: e.target.value } : current)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void saveLocalStorageValue(index, entry, key);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!saving) setCookieView(current => current ? { ...current, lsEditingKey: null, lsEditingValue: "", error: "" } : current);
+                      }
+                    }}
+                  />
+                  <div className="cookie-value-actions">
+                    <button type="button" className="is-save" disabled={saving} onClick={() => void saveLocalStorageValue(index, entry, key)} aria-label="保存" title="保存"><Check size={14} /></button>
+                    <button type="button" disabled={saving} onClick={() => setCookieView(current => current ? { ...current, lsEditingKey: null, lsEditingValue: "", error: "" } : current)} aria-label="取消" title="取消"><X size={14} /></button>
+                  </div>
+                </> : <>
+                  {shown ? <code className="cookie-view-value">{entry.value}</code> : <span aria-hidden="true">••••••</span>}
+                  <div className="cookie-value-actions">
+                    <button type="button" aria-expanded={shown} onClick={() => setCookieView(current => current ? { ...current, revealed: { ...current.revealed, [key]: !shown } } : current)} aria-label={shown ? "隐藏" : "显示"} title={shown ? "隐藏" : "显示"}>{shown ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                    <button type="button" onClick={() => void copyText(entry.value, entry.key)} aria-label="复制值" title="复制值"><Copy size={14} /></button>
+                    <button type="button" onClick={() => setCookieView(current => current ? { ...current, lsEditingKey: key, lsEditingValue: entry.value, error: "", notice: "" } : current)} aria-label="修改值" title="修改值"><Pencil size={14} /></button>
+                  </div>
+                </>}</div></td>
+              </tr>;
+            })}
+          </tbody></table></div>}
+        </>}
+        {cookieView.activeTab === "history" && <>
+          {(cookieView.inspection?.history.length ?? 0) === 0 ? <p role="status">当前环境还没有访问历史记录。</p> : <div className="cookie-view-scroll"><table className="browser-table browser-history-table"><thead><tr><th>页面标题 / URL</th><th>访问次数</th><th>最近访问</th><th>操作</th></tr></thead><tbody>
+            {cookieView.inspection!.history.map((item, index) => <tr key={`${index}:${item.url}`}>
+              <td data-label="页面"><strong className="browser-row-title">{item.title || "无标题"}</strong><small className="browser-row-url">{item.url}</small></td>
+              <td data-label="次数">{item.visitCount}</td>
+              <td data-label="最近访问">{item.lastVisitTime ? new Date(item.lastVisitTime * 1000).toLocaleString("zh-CN", { hour12: false }) : "—"}</td>
+              <td data-label="操作"><div className="cookie-value-actions"><button type="button" onClick={() => void copyText(item.url, "网址")} aria-label="复制网址" title="复制网址"><Copy size={14} /></button></div></td>
+            </tr>)}
+          </tbody></table></div>}
+        </>}
+        {cookieView.activeTab === "bookmarks" && <>
+          {(cookieView.inspection?.bookmarks.length ?? 0) === 0 ? <p role="status">当前环境还没有保存书签。</p> : <div className="cookie-view-scroll"><table className="browser-table browser-bookmarks-table"><thead><tr><th>名称 / URL</th><th>目录</th><th>操作</th></tr></thead><tbody>
+            {cookieView.inspection!.bookmarks.map((item, index) => <tr key={`${index}:${item.url}`}>
+              <td data-label="名称"><strong className="browser-row-title">{item.name}</strong><small className="browser-row-url">{item.url}</small></td>
+              <td data-label="目录">{item.folder}</td>
+              <td data-label="操作"><div className="cookie-value-actions"><button type="button" onClick={() => void copyText(item.url, "书签网址")} aria-label="复制网址" title="复制网址"><Copy size={14} /></button></div></td>
+            </tr>)}
+          </tbody></table></div>}
+        </>}
+        {cookieView.activeTab === "overview" && <div className="browser-overview-grid">
+          <div className="browser-overview-cards">
+            <div className="browser-overview-card"><span>运行状态</span><strong>{cookieView.inspection?.running ? "运行中" : "已关闭"}</strong></div>
+            <div className="browser-overview-card"><span>资料占用</span><strong>{cookieView.inspection ? formatBytes(cookieView.inspection.profileBytes) : "—"}</strong></div>
+            <div className="browser-overview-card"><span>代理出口</span><strong>{cookieView.environment.config.proxy.kind === "direct" ? "直连" : `${cookieView.environment.config.proxy.kind.toUpperCase()} ${cookieView.environment.config.proxy.host}:${cookieView.environment.config.proxy.port}`}</strong></div>
+            <div className="browser-overview-card"><span>环境指纹</span><strong>{cookieView.environment.config.fingerprint ? `Seed ${cookieView.environment.config.fingerprint.seed} · ${cookieView.environment.config.fingerprint.hardwareConcurrency}C/${cookieView.environment.config.fingerprint.deviceMemory}G` : "默认"}</strong></div>
+            <div className="browser-overview-card"><span>语言 / 时区</span><strong>{cookieView.environment.config.language} · {cookieView.environment.config.timezone}</strong></div>
+            <div className="browser-overview-card"><span>内核 / 分辨率</span><strong>{cookieView.environment.config.kernelVersion} · {cookieView.environment.config.width}×{cookieView.environment.config.height}</strong></div>
+          </div>
+          <div className="browser-overview-section">
+            <h4>当前打开标签页（{cookieView.inspection?.tabs.length ?? 0}）</h4>
+            {(cookieView.inspection?.tabs.length ?? 0) === 0 ? <p className="browser-overview-empty">当前没有运行中的网页标签页。</p> : <ul className="browser-overview-list">
+              {cookieView.inspection!.tabs.map(t => <li key={t.targetId}><div><strong>{t.title || "无标题"}</strong><small>{t.url}</small></div><button type="button" onClick={() => void copyText(t.url, "标签页网址")} aria-label="复制网址" title="复制网址"><Copy size={14} /></button></li>)}
+            </ul>}
+          </div>
+          <div className="browser-overview-section">
+            <h4>已安装扩展（{cookieView.inspection?.extensions.length ?? 0}）</h4>
+            {(cookieView.inspection?.extensions.length ?? 0) === 0 ? <p className="browser-overview-empty">暂无已安装的第三方扩展。</p> : <ul className="browser-overview-list">
+              {cookieView.inspection!.extensions.map(ext => <li key={ext.id}><div><strong>{ext.name}</strong><small>{ext.id}{ext.version ? ` · v${ext.version}` : ""}</small></div><span className={`browser-ext-badge ${ext.enabled ? "is-on" : ""}`}>{ext.enabled ? "已启用" : "已停用"}</span></li>)}
+            </ul>}
+          </div>
+        </div>}
     </SharedDialog> : null;
   const mainShell = <section ref={dialog} aria-label="指纹浏览器内容" className="plugin-content browser-dialog" onKeyDown={event => {
     if (event.key !== "Escape" || (!confirmation && !editor)) return;
@@ -197,7 +469,19 @@ export function BrowserEnvironments({ open }: Props) {
                   <label>代理主机<input required value={config.proxy.host} onChange={e => patch({ proxy: { ...config.proxy, host: e.target.value } })} placeholder="127.0.0.1 或 proxy.example.com" /></label>
                   <label>代理端口<input required type="number" min={1} max={65535} value={config.proxy.port} onChange={e => patch({ proxy: { ...config.proxy, port: Number(e.target.value) } })} /></label>
                   <label>代理账号<input autoComplete="off" maxLength={255} value={config.proxy.username} onChange={e => patch({ proxy: { ...config.proxy, username: e.target.value } })} /></label>
-                  <label>代理密码<input type="password" autoComplete="new-password" maxLength={255} ref={element => { passwordInput.current = element; if (element && element.value !== (passwordDraft.current ?? "")) element.value = passwordDraft.current ?? ""; }} onChange={e => setPassword(e.target.value)} placeholder={editor.passwordSaved ? "已保存，留空保留；修改代理地址或账号会清除旧密码" : "可选"} />{editor.passwordSaved && <button type="button" onClick={() => setPassword("")}>清除已保存密码</button>}</label>
+                  <label>代理密码
+                    <SecretField
+                      key={editor.id ?? "new"}
+                      secretLabel="代理密码"
+                      autoComplete="new-password"
+                      maxLength={255}
+                      value={passwordValue}
+                      reveal={editor.id && editor.passwordSaved ? () => browserClient.revealProxyPassword(editor.id!) : undefined}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder={editor.passwordSaved ? "已保存，留空保留；修改代理地址或账号会清除旧密码" : "可选"}
+                    />
+                    {editor.passwordSaved && <button type="button" onClick={() => setPassword("")}>清除已保存密码</button>}
+                  </label>
                   <p className="browser-notice">此环境通过独立代理通道连接；代理失败不自动切换直连。WebRTC 限制非代理 UDP，QUIC 已关闭。</p>
                 </>}
                 {config.proxy.kind === "direct" && <p className="browser-notice">此环境使用本机网络，网站可以看到本机公网 IP。</p>}

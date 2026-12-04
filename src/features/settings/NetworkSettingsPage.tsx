@@ -4,6 +4,7 @@ import { Check, ChevronRight, Globe2, Info, LoaderCircle, Monitor, Network, Penc
 import { networkClient, networkPreviewEnabled, type PoolStatus, type ProxyCandidate, type ProxyStatus } from "../../platform/clients/network";
 import { runningInTauri } from "../../platform/api";
 import { SharedDialog } from "../../shared/SharedDialog";
+import { SecretField } from "../../shared/SecretField";
 
 type ProxyDraft = ProxyStatus & { username: string; password: string };
 // 全局代理通过进程环境变量生效，桌面客户端与手机 App 均可配置；浏览器预览不提供。
@@ -172,7 +173,7 @@ export function NetworkSettingsPage({ mobile = false }: { mobile?: boolean }) {
         footer={<><button type="button" className="secondary" onClick={() => setDraft(null)}>取消</button><button type="button" className="primary" disabled={busy} onClick={applyDraft}>{drafts.some(item => item.id === draft.id) ? "应用修改" : "加入代理池"}</button></>}
       >
         <div className="network-proxy-credentials"><label>代理名称<input value={draft.name} onChange={event => updateDraft(draft.id, { name: event.target.value })} maxLength={80} placeholder="例如：香港节点" autoFocus /></label><label>代理地址（HTTP/HTTPS）<input value={draft.url} onChange={event => updateDraft(draft.id, { url: event.target.value })} placeholder="http://127.0.0.1:7890" autoComplete="url" /></label></div>
-        <div className="network-proxy-credentials"><label>用户名（可选）<input value={draft.username} onChange={event => updateDraft(draft.id, { username: event.target.value })} autoComplete="off" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理用户名"} /></label><label>密码（可选）<input type="password" value={draft.password} onChange={event => updateDraft(draft.id, { password: event.target.value })} autoComplete="new-password" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理密码"} /></label></div>
+        <div className="network-proxy-credentials"><label>用户名（可选）<input value={draft.username} onChange={event => updateDraft(draft.id, { username: event.target.value })} autoComplete="off" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理用户名"} /></label><label>密码（可选）<SecretField key={draft.id} secretLabel="代理密码" value={draft.password} reveal={draft.authConfigured && pool.proxies.some(item => item.id === draft.id) ? () => networkClient.revealPassword(draft.id) : undefined} onChange={event => updateDraft(draft.id, { password: event.target.value })} autoComplete="new-password" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理密码"} /></label></div>
         <p className="network-pool-hint">凭据仅在本机加密保存。更换已保存的认证信息时，请同时填写用户名和密码。SOCKS5 暂不支持。</p>
         {error && <p className="network-settings-error" role="alert">{error}</p>}
       </SharedDialog>}
@@ -207,7 +208,7 @@ export function NetworkSettingsPage({ mobile = false }: { mobile?: boolean }) {
       >
         <div className="network-proxy-credentials"><label>代理名称<input value={draft.name} onChange={event => updateDraft(draft.id, { name: event.target.value })} maxLength={80} placeholder="例如：香港节点" autoFocus /></label><label>代理地址（HTTP/HTTPS）<input value={draft.url} onChange={event => updateDraft(draft.id, { url: event.target.value })} placeholder="http://127.0.0.1:7890" autoComplete="url" /></label></div>
         {!mobile && <div className="network-pool-editor-actions"><button type="button" className="secondary" disabled={busy} onClick={() => void detect()}>{busyAction === "detect" ? <LoaderCircle size={14} className="spin" /> : <ScanSearch size={14} />}{busyAction === "detect" ? "检测中" : "检测地址"}</button>{candidates.map((candidate, index) => <button type="button" className="network-candidate-chip" key={`${candidate.url}-${index}`} onClick={() => updateDraft(draft.id, { url: candidate.url })}>{candidate.url}<small>{candidate.source}{candidate.enabled ? " · 系统已启用" : ""}</small></button>)}</div>}
-        <div className="network-proxy-credentials"><label>用户名（可选）<input value={draft.username} onChange={event => updateDraft(draft.id, { username: event.target.value })} autoComplete="off" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理用户名"} /></label><label>密码（可选）<input type="password" value={draft.password} onChange={event => updateDraft(draft.id, { password: event.target.value })} autoComplete="new-password" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理密码"} /></label></div>
+        <div className="network-proxy-credentials"><label>用户名（可选）<input value={draft.username} onChange={event => updateDraft(draft.id, { username: event.target.value })} autoComplete="off" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理用户名"} /></label><label>密码（可选）<SecretField key={draft.id} secretLabel="代理密码" value={draft.password} reveal={draft.authConfigured && pool.proxies.some(item => item.id === draft.id) ? () => networkClient.revealPassword(draft.id) : undefined} onChange={event => updateDraft(draft.id, { password: event.target.value })} autoComplete="new-password" placeholder={draft.authConfigured ? "已保存，留空保留" : "代理密码"} /></label></div>
         <p className="network-pool-hint">凭据仅在本机加密保存。更换已保存的认证信息时，请同时填写用户名和密码。SOCKS5 暂不支持。</p>
         {error && <p className="network-settings-error" role="alert">{error}</p>}
       </SharedDialog>}

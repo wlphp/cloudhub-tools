@@ -138,15 +138,55 @@
 .cookie-view-dialog .browser-table { table-layout: fixed; font-size: 12px; }
 .cookie-view-dialog .browser-table :is(th,td) { padding: 12px; border-color: var(--jb-border); }
 .cookie-view-dialog .browser-table th { position: sticky; top: 0; z-index: 1; background: var(--jb-surface-2); color: var(--jb-muted); font-size: 11px; font-weight: 500; }
-.cookie-view-dialog .browser-table th:nth-child(1) { width: 24%; }
-.cookie-view-dialog .browser-table th:nth-child(2) { width: 20%; }
-.cookie-view-dialog .browser-table th:nth-child(3) { width: 22%; }
-.cookie-view-dialog .browser-table th:nth-child(4) { width: 18%; }
+.cookie-view-dialog .browser-table th:nth-child(1) { width: 22%; }
+.cookie-view-dialog .browser-table th:nth-child(2) { width: 18%; }
+.cookie-view-dialog .browser-table th:nth-child(3) { width: 28%; }
+.cookie-view-dialog .browser-table th:nth-child(4) { width: 16%; }
 .cookie-view-dialog .browser-table code { color: var(--jb-text); font-size: 11px; overflow-wrap: anywhere; }
 .cookie-view-dialog .browser-table small { font-size: 11px; color: var(--jb-muted); opacity: 1; }
 .cookie-view-dialog .browser-table em { font-size: 11px; font-style: normal; }
+.cookie-value-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cookie-value-input { flex: 1 1 0; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--jb-accent); border-radius: 4px; background: var(--jb-surface); color: var(--jb-text); font: inherit; font-family: var(--jb-mono, monospace); font-size: 11px; }
+.cookie-value-input:focus { outline: 2px solid color-mix(in srgb, var(--jb-accent) 28%, transparent); outline-offset: 0; }
 .cookie-value-cell button { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; padding: 0; border: 1px solid var(--jb-border); border-radius: 4px; background: var(--jb-surface-3); color: var(--jb-text); }
+.cookie-value-cell button:hover:not(:disabled) { border-color: var(--jb-accent); color: var(--jb-accent); }
+.cookie-value-cell button.is-save { border-color: var(--jb-accent); background: var(--jb-accent); color: #fff; }
+.cookie-value-cell button.is-save:hover:not(:disabled) { filter: brightness(1.08); color: #fff; }
 .cookie-view-dialog .browser-notice { color: var(--jb-muted); font-size: 12px; background: var(--jb-surface-2); }
+.browser-data-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; padding: 4px; border: 1px solid var(--jb-border); border-radius: 6px; background: var(--jb-surface-2); }
+.browser-data-tabs > button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: var(--jb-muted); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.browser-data-tabs > button:hover { color: var(--jb-text); }
+.browser-data-tabs > button.is-active { background: var(--jb-surface); color: var(--jb-text); box-shadow: 0 1px 2px #0001; }
+.browser-data-tabs > button small { padding: 1px 6px; border-radius: 999px; background: var(--jb-surface-3); color: var(--jb-muted); font-size: 11px; font-weight: 500; }
+.browser-data-tabs > button.is-active small { background: var(--jb-accent-soft); color: var(--jb-accent); }
+.cookie-view-dialog .browser-ls-table th:nth-child(1) { width: 28%; }
+.cookie-view-dialog .browser-ls-table th:nth-child(2) { width: 24%; }
+.cookie-view-dialog .browser-ls-table th:nth-child(3) { width: 48%; }
+.cookie-view-dialog .browser-history-table th:nth-child(1) { width: 58%; }
+.cookie-view-dialog .browser-history-table th:nth-child(2) { width: 10%; }
+.cookie-view-dialog .browser-history-table th:nth-child(3) { width: 22%; }
+.cookie-view-dialog .browser-history-table th:nth-child(4) { width: 10%; }
+.cookie-view-dialog .browser-bookmarks-table th:nth-child(1) { width: 64%; }
+.cookie-view-dialog .browser-bookmarks-table th:nth-child(2) { width: 24%; }
+.cookie-view-dialog .browser-bookmarks-table th:nth-child(3) { width: 12%; }
+.browser-row-title { display: block; font-size: 12px; font-weight: 500; color: var(--jb-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-row-url { display: block; margin-top: 2px; font-size: 11px; color: var(--jb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-overview-grid { display: flex; flex-direction: column; gap: 14px; max-height: 54vh; overflow: auto; }
+.browser-overview-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.browser-overview-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--jb-border); border-radius: 6px; background: var(--jb-surface-2); }
+.browser-overview-card span { font-size: 11px; color: var(--jb-muted); }
+.browser-overview-card strong { font-size: 12px; font-weight: 600; color: var(--jb-text); overflow-wrap: anywhere; }
+.browser-overview-section { display: flex; flex-direction: column; gap: 6px; }
+.browser-overview-section h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--jb-text); }
+.browser-overview-empty { margin: 0; font-size: 12px; color: var(--jb-muted); }
+.browser-overview-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.browser-overview-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--jb-border); border-radius: 6px; background: var(--jb-surface-2); }
+.browser-overview-list li > div { min-width: 0; flex: 1; }
+.browser-overview-list li strong { display: block; font-size: 12px; font-weight: 500; color: var(--jb-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-overview-list li small { display: block; font-size: 11px; color: var(--jb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-overview-list li button { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; padding: 0; border: 1px solid var(--jb-border); border-radius: 4px; background: var(--jb-surface-3); color: var(--jb-text); }
+.browser-ext-badge { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--jb-surface-3); color: var(--jb-muted); font-size: 11px; }
+.browser-ext-badge.is-on { background: var(--jb-accent-soft); color: var(--jb-accent); }
 @media (max-width: 1100px) and (min-width: 769px) {
   .browser-dialog .browser-table th:last-child { width: 180px; }
   .browser-dialog .browser-table th:nth-child(5) { width: 12%; }

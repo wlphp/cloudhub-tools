@@ -56,7 +56,34 @@ impl CookieView {
     }
 }
 
-/// Reads every cookie stored for one environment profile.
+/// Updates the encrypted value of a single cookie in a stopped environment's
+/// profile database.
+pub fn update(id: &str, domain: &str, name: &str, path: &str, value: &str) -> PlatformResult<()> {
+    super::validate_id(id)?;
+    let profile = super::root()?.join("environments").join(id);
+    if !profile.is_dir() { return Err(error("环境资料目录不存在")); }
+    let key = platform::master_key(&profile.join("Local State"))?
+        .ok_or_else(|| error("无法加密 Cookie：浏览器加密密钥不存在"))?;
+    let database = profile.join("Default").join("Network").join("Cookies");
+    if !database.is_file() { return Err(error("Cookie 数据库不存在")); }
+    update_database(&database, &key, domain, name, path, value)
+}
+
+fn update_database(path: &Path, key: &[u8; 32], domain: &str, name: &str, cookie_path: &str, value: &str) -> PlatformResult<()> {
+    let encrypted = platform::encrypt_value(key, value)
+        .ok_or_else(|| error("无法加密 Cookie 值"))?;
+    let connection = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|_| error("无法打开浏览器 Cookie 数据库"))?;
+    let _ = connection.busy_timeout(std::time::Duration::from_secs(2));
+    let updated = connection.execute(
+        "UPDATE cookies SET encrypted_value = ?1, value = '' WHERE host_key = ?2 AND name = ?3 AND path = ?4",
+        rusqlite::params![encrypted, domain, name, cookie_path],
+    ).map_err(|_| error("更新浏览器 Cookie 数据库失败"))?;
+    if updated == 0 {
+        return Err(error("未找到对应的 Cookie 条目"));
+    }
+    Ok(())
+}
 pub fn read(id: &str) -> PlatformResult<Vec<CookieView>> {
     super::validate_id(id)?;
     let profile = super::root()?.join("environments").join(id);
@@ -147,6 +174,19 @@ mod platform {
         let plain = cipher.decrypt(Nonce::from_slice(nonce), body).ok()?;
         String::from_utf8(plain).ok()
     }
+
+    pub fn encrypt_value(key: &[u8; 32], value: &str) -> Option<Vec<u8>> {
+        use rand::RngCore;
+        let mut nonce = [0u8; 12];
+        rand::thread_rng().fill_bytes(&mut nonce);
+        let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+        let sealed = cipher.encrypt(Nonce::from_slice(&nonce), value.as_bytes()).ok()?;
+        let mut stored = Vec::with_capacity(3 + 12 + sealed.len());
+        stored.extend_from_slice(b"v10");
+        stored.extend_from_slice(&nonce);
+        stored.extend_from_slice(&sealed);
+        Some(stored)
+    }
 }
 
 #[cfg(not(windows))]
@@ -156,6 +196,7 @@ mod platform {
     use std::path::Path;
     pub fn master_key(_local_state: &Path) -> PlatformResult<Option<[u8; 32]>> { Err(error("离线读取浏览器 Cookie 仅支持 Windows 桌面端")) }
     pub fn decrypt_value(_key: &[u8; 32], _encrypted: &[u8]) -> Option<String> { None }
+    pub fn encrypt_value(_key: &[u8; 32], _value: &str) -> Option<Vec<u8>> { None }
 }
 
 #[cfg(all(test, target_os = "windows"))]
@@ -194,6 +235,9 @@ mod tests {
         assert_eq!(platform::decrypt_value(&key, &stored).as_deref(), Some("cookie-value"));
         assert_eq!(platform::decrypt_value(&key, b"v11short"), None);
         assert_eq!(platform::decrypt_value(&key, b"v10only"), None);
+        let encrypted = platform::encrypt_value(&key, "updated-cookie-value").expect("encrypt must succeed");
+        assert!(encrypted.starts_with(b"v10"));
+        assert_eq!(platform::decrypt_value(&key, &encrypted).as_deref(), Some("updated-cookie-value"));
     }
 
 }

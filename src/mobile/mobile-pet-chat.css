@@ -7,30 +7,45 @@
   --jb-border: var(--mobile-border);
   --jb-border-strong: color-mix(in srgb, var(--mobile-border) 75%, var(--mobile-muted));
   --jb-input: var(--mobile-raised);
-  --jb-blue: var(--mobile-accent-strong);
+  --jb-blue: var(--mobile-accent);
   --jb-accent: var(--mobile-accent);
   --jb-red: var(--mobile-danger, #d85b55);
   --jb-green: var(--mobile-success, #369367);
   flex: 1 1 auto;
-  height: auto;
+  height: 100%;
   min-height: 0;
   padding: 0;
+  background: var(--mobile-bg) !important;
   user-select: auto;
 }
 
 .mobile-pet-chat.pet-stage .pet-floating-card.pet-chat-card {
   --pet-chat-header-height: 52px;
+  --pet-chat-background: var(--mobile-bg);
+  --pet-chat-surface: var(--mobile-surface);
+  --pet-chat-blue: var(--mobile-accent-strong);
   inset: 0;
-  padding: 0 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 calc(10px + env(safe-area-inset-bottom, 0px));
   border: 0;
   border-radius: 0;
+  background: var(--mobile-bg);
+}
+
+.mobile-pet-chat .pet-chat-card[data-page="chat"]::before {
+  height: 42%;
+  background:
+    radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--mobile-accent) 10%, transparent), transparent 65%),
+    radial-gradient(ellipse at 85% 4%, color-mix(in srgb, var(--mobile-accent-strong) 6%, transparent), transparent 60%);
 }
 
 .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr) 88px;
   align-items: center;
-  padding: 0;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-surface) 92%, transparent);
+  backdrop-filter: blur(12px);
   cursor: default;
   touch-action: auto;
 }
@@ -39,12 +54,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   margin: 0;
   font-size: var(--mobile-fs-title);
+  font-weight: 600;
 }
 
-.mobile-pet-chat .mobile-pet-header-actions { display: flex; }
+.mobile-pet-chat .mobile-pet-header-actions {
+  display: flex;
+  justify-content: flex-end;
+}
 
 .mobile-pet-chat .pet-panel-titlebar button {
   display: grid;
@@ -53,7 +72,22 @@
   min-height: 44px;
   padding: 0;
   border: 0;
+  border-radius: 10px;
   background: transparent;
+  color: var(--mobile-text);
+}
+
+.mobile-pet-chat .pet-panel-titlebar button:active {
+  background: var(--mobile-raised);
+}
+
+.mobile-pet-chat .pet-chat-card > .pet-panel-body,
+.mobile-pet-chat .pet-chat-fragment-root {
+  padding-inline: 12px;
+}
+
+.mobile-pet-chat .pet-chat-main {
+  padding-inline: 12px;
 }
 
 .mobile-pet-context-menu {
@@ -72,67 +106,590 @@
 
 .mobile-pet-preview {
   flex: none;
-  margin: 0 0 6px;
+  align-self: center;
+  margin: 8px 12px 2px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 22%, var(--mobile-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-accent) 6%, var(--mobile-surface));
   color: var(--jb-muted);
   text-align: center;
-  font-size: var(--mobile-fs-meta);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.mobile-pet-chat .pet-chat-session-bar {
+  padding: 8px 0 6px;
+  gap: 8px;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-session-trigger,
+.mobile-pet-chat .pet-chat .pet-chat-session-new {
+  min-height: 44px;
+  height: auto;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-surface);
+  font-size: 13px;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 4%, transparent);
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-session-new {
+  color: var(--mobile-accent-strong);
+  border-color: color-mix(in srgb, var(--mobile-accent) 26%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-accent) 7%, var(--mobile-surface));
+  font-weight: 500;
+}
+
+.mobile-pet-chat .pet-chat-log {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0 10px;
+}
+
+.mobile-pet-chat .pet-chat-log:has(.pet-chat-welcome) {
+  justify-content: center;
+}
+
+.mobile-pet-chat .pet-chat-message.pet-chat-welcome {
+  width: 100%;
+  max-width: 360px;
+  margin: auto;
+  padding: 12px 6px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+.mobile-pet-welcome-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.mobile-pet-welcome-badge {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 24%, var(--mobile-border));
+  background:
+    radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--mobile-accent) 16%, transparent), transparent 70%),
+    var(--mobile-surface);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--mobile-accent) 10%, transparent);
+}
+
+.mobile-pet-welcome-badge .pet-chat-welcome-avatar.pet-portrait {
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+}
+
+.mobile-pet-welcome-hero h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--mobile-text);
+}
+
+.mobile-pet-welcome-hero p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mobile-muted);
+}
+
+.mobile-pet-chat .pet-chat-quick-prompts {
+  display: grid;
+  gap: 8px;
+  margin-top: 0;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-quick-chip {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  box-shadow: 0 1px 3px color-mix(in srgb, #000 4%, transparent);
+  transition: border-color .15s ease, background-color .15s ease, transform .1s ease;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-quick-chip::after {
+  content: "→";
+  margin-left: auto;
+  color: var(--mobile-muted);
+  font-size: 13px;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-quick-chip:active:not(:disabled) {
+  transform: scale(0.99);
+  border-color: var(--mobile-accent);
+  background: color-mix(in srgb, var(--mobile-accent) 6%, var(--mobile-surface));
+}
+
+.mobile-pet-chat .pet-chat-message {
+  box-sizing: border-box;
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+}
+
+.mobile-pet-chat .pet-chat-message.assistant:not(.pet-chat-welcome) {
+  max-width: 92%;
+  border: 1px solid var(--mobile-border);
+  border-bottom-left-radius: 6px;
+  background: var(--mobile-surface);
+}
+
+.mobile-pet-chat .pet-chat-message.user {
+  max-width: 84%;
+  margin: 0 0 10px auto;
+  border-bottom-right-radius: 6px;
+  background: var(--mobile-accent-strong);
+  color: #fff;
+}
+
+.mobile-pet-chat .pet-chat-composer {
+  margin-top: 4px;
+  padding: 8px 10px 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 16px;
+  background: var(--mobile-surface);
+  box-shadow: 0 4px 18px color-mix(in srgb, #000 6%, transparent);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.mobile-pet-chat .pet-chat-composer:not([data-voice-active],[data-listening]):has(textarea:focus) {
+  border-color: color-mix(in srgb, var(--mobile-accent) 65%, var(--mobile-border));
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--mobile-accent) 12%, transparent);
+}
+
+.mobile-pet-chat .pet-chat-composer-status {
+  padding: 0 2px 4px;
+  min-height: 28px;
+}
+
+.mobile-pet-chat .pet-chat-live-status {
+  font-size: 11.5px;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-trace-toggle {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  font-size: 11.5px;
+}
+
+.mobile-pet-chat .pet-chat-composer textarea {
+  min-height: 42px;
+  max-height: 110px;
+  padding: 4px 4px 6px;
+  font-size: 16px;
+  line-height: 1.45;
+  caret-color: var(--mobile-accent);
+}
+
+.mobile-pet-chat .pet-chat-compose-tools {
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--mobile-border) 55%, transparent);
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button {
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button:not(.pet-chat-model-button) {
+  min-width: 44px;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools .pet-chat-model-button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 150px;
+  justify-content: center;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 12px;
+  background: var(--mobile-accent);
+  color: #fff;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send:disabled {
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  opacity: 0.7;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send:hover:not(:disabled) {
+  background: var(--mobile-accent-strong);
 }
 
 .mobile-pet-chat .pet-chat[data-trace-visible] { flex-direction: column; }
 .mobile-pet-chat .pet-chat[data-trace-visible] .pet-chat-main { height: auto; }
 .mobile-pet-chat .pet-chat-trace-panel {
   flex: 0 0 auto;
-  max-height: min(130px, 24%);
+  max-height: min(140px, 26%);
   margin-top: 8px;
 }
 
-.mobile-pet-chat .pet-chat-message { box-sizing: border-box; margin-right: 0; }
-.mobile-pet-chat .pet-chat-quick-prompts,
-.mobile-pet-chat .pet-chat-compose-actions,
-.mobile-pet-chat .pet-chat-compose-tools { gap: 8px; }
-.mobile-pet-chat .pet-chat .pet-chat-session-bar button,
-.mobile-pet-chat .pet-chat .pet-chat-quick-chip,
-.mobile-pet-chat .pet-chat .pet-chat-trace-toggle,
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button {
-  min-height: 44px;
-}
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button:not(.pet-chat-model-button) {
-  min-width: 44px;
-}
-.mobile-pet-chat .pet-chat-composer textarea { font-size: 16px; }
-.mobile-pet-chat .pet-chat-compose-tools .pet-chat-model-button { flex: 1 1 155px; }
-
 .mobile-pet-chat .mobile-pet-voice-settings {
   display: grid;
-  gap: 8px;
+  gap: 0;
   min-width: 0;
   margin: 0;
-  padding: 10px;
+  padding: 0;
 }
 .mobile-pet-voice-settings > p,
-.mobile-pet-voice-settings details p { margin: 0; color: var(--jb-muted); font-size: 12px; }
+.mobile-pet-voice-settings details p {
+  margin: 0;
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mobile-pet-voice-settings > p {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 55%, var(--mobile-surface));
+}
 .mobile-pet-voice-settings label:not(.pet-chat-setting-toggle) {
   display: grid;
-  grid-template-columns: 5.5em minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 5.4em minmax(0, 1fr);
+  gap: 10px;
   align-items: center;
+  min-height: 52px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--mobile-border);
+  font-size: 13.5px;
+  color: var(--mobile-text);
 }
 .mobile-pet-voice-settings :is(input:not([type="checkbox"]), select) {
   min-width: 0;
   width: 100%;
-  min-height: 44px;
-  padding: 0 8px;
-  border: 1px solid var(--jb-border);
-  border-radius: 6px;
-  background: var(--pet-chat-background);
-  color: var(--jb-text);
-  font-size: 16px;
+  min-height: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 14px;
 }
-.mobile-pet-voice-settings summary { min-height: 44px; padding-block: 11px; }
-.mobile-pet-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.mobile-pet-voice-actions .pet-chat-pill { min-height: 44px; }
+.mobile-pet-voice-settings :is(input:not([type="checkbox"]), select):focus-visible {
+  outline: none;
+  border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 18%, transparent);
+}
+.mobile-pet-voice-settings details {
+  border-bottom: 1px solid var(--mobile-border);
+}
+.mobile-pet-voice-settings summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--mobile-muted);
+  list-style: none;
+}
+.mobile-pet-voice-settings summary::-webkit-details-marker {
+  display: none;
+}
+.mobile-pet-voice-settings summary::before {
+  content: "▸";
+  margin-right: 6px;
+  font-size: 11px;
+  transition: transform .15s ease;
+}
+.mobile-pet-voice-settings details[open] summary::before {
+  transform: rotate(90deg);
+}
+.mobile-pet-voice-settings details label:not(.pet-chat-setting-toggle) {
+  border-bottom: 0;
+  padding-top: 2px;
+  padding-bottom: 6px;
+}
+.mobile-pet-voice-settings details p {
+  padding: 0 14px 10px;
+}
+.mobile-pet-voice-settings .pet-chat-setting-toggle {
+  min-height: 50px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--mobile-border);
+  font-size: 13.5px;
+}
+.mobile-pet-voice-settings .pet-chat-setting-toggle input[role="switch"] {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+}
+.mobile-pet-voice-settings .pet-chat-setting-toggle input[role="switch"]::before {
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+}
+.mobile-pet-voice-settings .pet-chat-setting-toggle input[role="switch"]:checked::before {
+  transform: translateX(18px);
+}
+.mobile-pet-voice-settings .pet-chat-error,
+.mobile-pet-voice-settings [role="status"] {
+  margin: 10px 14px 0;
+  font-size: 12.5px;
+}
+.mobile-pet-voice-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+.mobile-pet-voice-actions .pet-chat-pill {
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.mobile-pet-voice-actions .pet-chat-pill:first-child {
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+}
+.mobile-pet-voice-actions .pet-chat-pill:last-child {
+  background: var(--mobile-accent);
+  color: #fff;
+}
+.mobile-pet-voice-actions .pet-chat-pill:last-child:hover:not(:disabled) {
+  background: var(--mobile-accent-strong);
+}
+
+/* 设置页通用美化（卡片、分组标题、提示词、形象选择、开关与列表） */
+.mobile-pet-chat .pet-chat-settings {
+  padding: 6px 2px 18px;
+}
+.mobile-pet-chat .pet-chat-settings-section {
+  margin-bottom: 18px;
+}
+.mobile-pet-chat .pet-chat-settings-section h2 {
+  margin: 0 0 8px 4px;
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.mobile-pet-chat .pet-chat-settings-group {
+  border: 1px solid var(--mobile-border);
+  border-radius: 14px;
+  background: var(--mobile-surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 4%, transparent);
+}
+.mobile-pet-chat .pet-chat-settings-group > button {
+  min-height: 48px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.mobile-pet-chat .pet-chat-settings-group > .pet-chat-service {
+  min-height: 48px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.mobile-pet-chat .pet-chat-settings-group > .pet-chat-service::before {
+  content: "当前模型";
+  color: var(--mobile-text);
+}
+.mobile-pet-chat .pet-chat-settings-group > .pet-chat-service .pet-chat-model-button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 13px;
+}
+.mobile-pet-chat .pet-chat-settings-group > button + button,
+.mobile-pet-chat .pet-chat-settings-group > .pet-chat-service + button {
+  border-top: 1px solid var(--mobile-border);
+}
+.mobile-pet-chat .pet-chat-prompt {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+.mobile-pet-chat .pet-chat-prompt label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mobile-muted);
+}
+.mobile-pet-chat .pet-chat-prompt textarea {
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mobile-pet-chat .pet-chat-prompt textarea:focus-visible {
+  outline: none;
+  border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 18%, transparent);
+}
+.mobile-pet-chat .pet-chat-prompt-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.mobile-pet-chat .pet-chat-prompt-actions .pet-chat-pill {
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.mobile-pet-chat .pet-chat-prompt-actions .pet-chat-pill:first-child {
+  background: var(--mobile-accent);
+  color: #fff;
+}
+.mobile-pet-chat .pet-chat-prompt-actions .pet-chat-pill:last-child {
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+}
+.mobile-pet-chat .pet-chat-appearances {
+  gap: 10px;
+}
+.mobile-pet-chat .pet-chat-appearances button {
+  min-height: 96px;
+  padding: 10px 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--portrait-tint) 9%, var(--mobile-surface));
+  box-shadow: 0 1px 3px color-mix(in srgb, #000 4%, transparent);
+}
+.mobile-pet-chat .pet-chat-appearances button[aria-pressed="true"] {
+  border: 2px solid var(--mobile-accent);
+  background: color-mix(in srgb, var(--mobile-accent) 10%, var(--mobile-surface));
+}
+
+/* 查看提醒（compact 嵌入模式下的分层与分段控制器美化） */
+.mobile-pet-chat .pet-chat-alerts-page {
+  padding: 6px 2px 16px;
+}
+.mobile-pet-chat .pet-chat-alerts-page .mobile-alerts-page {
+  gap: 12px;
+}
+.mobile-pet-chat .mobile-alert-results {
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 16px;
+  background: var(--mobile-surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 4%, transparent);
+}
+.mobile-pet-chat .mobile-alert-results-compact-heading {
+  padding: 0 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.mobile-pet-chat .mobile-alerts-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-raised);
+}
+.mobile-pet-chat .mobile-alerts-filters button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mobile-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.mobile-pet-chat .mobile-alerts-filters button[aria-pressed="true"] {
+  background: var(--mobile-surface);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+  box-shadow: 0 1px 4px color-mix(in srgb, #000 8%, transparent);
+}
+.mobile-pet-chat .mobile-alerts-filters.mobile-alerts-range {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.mobile-pet-chat .mobile-alerts-filters.mobile-alerts-range button {
+  min-height: 34px;
+  font-size: 12.5px;
+}
+.mobile-pet-chat .mobile-alert-filter-toggle {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 13px;
+}
+.mobile-pet-chat .mobile-alerts-empty {
+  gap: 8px;
+  padding: 28px 16px;
+  border: 1px dashed var(--mobile-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--mobile-raised) 45%, var(--mobile-surface));
+}
+.mobile-pet-chat .mobile-alerts-empty > svg {
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #36a77a 12%, transparent);
+  color: #2f9a6f;
+}
+.mobile-pet-chat .mobile-alerts-empty strong {
+  font-size: 14.5px;
+}
+.mobile-pet-chat .mobile-alerts-empty span {
+  font-size: 12.5px;
+}
 
 @media (max-height: 480px) {
   .mobile-pet-chat .pet-chat-trace-panel { max-height: 22%; }
-  .mobile-pet-chat .pet-chat-composer textarea { height: 44px; }
+  .mobile-pet-chat .pet-chat-composer textarea { height: 40px; }
 }

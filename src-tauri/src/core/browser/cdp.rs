@@ -257,6 +257,82 @@ impl Connection {
         self.call("Target.getTargets", json!({}), None)?;
         self.configure_events(config, &mut HashMap::new())
     }
+    pub fn inspect_runtime(&mut self) -> PlatformResult<(Vec<super::profile_data::OpenTab>, Vec<super::profile_data::LocalStorageEntry>)> {
+        let targets = self.call("Target.getTargets", json!({}), None)?;
+        let infos = targets["targetInfos"].as_array().cloned().unwrap_or_default();
+        let mut tabs = Vec::new();
+        let mut storage = Vec::new();
+        for info in infos.into_iter().filter(|t| t["type"].as_str() == Some("page")).take(30) {
+            let target_id = info["targetId"].as_str().unwrap_or("").to_string();
+            let title = info["title"].as_str().unwrap_or("").to_string();
+            let url = info["url"].as_str().unwrap_or("").to_string();
+            if target_id.is_empty() {
+                continue;
+            }
+            tabs.push(super::profile_data::OpenTab {
+                target_id: target_id.clone(),
+                title,
+                url: url.clone(),
+            });
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                continue;
+            }
+            let Ok(attached) = self.call("Target.attachToTarget", json!({"targetId": target_id, "flatten": true}), None) else {
+                continue;
+            };
+            let Some(session) = attached["sessionId"].as_str().map(str::to_string) else {
+                continue;
+            };
+            let eval = self.call(
+                "Runtime.evaluate",
+                json!({
+                    "expression": "(() => { try { return { origin: location.origin, items: Object.entries(localStorage).slice(0, 200) }; } catch (e) { return null; } })()",
+                    "returnByValue": true
+                }),
+                Some(&session),
+            );
+            let _ = self.call("Target.detachFromTarget", json!({"sessionId": session}), None);
+            if let Ok(result) = eval {
+                let value = &result["result"]["value"];
+                if let (Some(origin), Some(items)) = (value["origin"].as_str(), value["items"].as_array()) {
+                    for pair in items {
+                        let Some(pair) = pair.as_array() else { continue; };
+                        let (Some(k), Some(v)) = (pair.first().and_then(Value::as_str), pair.get(1).and_then(Value::as_str)) else { continue; };
+                        storage.push(super::profile_data::LocalStorageEntry {
+                            origin: origin.to_string(),
+                            key: k.to_string(),
+                            value: v.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok((tabs, storage))
+    }
+    pub fn set_local_storage(&mut self, origin: &str, key: &str, value: &str) -> PlatformResult<()> {
+        let targets = self.call("Target.getTargets", json!({}), None)?;
+        let infos = targets["targetInfos"].as_array().cloned().unwrap_or_default();
+        let target_id = infos
+            .iter()
+            .filter(|t| t["type"].as_str() == Some("page"))
+            .find_map(|t| {
+                let url = t["url"].as_str()?;
+                if url == origin || url.starts_with(&format!("{origin}/")) {
+                    t["targetId"].as_str().map(str::to_string)
+                } else {
+                    None
+                }
+            })
+            .ok_or(error("未找到该域名对应的已打开标签页，请先访问该站点后再修改"))?;
+        let attached = self.call("Target.attachToTarget", json!({"targetId": target_id, "flatten": true}), None)?;
+        let session = attached["sessionId"].as_str().ok_or(error("无法连接标签页"))?.to_string();
+        let key_json = serde_json::to_string(key).map_err(|_| error("键名格式无效"))?;
+        let value_json = serde_json::to_string(value).map_err(|_| error("键值格式无效"))?;
+        let expr = format!("((k, v) => {{ localStorage.setItem(k, v); return true; }})({key_json}, {value_json})");
+        let eval = self.call("Runtime.evaluate", json!({"expression": expr, "returnByValue": true}), Some(&session));
+        let _ = self.call("Target.detachFromTarget", json!({"sessionId": session}), None);
+        eval.map(|_| ())
+    }
     pub fn close(&mut self) { let _ = self.call("Browser.close", json!({}), None); }
 }
 

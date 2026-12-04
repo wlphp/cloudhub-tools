@@ -231,8 +231,8 @@ body:has(.mobile-shell) .plugin-page-host .plugin-page-back svg { width: 16px; h
   .plugin-page-host:has(.notes-panel) { gap: 8px; padding: 12px 12px 16px; }
   .plugin-page-host:has(.notes-panel) .plugin-page-head { gap: 8px; }
   .plugin-page-host:has(.notes-panel) .plugin-page-head h1 { font-size: 21px; letter-spacing: -.02em; }
-  .plugin-page-host:has(.notes-panel) .plugin-page-back { border: 1px solid var(--mobile-accent-border) !important; border-radius: 9px; background: var(--mobile-accent-soft) !important; color: var(--mobile-accent-strong) !important; font-weight: 600; }
-  .plugin-page-host:has(.notes-panel) .plugin-page-back:hover:not(:disabled) { border-color: var(--mobile-accent-strong) !important; background: color-mix(in srgb, var(--mobile-accent) 14%, var(--mobile-surface)) !important; }
+  .plugin-page-host:has(.notes-panel) .plugin-page-back { border: 1px solid var(--mobile-border) !important; border-radius: 10px; background: var(--mobile-surface) !important; color: var(--mobile-text) !important; font-weight: 550; }
+  .plugin-page-host:has(.notes-panel) .plugin-page-back:hover:not(:disabled) { border-color: var(--mobile-accent-border) !important; background: var(--mobile-raised) !important; }
 }
 /* WeChat: shared page/dialog form alignment and progressive help. */
 #wechat-store-settings { color: var(--jb-text); font-size: 13px; line-height: 1.5; }

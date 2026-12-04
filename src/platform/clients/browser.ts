@@ -24,9 +24,25 @@ export interface BrowserCookie {
   expires: number | null; secure: boolean; httpOnly: boolean; sameSite: string | null;
   session: boolean; valueUnavailable: boolean;
 }
+export interface BrowserOpenTab { targetId: string; title: string; url: string }
+export interface BrowserLocalStorageEntry { origin: string; key: string; value: string }
+export interface BrowserHistoryItem { url: string; title: string; visitCount: number; lastVisitTime: number | null }
+export interface BrowserBookmarkItem { name: string; url: string; folder: string }
+export interface BrowserExtensionItem { id: string; name: string; version: string; enabled: boolean }
+export interface BrowserProfileInspection {
+  running: boolean;
+  profileBytes: number;
+  tabs: BrowserOpenTab[];
+  localStorage: BrowserLocalStorageEntry[];
+  localStorageNote: string;
+  history: BrowserHistoryItem[];
+  bookmarks: BrowserBookmarkItem[];
+  extensions: BrowserExtensionItem[];
+}
 export interface SaveBrowserEnvironment { id: string | null; config: BrowserConfig; proxyPassword: string | null }
 export const browserClient = {
   snapshot: () => nativeOnly<BrowserSnapshot>("browser_snapshot"),
+  revealProxyPassword: (id: string) => nativeOnly<string>("browser_reveal_proxy_password", { id }),
   save: (input: SaveBrowserEnvironment) => nativeOnly<BrowserEnvironment>("browser_save", { input }),
   setDeleted: (id: string, deleted: boolean) => nativeOnly<void>("browser_set_deleted", { id, deleted }),
   launch: (id: string) => nativeOnly<void>("browser_launch", { id }),
@@ -39,5 +55,10 @@ export const browserClient = {
   moveGroup: (ids: string[], group: string) => nativeOnly<void>("browser_move_group", { ids, group }),
   cookieFile: (id: string, exportFile: boolean) => nativeOnly<boolean>("browser_cookie_file", { id, export: exportFile }),
   cookies: (id: string) => nativeOnly<BrowserCookie[]>("browser_cookie_list", { id }),
+  updateCookie: (id: string, input: { domain: string; name: string; path: string; value: string }) =>
+    nativeOnly<void>("browser_cookie_update", { id, ...input }),
+  inspectProfile: (id: string) => nativeOnly<BrowserProfileInspection>("browser_profile_inspect", { id }),
+  updateLocalStorage: (id: string, input: { origin: string; key: string; value: string }) =>
+    nativeOnly<void>("browser_local_storage_update", { id, ...input }),
   checkProxy: (id: string) => nativeOnly<string>("browser_check_proxy", { id }),
 };

@@ -36,6 +36,8 @@ struct Running {
 enum Control {
     Close,
     Cookies { cookies: Option<serde_json::Value>, reply: mpsc::Sender<PlatformResult<serde_json::Value>> },
+    Inspect { reply: mpsc::Sender<PlatformResult<(Vec<super::profile_data::OpenTab>, Vec<super::profile_data::LocalStorageEntry>)>> },
+    SetLocalStorage { origin: String, key: String, value: String, reply: mpsc::Sender<PlatformResult<()>> },
 }
 #[derive(Default)]
 pub struct BrowserState {
@@ -164,6 +166,12 @@ impl BrowserState {
                             else { cdp.call("Storage.getCookies",serde_json::json!({}),None) };
                         let _ = reply.send(result);
                     },
+                    Ok(Control::Inspect { reply }) => {
+                        let _ = reply.send(cdp.inspect_runtime());
+                    },
+                    Ok(Control::SetLocalStorage { origin, key, value, reply }) => {
+                        let _ = reply.send(cdp.set_local_storage(&origin, &key, &value));
+                    },
                     Err(mpsc::RecvTimeoutError::Timeout) => {},
                 }
                 if worker_child.lock().map(|mut c| c.try_wait().ok().flatten().is_some()).unwrap_or(true) { break; }
@@ -235,6 +243,30 @@ impl BrowserState {
         };
         tokio::task::spawn_blocking(move || receiver.recv_timeout(Duration::from_secs(15)).map_err(|_| error("Cookie 操作超时，请检查浏览器窗口")))
             .await.map_err(|_| error("Cookie 操作任务失败"))??
+    }
+    pub async fn inspect(&self, id: &str) -> PlatformResult<(Vec<super::profile_data::OpenTab>, Vec<super::profile_data::LocalStorageEntry>)> {
+        validate_id(id)?; self.prune()?;
+        let receiver = {
+            let running = self.running.lock().map_err(|_| error("浏览器运行状态不可用"))?;
+            let item = running.get(id).ok_or(error("该环境未在当前窗口运行"))?;
+            let (reply, receiver) = mpsc::channel();
+            item.close.send(Control::Inspect { reply }).map_err(|_| error("浏览器控制通道已关闭"))?;
+            receiver
+        };
+        tokio::task::spawn_blocking(move || receiver.recv_timeout(Duration::from_secs(15)).map_err(|_| error("读取环境运行时数据超时")))
+            .await.map_err(|_| error("读取环境运行时数据失败"))??
+    }
+    pub async fn set_local_storage(&self, id: &str, origin: String, key: String, value: String) -> PlatformResult<()> {
+        validate_id(id)?; self.prune()?;
+        let receiver = {
+            let running = self.running.lock().map_err(|_| error("浏览器运行状态不可用"))?;
+            let item = running.get(id).ok_or(error("请先打开环境再修改 LocalStorage"))?;
+            let (reply, receiver) = mpsc::channel();
+            item.close.send(Control::SetLocalStorage { origin, key, value, reply }).map_err(|_| error("浏览器控制通道已关闭"))?;
+            receiver
+        };
+        tokio::task::spawn_blocking(move || receiver.recv_timeout(Duration::from_secs(15)).map_err(|_| error("修改 LocalStorage 超时")))
+            .await.map_err(|_| error("修改 LocalStorage 失败"))??
     }
     pub fn shutdown(&self) {
         self.kernel.cancel.store(true, std::sync::atomic::Ordering::SeqCst);

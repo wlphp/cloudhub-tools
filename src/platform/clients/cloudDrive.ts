@@ -37,6 +37,7 @@ export const cloudDriveClient = {
   suspend: (id: string) => nativeOnly<void>("cloud_drive_suspend", { id }),
   credentials: (id: string, accessKeyId: string, secretKey: string, sessionToken: string) => nativeOnly<void>("cloud_drive_credentials", { id, accessKeyId, secretKey, sessionToken }),
   revealSecret: (id: string) => nativeOnly<string>("cloud_drive_reveal_secret", { id }),
+  revealSessionToken: (id: string) => nativeOnly<string>("cloud_drive_reveal_session_token", { id }),
   clearRecovery: (id: string) => nativeOnly<void>("cloud_drive_clear_recovery", { id }),
   open: (id: string) => nativeOnly<void>("cloud_drive_open", { id }),
   winfsp: () => nativeOnly<void>("cloud_drive_winfsp"),

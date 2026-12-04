@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ChevronDown, Copy, FolderOpen, GripVertical, Pencil, Plus, RotateCcw, Search, Server, Star, Trash2, X } from "lucide-react";
 import { runningInTauri, runningOnPhone } from "../../platform/api";
-import { PI_APIS, PI_THINKING_LEVELS, piConfigAction, piModelCatalog, type PiApi, type PiConfigAction, type PiConfigBackup, type PiConfigState, type PiProviderInput, type PiProviderSummary, type PiThinkingLevel } from "../../platform/clients/piConfig";
+import { PI_APIS, PI_THINKING_LEVELS, piConfigAction, piModelCatalog, piRevealKey, type PiApi, type PiConfigAction, type PiConfigBackup, type PiConfigState, type PiProviderInput, type PiProviderSummary, type PiThinkingLevel } from "../../platform/clients/piConfig";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { SecretField } from "../../shared/SecretField";
 import { SelectionCheckbox } from "../../shared/SortSelectionControls";
@@ -566,7 +566,16 @@ function ProviderEditor({ initial, busy, onClose, onSave }: { initial: Draft; bu
       <input value={value.baseUrl} disabled={catalogBusy} onChange={event => update({ baseUrl: event.target.value })} autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" />
     </label>
     <label className="claude-field">API Key
-      <SecretField secretLabel="API Key" value={value.apiKey} disabled={catalogBusy} onChange={event => update({ apiKey: event.target.value })} autoComplete="off" spellCheck={false} placeholder={keyPlaceholder} />
+      <SecretField
+        secretLabel="API Key"
+        value={value.apiKey}
+        disabled={catalogBusy}
+        reveal={editing && initial.originalId && value.keyKind && value.keyKind !== "none" ? () => piRevealKey(initial.originalId!) : undefined}
+        onChange={event => update({ apiKey: event.target.value })}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={keyPlaceholder}
+      />
     </label>
     <label className="claude-field">上游协议格式
       <select id="pi-api" value={value.api} disabled={catalogBusy} onChange={event => update({ api: event.target.value as PiApi })}>

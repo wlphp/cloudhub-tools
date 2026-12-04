@@ -7,6 +7,7 @@ mod cdp;
 pub(crate) mod proxy;
 pub mod cookies;
 pub mod cookies_offline;
+pub mod profile_data;
 
 use crate::core::error::{PlatformError, PlatformResult};
 use std::path::PathBuf;

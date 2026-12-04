@@ -159,6 +159,12 @@ pub async fn cloud_drive_reveal_secret(state:State<'_,DriveStore>,id:String)->Re
     let _lock=state.operations.lock().await;
     Ok(model::find(&id)?.secret_key.clone())
 }
+/// Explicit native-only reveal for optional session token.
+pub async fn cloud_drive_reveal_session_token(state:State<'_,DriveStore>,id:String)->Result<String,String> {
+    dependency::require()?;
+    let _lock=state.operations.lock().await;
+    Ok(model::find(&id)?.session_token.clone())
+}
 /// Clear only a dead and clean session, never a process with an ambiguous RC response.
 pub async fn cloud_drive_clear_recovery(state:State<'_,DriveStore>,id:String)->Result<(),String> {
     let _lock=state.operations.lock().await;

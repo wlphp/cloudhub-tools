@@ -69,6 +69,10 @@ pub async fn cloud_drive_reveal_secret(state:State<'_,DriveStore>, id:String)->P
     service::cloud_drive_reveal_secret(state,id).await.map_err(public_error)
 }
 #[tauri::command]
+pub async fn cloud_drive_reveal_session_token(state:State<'_,DriveStore>, id:String)->PlatformResult<String> {
+    service::cloud_drive_reveal_session_token(state,id).await.map_err(public_error)
+}
+#[tauri::command]
 pub async fn cloud_drive_clear_recovery(state:State<'_,DriveStore>, id:String)->PlatformResult<()> {
     service::cloud_drive_clear_recovery(state,id).await.map_err(public_error)
 }

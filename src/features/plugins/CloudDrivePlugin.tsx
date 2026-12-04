@@ -88,7 +88,7 @@ function ConnectionEditor({ value, busy, error, platform, onClose, onSave }: {
       {field("region", "Region / 区域")}
       <label><span>Access Key ID</span><input name="accessKeyId" type="text" defaultValue={value.accessKeyId} autoComplete="off" spellCheck={false} maxLength={8192} required placeholder="输入访问密钥 ID" /></label>
       <label><span>Secret Access Key</span><SecretField name="secretKey" secretLabel="Secret Access Key" autoComplete="new-password" maxLength={8192} required={!value.hasCredentials} placeholder={value.hasCredentials ? "留空保留已保存密钥" : "输入访问密钥"} reveal={value.hasCredentials ? () => client.revealSecret(value.id) : undefined} /></label>
-      <label><span>Session Token（可选）</span><input name="sessionToken" type="password" autoComplete="off" maxLength={8192} placeholder={value.hasSessionToken ? "留空保留已保存令牌" : "使用临时凭据时填写"} /></label>
+      <label><span>Session Token（可选）</span><SecretField key={value.id || "new"} name="sessionToken" secretLabel="Session Token" autoComplete="off" maxLength={8192} placeholder={value.hasSessionToken ? "留空保留已保存令牌" : "使用临时凭据时填写"} reveal={value.hasSessionToken ? () => client.revealSessionToken(value.id) : undefined} /></label>
       <label className="drive-check"><input type="checkbox" name="clearSessionToken" />清除已保存的 Session Token</label>
       <div className="drive-bucket-picker">
         <label><span>Bucket / 存储桶</span>{!manualBucket && buckets?.length ? <select required value={draft.bucket} onChange={e => patch({ bucket: e.target.value, prefix: "" })}>
@@ -244,7 +244,7 @@ export function CloudDrivePlugin() {
       <fieldset disabled={!!busy} className="drive-fields">
         <label><span>Access Key ID</span><input name="accessKeyId" type="text" defaultValue={credentialTarget.accessKeyId} autoComplete="off" spellCheck={false} required maxLength={8192} /></label>
         <label><span>Secret Access Key</span><SecretField name="secretKey" secretLabel="Secret Access Key" autoComplete="new-password" required maxLength={8192} reveal={credentialTarget.hasCredentials ? () => client.revealSecret(credentialTarget.id) : undefined} /></label>
-        <label><span>Session Token（可选，留空清除）</span><input name="sessionToken" type="password" autoComplete="off" maxLength={8192} /></label>
+        <label><span>Session Token（可选，留空清除）</span><SecretField key={credentialTarget.id} name="sessionToken" secretLabel="Session Token" autoComplete="off" maxLength={8192} reveal={credentialTarget.hasSessionToken ? () => client.revealSessionToken(credentialTarget.id) : undefined} /></label>
       </fieldset>
       {error && <p role="alert" className="drive-error">{error}</p>}
     </SharedDialog>}
