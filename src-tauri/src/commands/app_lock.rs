@@ -1,8 +1,8 @@
-//! 移动端应用锁：数字密码、滑动图案与生物识别门禁。
+//! 应用锁：数字密码、滑动图案与（移动端）生物识别门禁。
 //!
-//! 验证器只保存 Argon2id 哈希（CHAPLV1 格式），外层再套设备密钥 AES-GCM 加密，
+//! 验证器只保存 Argon2id 哈希（CHAPLKV1 格式），外层再套设备密钥 AES-GCM 加密，
 //! 防止小空间 PIN 遭到离线爆破；明文从不落库、不进入日志或错误消息。
-//! 模块本身跨平台编译以便主机侧 `cargo check` 全覆盖；命令仅注册到移动端。
+//! 移动端支持切后台自动上锁与生物识别；桌面端仅在进程启动首次打开时验证，运行期间不重复锁定。
 
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -218,17 +218,23 @@ pub struct AppLockStore {
 #[derive(Default)]
 struct LockState {
     unlocked: bool,
+    #[cfg_attr(not(mobile), allow(dead_code))]
     background_since: Option<Instant>,
 }
 
 impl AppLockStore {
-    /// 返回当前是否处于锁定态，并按切后台时长把过期会话重新上锁。
+    /// 返回当前是否处于锁定态；移动端按切后台时长把过期会话重新上锁，桌面端仅在启动后首次解锁前锁定。
     fn refresh_locked(&self, config: &AppLockConfig) -> bool {
         let mut state = match self.state.lock() { Ok(state) => state, Err(_) => return config.enabled };
+        #[cfg(mobile)]
         if let Some(background_since) = state.background_since {
             if state.unlocked && background_since.elapsed().as_secs() >= u64::from(config.auto_lock_seconds) {
                 state.unlocked = false;
             }
+        }
+        #[cfg(not(mobile))]
+        {
+            let _ = &mut state;
         }
         config.enabled && !state.unlocked
     }
@@ -247,6 +253,7 @@ impl AppLockStore {
         }
     }
 
+    #[cfg(any(mobile, test))]
     fn note_background(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.background_since = Some(Instant::now());
@@ -473,7 +480,10 @@ pub(crate) fn app_lock_set_config(
             return Err("请先设置数字密码或滑动图案".into());
         }
         config.enabled = enabled;
-        if !enabled {
+        if enabled {
+            // 在已进入应用的会话中启用应用锁时保持当前会话已解锁，避免设置页立即被锁住；下次启动时生效。
+            store.unlock();
+        } else {
             store.lock();
         }
     }
@@ -495,12 +505,19 @@ pub(crate) fn app_lock_set_config(
 
 #[tauri::command]
 pub(crate) fn app_lock_note_background(app: tauri::AppHandle) -> PlatformResult<()> {
-    let config = load_config();
-    let store: tauri::State<'_, AppLockStore> = app.state();
-    store.note_background();
-    // 立即上锁档位在切后台瞬间生效，锁屏 UI 同步覆盖。
-    if config.enabled && config.auto_lock_seconds == 0 {
-        store.lock();
+    #[cfg(mobile)]
+    {
+        let config = load_config();
+        let store: tauri::State<'_, AppLockStore> = app.state();
+        store.note_background();
+        // 立即上锁档位在切后台瞬间生效，锁屏 UI 同步覆盖。
+        if config.enabled && config.auto_lock_seconds == 0 {
+            store.lock();
+        }
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
     }
     Ok(())
 }
@@ -562,5 +579,16 @@ mod tests {
         assert_eq!(failure_cooldown_ms(FAILURE_FREE_LIMIT + 1), FAILURE_BASE_COOLDOWN_MS);
         assert_eq!(failure_cooldown_ms(FAILURE_FREE_LIMIT + 2), FAILURE_BASE_COOLDOWN_MS * 2);
         assert_eq!(failure_cooldown_ms(FAILURE_FREE_LIMIT + 20), FAILURE_MAX_COOLDOWN_MS);
+    }
+
+    #[cfg(not(mobile))]
+    #[test]
+    fn desktop_store_locks_only_until_first_unlock() {
+        let store = AppLockStore::default();
+        let config = AppLockConfig { enabled: true, has_pin: true, ..Default::default() };
+        assert!(store.refresh_locked(&config));
+        store.unlock();
+        store.note_background();
+        assert!(!store.refresh_locked(&config));
     }
 }

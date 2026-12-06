@@ -19,7 +19,7 @@ import { memberClient, type Member } from "./platform/clients/member";
 import { MoreMenu } from "./shared/MoreMenu";
 import { useExportSelection } from "./shared/ExportSelection";
 import { OfficialPluginsPage } from "./features/plugins/OfficialPluginsPage";
-import { applicationCatalog, applicationPreference, sortedApplications, type ApplicationDefinition } from "./features/plugins/applicationCatalog";
+import { applicationCatalog, applicationPreference, recordRecentApplication, sortedApplications, type ApplicationDefinition } from "./features/plugins/applicationCatalog";
 import { useApplicationPreferences } from "./features/plugins/useApplicationPreferences";
 import { DataManagementPage } from "./features/accounts/DataManagementPage";
 import { NetworkSettingsPage } from "./features/settings/NetworkSettingsPage";
@@ -138,6 +138,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  LockKeyhole,
   Square,
   Star,
   Trash2,
@@ -160,6 +161,9 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { platformErrorMessage, runningInTauri } from "./platform/api";
 import { desktopPetClient } from "./platform/clients/desktopPet";
 import { accountsClient, appClient, balancesClient, databaseClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, serversClient } from "./platform/clients";
+import { appLockClient, type AppLockStatus } from "./platform/clients/app_lock";
+import { DesktopAppLockScreen } from "./features/app-lock/DesktopAppLockScreen";
+import { DesktopAppLockSettings } from "./features/app-lock/DesktopAppLockSettings";
 import type { DatabaseImportPreview } from "./platform/clients/database";
 import {
   assetFavoriteKey,
@@ -304,11 +308,12 @@ function readLocalStorage(key: string): string | null {
   catch { return null; }
 }
 
-type SettingsTab = "general" | "network" | "data" | "about";
+type SettingsTab = "general" | "network" | "appLock" | "data" | "about";
 
 const settingsTabs: { id: SettingsTab; label: string; icon: typeof SlidersHorizontal }[] = [
   { id: "general", label: "通用设置", icon: SlidersHorizontal },
   { id: "network", label: "网络与代理", icon: Network },
+  { id: "appLock", label: "应用锁", icon: LockKeyhole },
   { id: "data", label: "数据管理", icon: Database },
   { id: "about", label: "关于", icon: Info },
 ];
@@ -348,6 +353,33 @@ function IdentityMenuItem({ icon: Icon, label, children }: { icon: typeof Globe2
 
 function App() {
   const applicationSettings = useApplicationPreferences();
+  const [appLockStatus, setAppLockStatus] = useState<AppLockStatus | null>(null);
+  const [appLockChecked, setAppLockChecked] = useState(() => !runningInTauri || isDetachedTerminalWindow);
+  const [appLockLocked, setAppLockLocked] = useState(false);
+  useEffect(() => {
+    if (isDetachedTerminalWindow) return;
+    let active = true;
+    void appLockClient.status()
+      .then((next) => {
+        if (!active) return;
+        setAppLockStatus(next);
+        setAppLockLocked(next.enabled && next.locked);
+        setAppLockChecked(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAppLockChecked(true);
+      });
+    return () => { active = false; };
+  }, []);
+  const handleAppLockUnlocked = () => {
+    setAppLockLocked(false);
+    void appLockClient.status().then((next) => setAppLockStatus(next)).catch(() => {});
+  };
+  const triggerDesktopAppLock = () => {
+    setAppLockLocked(true);
+    void appLockClient.status().then((next) => setAppLockStatus(next)).catch(() => {});
+  };
   const [storeApplicationId, setStoreApplicationId] = useState<string | undefined>(() => launchOpenApplication && !launchOpenApplication.section ? launchOpenApplication.id : undefined);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [aboutStarDismissed, setAboutStarDismissed] = useState(() => localStorage.getItem(cloudHubAboutStarDismissedStorageKey) === "1");
@@ -466,9 +498,18 @@ function App() {
     return "home";
   });
   function openCatalogApplication(app: ApplicationDefinition) {
+    recordRecentApplication(app.id);
     if (app.section) setSection(app.section);
     else { setStoreApplicationId(app.id); setSection("plugins"); }
   }
+  useEffect(() => {
+    if (section === "plugins") {
+      if (storeApplicationId) recordRecentApplication(storeApplicationId);
+      return;
+    }
+    const matched = applicationCatalog.find(item => item.section === section);
+    if (matched) recordRecentApplication(matched.id);
+  }, [section, storeApplicationId]);
   useEffect(() => { const open = () => { setStoreApplicationId("cloudhub.model-suppliers"); setSection("plugins"); }; window.addEventListener("cloudhub-ai-settings", open); return () => window.removeEventListener("cloudhub-ai-settings", open); }, []);
   const [petCertificateTarget,setPetCertificateTarget]=useState<{key:string;request:number}|null>(null);
   const [localAssets, setLocalAssets] = useState<LocalAsset[]>([]);
@@ -4326,6 +4367,12 @@ function App() {
           </div>}
         </div>
       </div>
+      {!appLockChecked ? (
+        <div className="desktop-app-lock-pending" aria-hidden="true" />
+      ) : appLockLocked && appLockStatus ? (
+        <DesktopAppLockScreen status={appLockStatus} onUnlocked={handleAppLockUnlocked} />
+      ) : (
+        <>
       {!isDetachedTerminalWindow && (
         <>
           <aside className="app-main-sidebar" style={{ flexBasis: appSidebarCollapsed ? 64 : appSidebarWidth, width: appSidebarCollapsed ? 64 : appSidebarWidth }}>
@@ -5644,6 +5691,7 @@ function App() {
               </section>
             )}
             {settingsTab === "network" && <NetworkSettingsPage />}
+            {settingsTab === "appLock" && <DesktopAppLockSettings onStatus={setStatus} onLocked={triggerDesktopAppLock} />}
             {settingsTab === "data" && (
               <section className="settings-grid settings-list">
                 <DataManagementPage language={uiLanguage} onOpenDirectory={openDataDirectory} onPhoneMigration={() => setShowSyncTransfer(true)} canManageBackups={runningInTauri} onRestore={preview => setDatabaseImportPreview(preview)} onStatus={setStatus} />
@@ -5909,6 +5957,8 @@ function App() {
       {showSyncTransfer && <SyncTransferPanel mode="desktop" accounts={accounts} managedHosts={managedHosts} panels={panelConnections} onClose={() => setShowSyncTransfer(false)} onImported={() => { void load(); void loadLocalAssets(); void loadManagedHosts(); void loadPanelConnections(); }} />}
       {databaseImportPreview && <DataImportReview key={databaseImportPreview.token} preview={databaseImportPreview} busy={databaseImportBusy} onClose={() => void cancelDatabaseImport()} onConfirm={(tables, mode, forceRestore, includeTrash) => void confirmDatabaseImport(tables, mode, forceRestore, includeTrash)} />}
       {promptRequest && <SharedDialog sizeStorageKey="app:prompt" title="请输入内容" eyebrow="INPUT REQUIRED" icon={<AlertTriangle size={20} />} size="small" describedBy="prompt-message" onSubmit={(event) => { event.preventDefault(); resolvePrompt(promptValue); }} onClose={() => resolvePrompt(null)} footer={<><button type="button" className="secondary" onClick={() => resolvePrompt(null)}>取消</button><button type="submit" className="primary">确定</button></>}><p id="prompt-message">{promptRequest.message}</p><input aria-label="需要输入的内容" value={promptValue} autoFocus onChange={(event) => setPromptValue(event.target.value)} /></SharedDialog>}
+        </>
+      )}
     </div>
     </DialogDocument.Provider>
   );

@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { petChatParentPage } from "./PetChatSettings";
 import type { PetComputerAction, PetMonitor } from "../../platform/clients/desktopPet";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { Bell, Box, Droplets, Home, Moon, Move, Settings, X, EyeOff, MessageCircle, Footprints, Briefcase, Heart, Plane, Power, RotateCw, MonitorCog, LockKeyhole, FolderOpen, Mic, Minus, Pin, PinOff, Trash2, Maximize2, Minimize2 } from "lucide-react";
+import { Bell, ChevronRight, Box, Droplets, Home, Moon, Move, Settings, X, EyeOff, MessageCircle, Footprints, Briefcase, Heart, Plane, Power, RotateCw, MonitorCog, LockKeyhole, FolderOpen, Mic, Minus, Pin, PinOff, Trash2, Maximize2, Minimize2 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { defaultPetSettings, isMimoSpeechPreset, sortPetAlerts, desktopPetClient as client, type PetSettings, type PetSnapshot, type PetAlert, type PetSpeechPreset } from "../../platform/clients/desktopPet";
@@ -90,6 +90,8 @@ export function PetWindow() {
   visibleRef.current = visible;
   const [systemReduced, setSystemReduced] = useState(matchMedia("(prefers-reduced-motion: reduce)").matches);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  /// 提醒气泡同样作为拖动窗口的把手；移动超过阈值即视为拖动，松手后不再触发“查看”。
+  const bubbleDrag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const actionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = settings.reducedMotion || systemReduced;
@@ -597,10 +599,14 @@ export function PetWindow() {
     {life.notice && <PetLifeBubble notice={life.notice} action={life.action} roaming={life.roaming} appearance={settings.appearance} />}
     {!panel && !notice && !life.notice && protest && <div className="pet-speech-bubble pet-protest" role="status" aria-label="宠物在抗议被抓住">坏人，快放开我！放开我！</div>}
     {!panel && !notice && !life.notice && !protest && (voiceHint || petVoice.listeningError) && <div className={`pet-speech-bubble${petVoice.listeningError && !voiceHint ? " pet-voice-warning" : " pet-voice-hint"}`} role="status" aria-label="语音助手状态">{petVoice.listeningError && !voiceHint ? petVoice.listeningError : voiceHint}</div>}
-    {!panel && notice && <div className={`pet-speech-bubble ${notice.active ? notice.severity : "recovered"}`} role="status" aria-label="运维消息气泡">
-      <button className="pet-speech-open" onClick={() => openChatPage("alerts", notice)} aria-label={`查看运维消息：${notice.title}`}>
+    {!panel && notice && <div className={`pet-speech-bubble ${notice.active ? notice.severity : "recovered"}`} role="status" aria-label="运维消息气泡"
+      onPointerDown={e => { if (e.button !== 0 || (e.target as HTMLElement).closest(".pet-speech-close")) return; bubbleDrag.current = { x: e.screenX, y: e.screenY, moved: false }; }}
+      onPointerMove={e => { const start = bubbleDrag.current; if (start && !start.moved && Math.hypot(e.screenX - start.x, e.screenY - start.y) > 5) { start.moved = true; void dragAvatar(); } }}
+      onPointerUp={() => { if (bubbleDrag.current && !bubbleDrag.current.moved) bubbleDrag.current = null; }}
+      onPointerCancel={() => { bubbleDrag.current = null; }}>
+      <button className="pet-speech-open" onClick={() => { if (bubbleDrag.current?.moved) { bubbleDrag.current = null; return; } openChatPage("alerts", notice); }} aria-label={`查看运维消息：${notice.title}`}>
         <span className="pet-speech-caption"><PetPortrait appearance={settings.appearance} pose={notice.active ? "alert" : "happy"} /><Bell size={13} aria-hidden="true" />{notice.active ? notice.severity === "emergency" ? "超级严重，请尽快处理" : "有件事想提醒你" : "好消息，状态恢复了"}</span>
-        <strong>{notice.title}</strong><span className="pet-speech-detail">{notice.detail}</span><span className="pet-speech-hint">点击查看{pending.length > 1 ? ` · 共 ${pending.length} 项待处理` : ""}</span>
+        <strong>{notice.title}</strong><span className="pet-speech-detail">{notice.detail}</span><span className="pet-speech-hint">点击查看{pending.length > 1 ? ` · 共 ${pending.length} 项待处理` : ""}<ChevronRight size={12} aria-hidden="true" /></span>
       </button><button className="pet-speech-close" aria-label="关闭消息气泡" title="关闭消息气泡" onClick={() => { setNotice(null); setPose(sleeping ? "sleep" : "idle"); }}><X size={14} /></button>
     </div>}
     {panel === "menu" && <section className="modal-form-layout dialog-common-theme pet-floating-card pet-quick-menu" role="dialog" aria-label="宠物快捷菜单">

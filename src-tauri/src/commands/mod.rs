@@ -30,6 +30,7 @@ pub mod startup_manager;
 pub mod windows_toolbox;
 #[cfg(desktop)]
 pub mod desktop_shortcut;
+pub mod dev_toolbox;
 pub mod ai;
 pub mod ai_transfer;
 #[cfg(desktop)]

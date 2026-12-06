@@ -19,6 +19,7 @@ import "../settings-compact.css";
 import "../terminal-workbench.css";
 import "../ide-theme.css";
 import "../features/app/startup-splash.css";
+import "../features/app-lock/app-lock.css";
 
 installPreloadRecovery();
 

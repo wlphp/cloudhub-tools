@@ -204,7 +204,7 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
   }
 
   return <section className="mobile-pet-chat pet-stage" aria-label="小小驼" style={viewportHeight ? { maxHeight: `calc(${viewportHeight}px - env(safe-area-inset-top, 0px))` } : undefined}>
-    <div className="pet-floating-card pet-chat-card" onPointerDown={startPress}
+    <div className="pet-floating-card pet-chat-card" data-page={page} onPointerDown={startPress}
       onPointerMove={event => { const start = press.current; if (start && event.pointerId === start.id && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancelPress(); }}
       onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
       onContextMenu={event => {

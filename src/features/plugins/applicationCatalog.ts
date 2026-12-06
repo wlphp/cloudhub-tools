@@ -1,4 +1,4 @@
-import { Bot, Cpu, FileCode2, GitBranch, Globe, Gauge, HardDrive, Lock, Mail, MessageCircle, MonitorCog, Network, NotebookPen, PawPrint, ShieldCheck, SquareTerminal, Variable, Power } from "lucide-react";
+import { Bot, Cpu, FileCode2, GitBranch, Globe, Gauge, HardDrive, KeyRound, Lock, Mail, MessageCircle, MonitorCog, Network, NotebookPen, PawPrint, ShieldCheck, SquareTerminal, Variable, Power } from "lucide-react";
 import { officialPlugins } from "./registry";
 
 export type ApplicationSection = "flow" | "certificates" | "authenticator" | "claude" | "codex" | "frp" | "notes";
@@ -31,6 +31,7 @@ const navigation: Record<string, { section?: ApplicationSection; order: number; 
   "cloudhub.environment-variables": { order: 16, sidebar: false, icon: Variable, keywords: "环境变量 Environment Variables Path JAVA_HOME 开发 Windows 系统 用户" },
   "cloudhub.startup-manager": { order: 18, sidebar: false, icon: Power, keywords: "开机启动 启动项 服务 计划任务 startup service scheduled task Windows" },
   "cloudhub.windows-toolbox": { order: 19, sidebar: false, icon: MonitorCog, keywords: "Windows 工具箱 桌面图标 已安装应用 系统代理 hosts DNS 屏幕 显示设置" },
+  "cloudhub.dev-toolbox": { order: 19.5, sidebar: false, mobile: true, icon: KeyRound, keywords: "编程工具箱 AES CBC 加解密 秘钥管理 MD5 SHA256 HMAC 加盐 密码 哈希 摘要" },
 };
 export const applicationCatalog = officialPlugins.map(definition => ({ ...definition, ...navigation[definition.id] }));
 export type ApplicationDefinition = typeof applicationCatalog[number];
@@ -68,4 +69,64 @@ export function applicationPreference(app: ApplicationDefinition, preferences: A
 }
 export function sortedApplications(preferences: ApplicationPreferences) {
   return [...applicationCatalog].sort((a, b) => applicationPreference(a, preferences).order - applicationPreference(b, preferences).order || a.order - b.order);
+}
+
+export const RECENT_APPLICATIONS_KEY = "cloudhub.recent-applications";
+export const RECENT_APPLICATIONS_EVENT = "cloudhub:recent-applications-updated";
+
+type RecentEntry = { id: string; at: number };
+
+function readRecentEntries(): RecentEntry[] {
+  const validIds = new Set<string>(applicationCatalog.map(item => item.id));
+  const merged = new Map<string, number>();
+  try {
+    const raw = localStorage.getItem(RECENT_APPLICATIONS_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === "object" && typeof (item as RecentEntry).id === "string" && validIds.has((item as RecentEntry).id)) {
+            const at = typeof (item as RecentEntry).at === "number" && Number.isFinite((item as RecentEntry).at) ? (item as RecentEntry).at : 0;
+            merged.set((item as RecentEntry).id, Math.max(merged.get((item as RecentEntry).id) ?? 0, at));
+          }
+        }
+      }
+    }
+    // 兼容旧版仅存了 `${id}.last-used` 的记录
+    for (const app of applicationCatalog) {
+      const legacy = localStorage.getItem(`${app.id}.last-used`);
+      if (legacy !== null) {
+        const at = Number(legacy);
+        const ts = Number.isFinite(at) && at > 0 ? at : 1;
+        merged.set(app.id, Math.max(merged.get(app.id) ?? 0, ts));
+      }
+    }
+  } catch { /* 忽略本地存储读取异常 */ }
+  return [...merged.entries()]
+    .map(([id, at]) => ({ id, at }))
+    .sort((a, b) => b.at - a.at);
+}
+
+export function readRecentApplicationIds(limit = 6): string[] {
+  return readRecentEntries().slice(0, limit).map(entry => entry.id);
+}
+
+export function recordRecentApplication(pluginId: string): string[] {
+  if (!applicationCatalog.some(item => item.id === pluginId)) {
+    return readRecentApplicationIds();
+  }
+  const now = Date.now();
+  const entries = readRecentEntries().filter(entry => entry.id !== pluginId);
+  entries.unshift({ id: pluginId, at: now });
+  const trimmed = entries.slice(0, 12);
+  try {
+    localStorage.setItem(RECENT_APPLICATIONS_KEY, JSON.stringify(trimmed));
+    localStorage.setItem(`${pluginId}.last-used`, String(now));
+  } catch { /* 最近使用记录为可选 */ }
+  try {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(RECENT_APPLICATIONS_EVENT));
+    }
+  } catch { /* ignore */ }
+  return trimmed.slice(0, 6).map(entry => entry.id);
 }

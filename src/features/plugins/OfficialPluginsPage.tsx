@@ -14,7 +14,7 @@ import { PluginPresentationDialog } from "./PluginPresentationDialog";
 import { PaginationBar } from "../../shared/PaginationBar";
 import { PluginPageHost } from "./PluginSurface";
 import { PluginPresentationProvider, usePluginPresentation, type PluginPresentation } from "./pluginPresentation";
-import { applicationCatalog, sortedApplications, type ApplicationDefinition, type ApplicationSection } from "./applicationCatalog";
+import { applicationCatalog, readRecentApplicationIds, RECENT_APPLICATIONS_EVENT, recordRecentApplication, sortedApplications, type ApplicationDefinition, type ApplicationSection } from "./applicationCatalog";
 import type { ApplicationPreferenceState } from "./useApplicationPreferences";
 import type { Account, LocalAsset } from "../../shared/types";
 
@@ -105,15 +105,23 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
     return { id: initialPluginId, presentation: forceInitialPageMode ? { ...stored, mode: "page" } : stored };
   });
   const returnPosition = useRef({ windowY: 0, mainY: 0, contentY: 0, entry: null as HTMLElement | null });
-  const [recent] = useState(() => {
-    try { return localStorage.getItem(`${plugin.id}.last-used`) !== null; } catch { return false; }
-  });
-  const [hardwareRecent, setHardwareRecent] = useState(() => {
-    try { return localStorage.getItem(hardwarePlugin.id + ".last-used") !== null; } catch { return false; }
-  });
+  const [recentIds, setRecentIds] = useState<string[]>(() => readRecentApplicationIds());
   const [presentationFor, setPresentationFor] = useState<string | null>(null);
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
-  const [wslRecent, setWslRecent] = useState(() => { try { return localStorage.getItem(`${wslPlugin.id}.last-used`) !== null; } catch { return false; } });
+  useEffect(() => {
+    const syncRecent = () => setRecentIds(readRecentApplicationIds());
+    window.addEventListener(RECENT_APPLICATIONS_EVENT, syncRecent);
+    window.addEventListener("storage", syncRecent);
+    return () => {
+      window.removeEventListener(RECENT_APPLICATIONS_EVENT, syncRecent);
+      window.removeEventListener("storage", syncRecent);
+    };
+  }, [window]);
+  useEffect(() => {
+    if (initialPluginId) {
+      setRecentIds(recordRecentApplication(initialPluginId));
+    }
+  }, [initialPluginId]);
   const enabled = (id: string) => id === plugin.id ? config.enabled : true;
   const orderedApplications = sortedApplications(applicationSettings.preferences);
   const applicationPositions = new Map<string, number>(orderedApplications.map((app, index) => [app.id, index + 1]));
@@ -138,6 +146,7 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
 
   /** Capture the mode when opening so a mounted plugin never switches containers mid-edit. */
   function openPlugin(pluginId: string) {
+    setRecentIds(recordRecentApplication(pluginId));
     const app = applicationCatalog.find(item => item.id === pluginId);
     // Existing plugins retain their page/modal preference; newly catalogued modules use their owning page.
     const managedInStore = ["cloudhub.flow", "cloudhub.authenticator", "cloudhub.certificates", "cloudhub.codex", "cloudhub.frp"].includes(pluginId);
@@ -151,18 +160,6 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
       entry: document.activeElement instanceof HTMLElement ? document.activeElement : null,
     };
     setActivePlugin({ id: pluginId, presentation: get(pluginId) });
-    switch (pluginId) {
-      case hardwarePlugin.id:
-        setHardwareRecent(true);
-        try { localStorage.setItem(hardwarePlugin.id + ".last-used", String(Date.now())); } catch { /* 仅用于最近使用列表 */ }
-        break;
-      case wslPlugin.id:
-        setWslRecent(true);
-        try { localStorage.setItem(`${wslPlugin.id}.last-used`, String(Date.now())); } catch { /* 最近使用记录为可选 */ }
-        break;
-      default:
-        break;
-    }
   }
 
   /** 关闭当前打开的插件，两种形态共用。 */
@@ -276,7 +273,16 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
         <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
         <button type="button" className="secondary store-refresh" disabled={!runningInTauri || runningOnPhone || busy} onClick={() => void operate(() => refresh())}><RefreshCw size={14} aria-hidden="true" />{busy ? "正在刷新…" : "刷新应用状态"}</button>
       </div>
-      <div className="store-filter-row"><span>最近使用</span>{recent && <button type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(plugin.id); }}><MessageCircle size={14} aria-hidden="true" />微信多开</button>}{hardwareRecent && <button type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(hardwarePlugin.id); }}><Cpu size={14} aria-hidden="true" />电脑信息</button>}{wslRecent && <button type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(wslPlugin.id); }}><SquareTerminal size={14} aria-hidden="true" />WSL 管理</button>}{!recent && !hardwareRecent && !wslRecent && <small>暂无使用记录</small>}</div>
+      <div className="store-filter-row"><span>最近使用</span>{recentIds.map(id => {
+        const recentApp = applicationCatalog.find(item => item.id === id);
+        if (!recentApp) return null;
+        if ((mobile || runningOnPhone) && !recentApp.mobile) return null;
+        const RecentIcon = recentApp.icon;
+        return <button key={recentApp.id} type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(recentApp.id); }}><RecentIcon size={14} aria-hidden="true" />{recentApp.name}</button>;
+      })}{recentIds.filter(id => {
+        const recentApp = applicationCatalog.find(item => item.id === id);
+        return recentApp && (!(mobile || runningOnPhone) || recentApp.mobile);
+      }).length === 0 && <small>暂无使用记录</small>}</div>
       {!runningInTauri && <p className="store-platform-note" role="status">浏览器预览不支持启动本地软件，请在 Windows 桌面客户端使用。</p>}
       {runningInTauri && status && !status.supported && <p className="store-platform-note" role="status">微信多开插件仅支持 Windows 桌面端。</p>}
       <table className="store-table"><caption className="store-table-caption">应用列表</caption><thead><tr><th scope="col">{sorting ? "排序" : "序号"}</th><th scope="col">软件名称</th><th scope="col">开发商</th><th scope="col">说明</th><th scope="col">价格</th><th scope="col">平台</th><th scope="col">操作</th></tr></thead><tbody>

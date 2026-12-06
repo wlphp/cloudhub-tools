@@ -1,0 +1,461 @@
+/* 桌面端应用锁：锁屏遮罩、九宫格图案与设置页样式 */
+
+.desktop-app-lock-screen {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 28px 24px;
+  background:
+    radial-gradient(640px 420px at 50% 28%, color-mix(in srgb, var(--jb-accent) 10%, transparent), transparent 70%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--jb-text) 5%, transparent) 1px, transparent 0),
+    var(--jb-bg);
+  background-size: 100% 100%, 24px 24px, 100% 100%;
+  color: var(--jb-text);
+  overflow: auto;
+}
+
+.desktop-app-lock-card {
+  width: min(368px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 30px 28px 24px;
+  border: 1px solid var(--jb-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--jb-surface) 94%, var(--jb-bg));
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 12px 32px rgba(0, 0, 0, 0.08);
+  text-align: center;
+}
+
+.theme-dark .desktop-app-lock-card {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 18px 44px rgba(0, 0, 0, 0.36);
+}
+
+.desktop-app-lock-brand {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+  margin-bottom: 2px;
+}
+
+.desktop-app-lock-logo {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.desktop-app-lock-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--jb-surface);
+  background: var(--jb-accent-strong, var(--jb-accent));
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+.desktop-app-lock-card h1 {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--jb-text);
+}
+
+.desktop-app-lock-subtitle {
+  margin: -4px 0 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--jb-subtle);
+}
+
+.desktop-app-lock-error {
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(229, 72, 77, 0.32);
+  background: rgba(229, 72, 77, 0.1);
+  color: #e5484d;
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.theme-light .desktop-app-lock-error {
+  color: #c92a2a;
+}
+
+.desktop-app-lock-slot {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+
+.desktop-app-lock-pin-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ide-theme .desktop-app-lock-pin-input {
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--jb-border-strong) !important;
+  border-radius: 8px;
+  background: var(--jb-input, var(--jb-surface-2)) !important;
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-align: center;
+  box-sizing: border-box;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ide-theme .desktop-app-lock-pin-input::placeholder {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--jb-muted);
+}
+
+.ide-theme .desktop-app-lock-pin-input:focus,
+.ide-theme .desktop-app-lock-pin-input:focus-visible {
+  border-color: var(--jb-accent) !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px var(--jb-accent-soft) !important;
+}
+
+.ide-theme .desktop-app-lock-submit {
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  border-radius: 8px;
+  border: 1px solid var(--jb-accent-strong, var(--jb-accent)) !important;
+  background: var(--jb-accent-strong, var(--jb-accent)) !important;
+  color: #fff !important;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.ide-theme .desktop-app-lock-submit:hover:not(:disabled) {
+  background: var(--jb-accent) !important;
+  border-color: var(--jb-accent) !important;
+}
+
+.ide-theme .desktop-app-lock-submit:disabled {
+  border-color: var(--jb-border) !important;
+  background: var(--jb-surface-2) !important;
+  color: var(--jb-muted) !important;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.desktop-app-lock-pattern-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.desktop-app-lock-pattern-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--jb-subtle);
+}
+
+.desktop-app-lock-modes {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--jb-border);
+  border-radius: 9px;
+  background: var(--jb-surface-2);
+  box-sizing: border-box;
+}
+
+.desktop-app-lock-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-subtle);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.desktop-app-lock-modes button:hover:not(.is-active) {
+  color: var(--jb-text);
+}
+
+.desktop-app-lock-modes button.is-active {
+  border-color: var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.desktop-app-lock-modes button.is-active svg {
+  color: var(--jb-accent);
+}
+
+.desktop-app-lock-modes button:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: 1px;
+}
+
+/* 复用 AppLockPatternGrid 所需的九宫格轨迹与圆点样式 */
+.desktop-app-lock-card .app-lock-pattern,
+.desktop-app-lock-modal .app-lock-pattern {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  place-items: center;
+  width: 224px;
+  aspect-ratio: 1;
+  touch-action: none;
+  user-select: none;
+  border: 1px solid var(--jb-border);
+  border-radius: 12px;
+  background: var(--jb-surface-2);
+}
+
+.desktop-app-lock-card .app-lock-pattern.is-disabled,
+.desktop-app-lock-modal .app-lock-pattern.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.desktop-app-lock-card .app-lock-pattern.is-shake,
+.desktop-app-lock-modal .app-lock-pattern.is-shake {
+  animation: desktop-app-lock-shake 0.4s ease;
+}
+
+@keyframes desktop-app-lock-shake {
+  10%, 90% { translate: -4px 0; }
+  20%, 80% { translate: 4px 0; }
+  30%, 50%, 70% { translate: -6px 0; }
+  40%, 60% { translate: 6px 0; }
+}
+
+.desktop-app-lock-card .app-lock-pattern-trail,
+.desktop-app-lock-modal .app-lock-pattern-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.desktop-app-lock-card .app-lock-pattern-trail polyline,
+.desktop-app-lock-card .app-lock-pattern-trail line,
+.desktop-app-lock-modal .app-lock-pattern-trail polyline,
+.desktop-app-lock-modal .app-lock-pattern-trail line {
+  fill: none;
+  stroke: var(--jb-accent);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.desktop-app-lock-card .app-lock-pattern.is-flash .app-lock-pattern-trail polyline,
+.desktop-app-lock-card .app-lock-pattern.is-flash .app-lock-pattern-trail line,
+.desktop-app-lock-modal .app-lock-pattern.is-flash .app-lock-pattern-trail polyline,
+.desktop-app-lock-modal .app-lock-pattern.is-flash .app-lock-pattern-trail line {
+  stroke: #e5484d;
+}
+
+.desktop-app-lock-card .app-lock-pattern-dot,
+.desktop-app-lock-modal .app-lock-pattern-dot {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--jb-border-strong);
+  border-radius: 50%;
+  background: var(--jb-surface);
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.desktop-app-lock-card .app-lock-pattern-dot.is-active,
+.desktop-app-lock-modal .app-lock-pattern-dot.is-active {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  transform: scale(1.32);
+}
+
+.desktop-app-lock-card .app-lock-pattern.is-flash .app-lock-pattern-dot.is-active,
+.desktop-app-lock-modal .app-lock-pattern.is-flash .app-lock-pattern-dot.is-active {
+  border-color: #e5484d;
+  background: #e5484d;
+}
+
+/* 设置页中的操作按钮组与安全说明 */
+.desktop-app-lock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ide-theme .utility-page .settings-card .settings-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 58px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--jb-border-strong) !important;
+  border-radius: 4px !important;
+  background: var(--jb-surface-2) !important;
+  color: var(--jb-text) !important;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.ide-theme .utility-page .settings-card .settings-link:hover:not(:disabled) {
+  border-color: var(--jb-accent) !important;
+  background: var(--jb-accent-soft) !important;
+  color: var(--jb-accent-strong, var(--jb-accent)) !important;
+}
+
+.ide-theme .utility-page .settings-card .settings-link.is-danger:hover:not(:disabled) {
+  border-color: rgba(229, 72, 77, 0.45) !important;
+  background: rgba(229, 72, 77, 0.1) !important;
+  color: #e5484d !important;
+}
+
+.desktop-app-lock-help {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--jb-border);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-subtle);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.desktop-app-lock-help-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.desktop-app-lock-help-head svg {
+  flex: 0 0 auto;
+  color: var(--jb-accent);
+}
+
+.desktop-app-lock-help-head strong {
+  color: var(--jb-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.desktop-app-lock-help-head span {
+  color: var(--jb-subtle);
+  font-size: 11.5px;
+}
+
+.desktop-app-lock-help-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--jb-accent);
+  font-size: 11.5px;
+  font-weight: 500;
+  list-style: none;
+  user-select: none;
+}
+
+.desktop-app-lock-help-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.desktop-app-lock-help-more summary svg {
+  transition: transform 0.16s ease;
+}
+
+.desktop-app-lock-help-more[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.desktop-app-lock-help-more ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--jb-subtle);
+  font-size: 11.5px;
+}
+
+.desktop-app-lock-modal-pattern {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.desktop-app-lock-step {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--jb-text);
+}
+
+.desktop-app-lock-pending {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--jb-bg);
+}

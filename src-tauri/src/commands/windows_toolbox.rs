@@ -543,6 +543,8 @@ pub(crate) async fn windows_toolbox_open(action: String, app: tauri::AppHandle) 
         "system-proxy" => (PathBuf::from("ms-settings:network-proxy"), None, false),
         "network-connections" => (system_executable("control.exe")?, Some("ncpa.cpl"), false),
         "display" => (PathBuf::from("ms-settings:display"), None, false),
+        // Windows「设置 → 账户 → 通行密钥」：只能使用系统给定的页面 URI，不提供自定义跳转。
+        "saved-passkeys" => (PathBuf::from("ms-settings:savedpasskeys"), None, false),
         "hosts-folder" => {
             let windows_dir = std::env::var_os("SystemRoot")
                 .map(PathBuf::from)

@@ -25,6 +25,7 @@ const AntigravityPanel = lazy(() => import("../antigravity/AntigravityPanel").th
 const FrpPanel = lazy(() => import("../frp/FrpPanel").then(module => ({ default: module.FrpPanel })));
 const AiSettings = lazy(() => import("../ai/AiSettings").then(module => ({ default: module.AiSettings })));
 const PetSettingsPanel = lazy(() => import("../desktop-pet/PetSettingsPanel").then(module => ({ default: module.PetSettingsPanel })));
+const DevToolboxPlugin = lazy(() => import("./DevToolboxPlugin").then(module => ({ default: module.DevToolboxPlugin })));
 
 /** Page and dialog containers share the same business UI. */
 export function PluginApplication({ pluginId, wslEnabled, mobile = false, accounts = [], localAssets = [], onStatus = () => {}, onConfirm = async () => false, onNotify, onError, onLanConnect }: {
@@ -64,6 +65,7 @@ export function PluginApplication({ pluginId, wslEnabled, mobile = false, accoun
     case "cloudhub.environment-variables": return <EnvironmentVariablesPlugin />;
     case "cloudhub.startup-manager": return <StartupManagerPlugin />;
     case "cloudhub.windows-toolbox": return <WindowsToolboxPlugin />;
+    case "cloudhub.dev-toolbox": return <Suspense fallback={<p role="status">正在加载编程工具箱…</p>}><DevToolboxPlugin /></Suspense>;
     default: return null;
   }
 }

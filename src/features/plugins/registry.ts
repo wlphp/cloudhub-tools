@@ -145,6 +145,16 @@ export const officialPlugins = [{
   platform: "windows",
   permissions: ["打开 Windows 系统设置和本机工具", "打开或清理 DNS 缓存需 Windows 管理员确认", "打开 Hosts 前将其副本保存到应用本地数据目录"],
 }, {
+  id: "cloudhub.dev-toolbox",
+  name: "编程工具箱",
+  version: "0.1.0",
+  publisher: "云枢工具箱",
+  description: "提供多组 AES-CBC 秘钥加密保存与可逆加解密，以及 MD5/SHA/HMAC 加盐摘要计算工具。",
+  category: "效率工具",
+  distribution: "builtin",
+  platform: "all",
+  permissions: ["在本机 SQLite 加密保存用户录入的 AES 秘钥与 IV", "在本地执行 AES-CBC 加解密与不可逆摘要计算，不上传任何明文或秘钥"],
+}, {
   id: "cloudhub.mail",
   name: "邮件管理",
   version: "0.1.0",

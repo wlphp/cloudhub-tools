@@ -71,6 +71,13 @@
     "delete_dns_record",
     "delete_flow_connection",
     "delete_panel_connection",
+    "dev_toolbox_aes_keys_list",
+    "dev_toolbox_aes_key_reveal",
+    "dev_toolbox_aes_key_save",
+    "dev_toolbox_aes_key_delete",
+    "dev_toolbox_aes_key_set_default",
+    "dev_toolbox_aes_transform",
+    "dev_toolbox_hash_digest",
     "fetch_sync_transfer",
     "get_flow_job_log",
     "get_flow_job_run_log",
@@ -1756,6 +1763,27 @@
             "mail_send"
           ],
           "preview": []
+        },
+        {
+          "name": "dev-toolbox",
+          "native": [
+            "dev_toolbox_aes_keys_list",
+            "dev_toolbox_aes_key_reveal",
+            "dev_toolbox_aes_key_save",
+            "dev_toolbox_aes_key_delete",
+            "dev_toolbox_aes_key_set_default",
+            "dev_toolbox_aes_transform",
+            "dev_toolbox_hash_digest"
+          ],
+          "preview": [
+            { "method": "GET", "path": "/api/dev-toolbox-aes-keys" },
+            { "method": "POST", "path": "/api/dev-toolbox-aes-keys-reveal" },
+            { "method": "POST", "path": "/api/dev-toolbox-aes-keys" },
+            { "method": "POST", "path": "/api/dev-toolbox-aes-keys-delete" },
+            { "method": "POST", "path": "/api/dev-toolbox-aes-keys-default" },
+            { "method": "POST", "path": "/api/dev-toolbox-aes-transform" },
+            { "method": "POST", "path": "/api/dev-toolbox-hash-digest" }
+          ]
         }
       ]
     },
