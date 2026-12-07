@@ -17,6 +17,9 @@
     "member_messages_read_all",
     "member_logout",
     "query_ip_location",
+    "probe_egress_ips",
+    "probe_ip_channels",
+    "open_external_url",
     "list_ip_locations",
     "delete_ip_location",
     "acknowledge_sync_delta",
@@ -468,6 +471,9 @@
           "name": "ip-location",
           "native": [
             "query_ip_location",
+            "probe_egress_ips",
+            "probe_ip_channels",
+            "open_external_url",
             "list_ip_locations",
             "delete_ip_location"
           ],

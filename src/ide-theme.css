@@ -14,15 +14,17 @@
 .store-search-input > svg { position: absolute; left: 10px; color: var(--jb-muted); pointer-events: none; }
 .ide-theme .store-search-input > input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; margin: 0; padding: 0 8px 0 32px; border: 0 !important; outline: 0; background: transparent !important; box-shadow: none !important; }
 .store-search-input:focus-within { border-color: var(--jb-accent); box-shadow: 0 0 0 2px var(--jb-accent-soft); }
-.store-search-row .store-refresh { margin-left: auto; }
 .store-search-row .store-categories button,
-.store-search-row .store-refresh { box-sizing: border-box; height: 34px; min-height: 34px; padding: 0 16px; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.store-filter-row .store-refresh { box-sizing: border-box; height: 34px; min-height: 34px; padding: 0 16px; font-size: 12px; line-height: 1.4; white-space: nowrap; }
 .store-catalog button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
-.store-filter-row { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
-.store-filter-row > small { color: var(--jb-subtle); font-size: 12px; }
+.store-filter-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; min-width: 0; flex-wrap: nowrap; }
+.store-recent-list { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; overflow: hidden; flex-wrap: nowrap; }
+.store-recent-list > small,
+.store-filter-row > small { color: var(--jb-subtle); font-size: 12px; white-space: nowrap; }
+.store-filter-row .store-refresh { flex: 0 0 auto; margin-left: auto; }
 .store-categories { display: flex; flex-wrap: wrap; gap: 8px; }
 .store-categories button, .store-recent { padding: 7px 16px; background: var(--jb-surface-2); border: 1px solid var(--jb-border); color: var(--jb-text); border-radius: 3px; cursor: pointer; font-size: 12px; }
-.store-recent { display: inline-flex; align-items: center; gap: 6px; }
+.store-recent { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; white-space: nowrap; }
 .store-categories button.is-active { background: var(--jb-accent-soft); color: var(--jb-accent); border-color: var(--jb-accent); }
 .store-heading { min-width: 0; }
 .store-heading-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
@@ -116,7 +118,6 @@
 @container store-catalog (max-width: 980px) {
   .store-catalog { padding: 16px; }
   .store-search-row > label { flex-basis: 60px; }
-  .store-filter-row { flex-wrap: wrap; }
   .store-catalog .store-table tr:not(.is-expanded) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 176px; grid-template-rows: auto auto auto; gap: 2px 12px; padding: 10px 12px; }
   .store-catalog .store-table tr:not(.is-expanded) td[data-label="软件名称"] { grid-column: 1 / -1; grid-row: 1; padding: 8px 4px; }
   .store-catalog .store-table tr:not(.is-expanded) td[data-label="状态"] { grid-column: 1; grid-row: 2; padding: 8px 4px; }
@@ -135,8 +136,6 @@
 }
 @container store-catalog (max-width: 600px) {
   .store-search-input { flex: 1 1 100%; }
-  .store-search-row .store-refresh { margin-left: 0; }
-  .store-filter-row { align-items: flex-start; }
   .store-catalog button, .store-switch, .store-switch input { min-height: 44px; }
   .store-catalog .store-table tr:not(.is-expanded) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto; gap: 2px 8px; padding: 8px; }
   .store-catalog .store-table tr:not(.is-expanded) td[data-label="软件名称"] { grid-column: 1 / -1; grid-row: 1; padding: 6px 4px; }

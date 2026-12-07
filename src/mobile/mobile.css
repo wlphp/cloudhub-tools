@@ -4362,10 +4362,12 @@ body.theme-light .mobile-shell .mobile-tab-bar button.active { border: 0; backgr
 .software-store-page .store-categories::-webkit-scrollbar { display: none; }
 .software-store-page .store-categories button { flex: 0 0 auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--mobile-border); border-radius: 9px; color: var(--mobile-muted); background: var(--mobile-bg); white-space: nowrap; font-size: var(--mobile-fs-control); }
 .software-store-page .store-categories button.is-active { border-color: var(--mobile-accent); color: var(--mobile-accent); background: var(--mobile-raised); }
-.software-store-page .store-search-row .store-refresh { grid-column: 1 / -1; justify-self: stretch; min-height: 44px; margin: 0; border: 1px solid var(--mobile-border); border-radius: 9px; color: var(--mobile-text); background: var(--mobile-raised); }
 .software-store-page .store-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 12px 0; }
 .software-store-page .store-filter-row > span { flex: 0 0 100%; color: var(--mobile-muted); font-size: var(--mobile-fs-body); }
+.software-store-page .store-recent-list { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; flex: 1 1 100%; min-width: 0; }
+.software-store-page .store-recent-list > small,
 .software-store-page .store-filter-row > small { color: var(--mobile-muted); }
+.software-store-page .store-filter-row .store-refresh { flex: 1 1 100%; min-height: 44px; margin: 4px 0 0; border: 1px solid var(--mobile-border); border-radius: 9px; color: var(--mobile-text); background: var(--mobile-raised); }
 .software-store-page .store-recent { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 11px; border: 1px solid var(--mobile-border); border-radius: 9px; color: var(--mobile-text); background: var(--mobile-raised); }
 .software-store-page .store-platform-note { margin: 10px 0; padding: 10px; border-radius: 9px; color: var(--mobile-muted); background: var(--mobile-raised); font-size: var(--mobile-fs-body); line-height: 1.55; }
 .software-store-page .store-table { display: block; width: 100%; min-width: 0; border: 0; border-collapse: collapse; }

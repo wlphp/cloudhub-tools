@@ -105,6 +105,16 @@ export const officialPlugins = [{
   platform: "desktop",
   permissions: ["按用户操作直连公网测速节点并传输测速载荷", "查询默认 IPv4 网卡地址及 IPIP.NET 公网出口 IP 和大致归属地（仅临时展示）", "在本地 SQLite 保存最近 20 次测速摘要", "测速和 IP 查询服务可看到来源 IP；不向节点上报测速摘要"],
 }, {
+  id: "cloudhub.ip-lookup",
+  name: "IP 地址查询",
+  version: "0.1.0",
+  publisher: "云枢工具箱",
+  description: "支持内置宝塔归属地直查，区分国内与国外 IP 检测节点，展示官网地址并支持携带 IP 一键跳转。",
+  category: "运维工具",
+  distribution: "builtin",
+  platform: "all",
+  permissions: ["调用本机已接入的宝塔 IP 归属地接口查询并缓存结果到本地 SQLite", "按用户操作打开所选国内或国外 IP 检测网站（支持携带目标 IP 参数）"],
+}, {
   id: "cloudhub.http-debug-proxy",
     name: "HTTP(S) 抓包",
   version: "0.1.0",

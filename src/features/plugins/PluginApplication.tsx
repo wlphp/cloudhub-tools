@@ -15,6 +15,7 @@ import type { Account, LocalAsset } from "../../shared/types";
 
 const BrowserEnvironments = lazy(() => import("./BrowserEnvironments").then(module => ({ default: module.BrowserEnvironments })));
 const NetworkSpeedPlugin = lazy(() => import("./NetworkSpeedPlugin").then(module => ({ default: module.NetworkSpeedPlugin })));
+const IpLookupPlugin = lazy(() => import("./IpLookupPlugin").then(module => ({ default: module.IpLookupPlugin })));
 const MailPlugin = lazy(() => import("../mail/MailPlugin").then(module => ({ default: module.MailPlugin })));
 const CloudDrivePlugin = lazy(() => import("./CloudDrivePlugin").then(module => ({ default: module.CloudDrivePlugin })));
 const FlowPanel = lazy(() => import("../flow/FlowPanel").then(module => ({ default: module.FlowPanel })));
@@ -61,6 +62,7 @@ export function PluginApplication({ pluginId, wslEnabled, mobile = false, accoun
     case "cloudhub.notes": return <NotesPanel mobile={mobile} />;
     case "cloudhub.lan-devices": return <LanDevicesPlugin onConnect={onLanConnect} />;
     case "cloudhub.network-speed": return <Suspense fallback={<p role="status">正在加载网络测速…</p>}><NetworkSpeedPlugin /></Suspense>;
+    case "cloudhub.ip-lookup": return <Suspense fallback={<p role="status">正在加载 IP 地址查询…</p>}><IpLookupPlugin /></Suspense>;
     case "cloudhub.http-debug-proxy": return <HttpDebugProxyPlugin />;
     case "cloudhub.environment-variables": return <EnvironmentVariablesPlugin />;
     case "cloudhub.startup-manager": return <StartupManagerPlugin />;

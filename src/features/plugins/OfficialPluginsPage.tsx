@@ -271,18 +271,24 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
         <div className="store-categories store-platform-filter" role="group" aria-labelledby="store-platform-filter-label">{([["移动端可用", "仅显示可在移动端使用的应用"], ["全部", "显示全部应用"], ["电脑端", "仅显示目前仅限电脑端使用的应用"]] as const).map(([item, tip]) => <button type="button" key={item} title={tip} aria-pressed={platformFilter === item} className={platformFilter === item ? "is-active" : ""} onClick={() => setPlatformFilter(item)}>{item}</button>)}</div>
         <div className="store-categories" role="group" aria-label="应用分类">{["全部", "已内置", "已启用", "免费应用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}</div>
         <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
+      </div>
+      <div className="store-filter-row">
+        <span>最近使用</span>
+        <div className="store-recent-list">
+          {recentIds.map(id => {
+            const recentApp = applicationCatalog.find(item => item.id === id);
+            if (!recentApp) return null;
+            if ((mobile || runningOnPhone) && !recentApp.mobile) return null;
+            const RecentIcon = recentApp.icon;
+            return <button key={recentApp.id} type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(recentApp.id); }}><RecentIcon size={14} aria-hidden="true" />{recentApp.name}</button>;
+          })}
+          {recentIds.filter(id => {
+            const recentApp = applicationCatalog.find(item => item.id === id);
+            return recentApp && (!(mobile || runningOnPhone) || recentApp.mobile);
+          }).length === 0 && <small>暂无使用记录</small>}
+        </div>
         <button type="button" className="secondary store-refresh" disabled={!runningInTauri || runningOnPhone || busy} onClick={() => void operate(() => refresh())}><RefreshCw size={14} aria-hidden="true" />{busy ? "正在刷新…" : "刷新应用状态"}</button>
       </div>
-      <div className="store-filter-row"><span>最近使用</span>{recentIds.map(id => {
-        const recentApp = applicationCatalog.find(item => item.id === id);
-        if (!recentApp) return null;
-        if ((mobile || runningOnPhone) && !recentApp.mobile) return null;
-        const RecentIcon = recentApp.icon;
-        return <button key={recentApp.id} type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(recentApp.id); }}><RecentIcon size={14} aria-hidden="true" />{recentApp.name}</button>;
-      })}{recentIds.filter(id => {
-        const recentApp = applicationCatalog.find(item => item.id === id);
-        return recentApp && (!(mobile || runningOnPhone) || recentApp.mobile);
-      }).length === 0 && <small>暂无使用记录</small>}</div>
       {!runningInTauri && <p className="store-platform-note" role="status">浏览器预览不支持启动本地软件，请在 Windows 桌面客户端使用。</p>}
       {runningInTauri && status && !status.supported && <p className="store-platform-note" role="status">微信多开插件仅支持 Windows 桌面端。</p>}
       <table className="store-table"><caption className="store-table-caption">应用列表</caption><thead><tr><th scope="col">{sorting ? "排序" : "序号"}</th><th scope="col">软件名称</th><th scope="col">开发商</th><th scope="col">说明</th><th scope="col">价格</th><th scope="col">平台</th><th scope="col">操作</th></tr></thead><tbody>

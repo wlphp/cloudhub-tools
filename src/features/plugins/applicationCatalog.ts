@@ -27,6 +27,7 @@ const navigation: Record<string, { section?: ApplicationSection; order: number; 
   "cloudhub.fingerprint-browser": { order: 11, sidebar: true, icon: Globe, keywords: "Chromium Chrome 代理 浏览器" },
   "cloudhub.lan-devices": { order: 12, sidebar: false, icon: Network, keywords: "局域网 扫描 IP MAC NAS 打印机 端口 LAN" },
   "cloudhub.network-speed": { order: 13, sidebar: false, mobile: true, icon: Gauge, keywords: "网络 测速 下载 上传 带宽 延迟 speedtest Mbps" },
+  "cloudhub.ip-lookup": { order: 13.5, sidebar: false, mobile: true, icon: Globe, keywords: "IP 查询 归属地 宝塔 纯净度 风控 ASN ip.me ipip.la ippure ping0 ipinfo" },
   "cloudhub.http-debug-proxy": { order: 14, sidebar: false, icon: Network, keywords: "HTTP HTTPS Fiddler 抓包 代理 请求 响应 调试" },
   "cloudhub.environment-variables": { order: 16, sidebar: false, icon: Variable, keywords: "环境变量 Environment Variables Path JAVA_HOME 开发 Windows 系统 用户" },
   "cloudhub.startup-manager": { order: 18, sidebar: false, icon: Power, keywords: "开机启动 启动项 服务 计划任务 startup service scheduled task Windows" },
