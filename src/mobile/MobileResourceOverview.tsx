@@ -50,7 +50,7 @@ export function MobileResourceOverview({ title, count, countLabel, secondaryCoun
         {sortExtras}
       </div>
     </div>}
-    {showListHeading && <div className="mobile-domain-list-heading"><h2>{title}列表 <span>{count}</span></h2>{listHeadingExtra}</div>}
+    {showListHeading && <div className="mobile-domain-list-heading"><h2>{/[A-Za-z0-9]$/.test(title) ? `${title} 列表` : `${title}列表`} <span>{count}</span></h2>{listHeadingExtra}</div>}
     {search && <button className="mobile-resource-clear" type="button" onClick={() => onSearch("")}>清除搜索{count === 0 ? " · 没有匹配结果，请尝试其他关键词" : ""}</button>}
   </>;
 }

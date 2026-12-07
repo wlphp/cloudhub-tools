@@ -230,7 +230,6 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
           <button type="button" aria-label="聊天设置" onClick={() => setPage("settings")}><Settings size={20} aria-hidden="true" /></button>
         </div>}
       </header>
-      {!runningInTauri && page !== "chat" && <p className="mobile-pet-preview">H5 调试 · 模型回复为模拟结果</p>}
       {settingsError && <p className="pet-chat-error" role="alert">{settingsError}</p>}
       {notice && <p className="mobile-pet-preview" role="status">{notice}</p>}
       <PetChat mobile initialModelChoice={lastModelChoice} onModelChoice={choice => { lastModelChoice = choice; }} preview={!runningInTauri} client={mobileApi} page={page} onPageChange={setPage} visible settings={settings} settingsReady={settingsReady} onSettingsSave={saveSettings} onOpenAbout={onOpenAbout} toolLink={toolLink}

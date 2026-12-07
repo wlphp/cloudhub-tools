@@ -41,7 +41,7 @@ export function MobileMorePage({ onNavigate, accounts, assets, favoriteCount, ss
   return <div className="mobile-more-page">
     <div className="mobile-more-shortcuts" aria-label="常用功能">
       {shortcuts.map(({ tab, title, icon: Icon }) => <button type="button" key={tab} onClick={() => onNavigate(tab)} aria-label={`${title}，${counts[tab]} 项`}>
-        <span className="mobile-more-shortcut-icon"><Icon size={21} strokeWidth={1.8} aria-hidden="true" /></span><span>{title}</span><strong className="mobile-more-count-badge">{counts[tab]}</strong>
+        <span className="mobile-more-shortcut-icon"><Icon size={21} strokeWidth={1.8} aria-hidden="true" /></span><span>{title}</span>{counts[tab] > 0 && <strong className="mobile-more-count-badge">{counts[tab]}</strong>}
       </button>)}
     </div>
     <div className="mobile-more-feature-list" aria-label="功能入口">

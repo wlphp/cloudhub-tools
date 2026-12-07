@@ -916,12 +916,13 @@ body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .
   border-color: var(--mobile-accent);
   background: var(--mobile-accent) !important;
   color: #fff !important;
+  border-radius: 9px;
   font-weight: 600;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--mobile-accent) 24%, transparent);
+  box-shadow: none;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-toolbar {
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-search {
   flex: 1 1 100%;

@@ -6,7 +6,7 @@ import { sourceLabel, updatesClient, type UpdateProbe, type UpdateRoute, type Up
 import type { useUpdateSource } from "./useUpdateSource";
 import "./updates.css";
 
-export function UpdateSourceControl({ settings, locked, route, message }: { settings: ReturnType<typeof useUpdateSource>; locked: boolean; route?: UpdateRoute; message?: string }) {
+export function UpdateSourceControl({ settings, locked, route, message, compact = false }: { settings: ReturnType<typeof useUpdateSource>; locked: boolean; route?: UpdateRoute; message?: string; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const [testing, setTesting] = useState(false);
   const [results, setResults] = useState<Partial<Record<UpdateRoute, UpdateProbe>>>({});
@@ -26,9 +26,9 @@ export function UpdateSourceControl({ settings, locked, route, message }: { sett
   const disabled = locked || settings.saving || !settings.loaded || testing;
   return <div className="update-source-control">
     <div className="update-source-toolbar"><label><span>下载线路</span><select aria-label="更新下载线路" value={settings.source} disabled={disabled} onChange={e => void settings.save(e.target.value as UpdateSource)}><option value="auto">自动选择（加速失败后直连）</option><option value="accelerated">gh-proxy.com</option><option value="mirror705810">github.705810.xyz</option><option value="direct">GitHub 官方直连</option></select></label><button type="button" className="secondary update-source-open" disabled={locked || settings.saving} onClick={() => setOpen(true)}>测速 / 切换</button></div>
-    <p role="status">{message || (route ? `当前线路：${sourceLabel(route)}` : "自动模式优先加速，失败后尝试 GitHub 官方直连。")}</p>
+    {(!compact || message || route) && <p role="status">{message || (route ? `当前线路：${sourceLabel(route)}` : "自动模式优先加速，失败后尝试 GitHub 官方直连。")}</p>}
     {settings.error && <p role="alert">{settings.error}</p>}
-    {!runningInTauri && <p>浏览器线路偏好与原生隔离；测速经本地预览 API 执行，不执行原生安装。</p>}
+    {!compact && !runningInTauri && <p>浏览器线路偏好与原生隔离；测速经本地预览 API 执行，不执行原生安装。</p>}
     {open && <SharedDialog title="软件更新 · 选择下载线路" size="small" className="update-source-shared-dialog" sizeStorageKey="app/update-source" onClose={() => setOpen(false)} footer={<button type="button" className="secondary" onClick={() => setOpen(false)}>关闭</button>}>
       <div className="update-source-dialog">
         <div className="update-source-toolbar"><button type="button" className="secondary" disabled={testing} onClick={() => void test()}><RefreshCw size={14} aria-hidden="true" />{testing ? "测速中…" : "重新测速"}</button><button type="button" className="secondary" disabled={disabled} onClick={() => void settings.save("auto")}>恢复自动选择</button></div>

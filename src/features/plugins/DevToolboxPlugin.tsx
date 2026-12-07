@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown,
   Check,
@@ -14,9 +14,12 @@ import {
   Star,
   Trash2,
   Unlock,
+  Upload,
 } from "lucide-react";
+import { PlainTransferDialog, type ImportPreview } from "../../shared/PlainTransferDialog";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { SecretField } from "../../shared/SecretField";
+import { ToastNotice } from "../../shared/ToastNotice";
 import {
   computeDevToolboxHash,
   deleteDevToolboxAesKey,
@@ -46,6 +49,144 @@ const HASH_RULES_STORAGE_KEY = "cloudhub.dev-toolbox.hash-rules";
 const LAST_HASH_RULE_STORAGE_KEY = "cloudhub.dev-toolbox.last-hash-rule-id";
 const HASH_HISTORY_STORAGE_KEY = "cloudhub.dev-toolbox.hash-history";
 const MAX_HASH_HISTORY = 50;
+
+const VALID_AES_ALGORITHMS: DevToolboxAesAlgorithm[] = ["aes-128-cbc", "aes-192-cbc", "aes-256-cbc"];
+const VALID_KEY_ENCODINGS: DevToolboxKeyEncoding[] = ["hex", "utf8"];
+const VALID_OUTPUT_FORMATS: DevToolboxOutputFormat[] = ["hex_upper", "hex_lower", "base64"];
+const VALID_HASH_ALGORITHMS: DevToolboxHashAlgorithm[] = ["md5", "sha1", "sha256", "sha512", "hmac-sha256"];
+const VALID_SALT_MODES: DevToolboxSaltMode[] = ["none", "suffix", "prefix", "double_suffix"];
+const VALID_HASH_CASES: HashOutputCase[] = ["lower", "upper", "lower16", "upper16"];
+
+interface PlainAesRuleRecord {
+  remark: string;
+  algorithm: DevToolboxAesAlgorithm;
+  keyEncoding: DevToolboxKeyEncoding;
+  key: string;
+  ivEncoding: DevToolboxKeyEncoding;
+  iv: string;
+  outputFormat: DevToolboxOutputFormat;
+  isDefault: boolean;
+}
+
+interface PlainHashRuleRecord {
+  remark: string;
+  algorithm: DevToolboxHashAlgorithm;
+  saltMode: DevToolboxSaltMode;
+  salt: string;
+  outputCase: HashOutputCase;
+  isDefault: boolean;
+}
+
+function downloadPlainJsonFile(filename: string, payload: unknown) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function pickJsonTextFile(): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.style.position = "fixed";
+    input.style.left = "-9999px";
+    let settled = false;
+    const finish = (value: string | null, err?: Error) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("focus", handleFocus);
+      input.remove();
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const handleFocus = () => {
+      window.setTimeout(() => {
+        if (!settled && (!input.files || input.files.length === 0)) finish(null);
+      }, 300);
+    };
+    input.addEventListener("cancel", () => finish(null));
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) { finish(null); return; }
+      file.text().then(text => finish(text)).catch(() => finish(null, new Error("读取导入文件失败")));
+    });
+    document.body.appendChild(input);
+    window.addEventListener("focus", handleFocus);
+    input.click();
+  });
+}
+
+function parsePlainAesRules(rawText: string): PlainAesRuleRecord[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(rawText); } catch { throw new Error("导入文件不是有效的 JSON 格式"); }
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { rules?: unknown }).rules)
+      ? (parsed as { rules: unknown[] }).rules
+      : null;
+  if (!list) throw new Error("未在文件中找到 rules 数组");
+  const result: PlainAesRuleRecord[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const remark = typeof rec.remark === "string" ? rec.remark.trim() : "";
+    const key = typeof rec.key === "string" ? rec.key.trim() : "";
+    const algorithm = VALID_AES_ALGORITHMS.includes(rec.algorithm as DevToolboxAesAlgorithm)
+      ? (rec.algorithm as DevToolboxAesAlgorithm)
+      : null;
+    if (!remark || !key || !algorithm) continue;
+    const keyEncoding = VALID_KEY_ENCODINGS.includes(rec.keyEncoding as DevToolboxKeyEncoding)
+      ? (rec.keyEncoding as DevToolboxKeyEncoding)
+      : "utf8";
+    const ivEncoding = VALID_KEY_ENCODINGS.includes(rec.ivEncoding as DevToolboxKeyEncoding)
+      ? (rec.ivEncoding as DevToolboxKeyEncoding)
+      : "utf8";
+    const iv = typeof rec.iv === "string" ? rec.iv.trim() : "";
+    const outputFormat = VALID_OUTPUT_FORMATS.includes(rec.outputFormat as DevToolboxOutputFormat)
+      ? (rec.outputFormat as DevToolboxOutputFormat)
+      : "hex_upper";
+    result.push({ remark, algorithm, keyEncoding, key, ivEncoding, iv, outputFormat, isDefault: Boolean(rec.isDefault) });
+  }
+  if (!result.length) throw new Error("文件中没有可导入的有效 AES 规则");
+  return result;
+}
+
+function parsePlainHashRules(rawText: string): PlainHashRuleRecord[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(rawText); } catch { throw new Error("导入文件不是有效的 JSON 格式"); }
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { rules?: unknown }).rules)
+      ? (parsed as { rules: unknown[] }).rules
+      : null;
+  if (!list) throw new Error("未在文件中找到 rules 数组");
+  const result: PlainHashRuleRecord[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const remark = typeof rec.remark === "string" ? rec.remark.trim() : "";
+    const algorithm = VALID_HASH_ALGORITHMS.includes(rec.algorithm as DevToolboxHashAlgorithm)
+      ? (rec.algorithm as DevToolboxHashAlgorithm)
+      : null;
+    if (!remark || !algorithm) continue;
+    const saltMode = VALID_SALT_MODES.includes(rec.saltMode as DevToolboxSaltMode)
+      ? (rec.saltMode as DevToolboxSaltMode)
+      : "none";
+    const salt = typeof rec.salt === "string" ? rec.salt : "";
+    const outputCase = VALID_HASH_CASES.includes(rec.outputCase as HashOutputCase)
+      ? (rec.outputCase as HashOutputCase)
+      : "lower";
+    result.push({ remark, algorithm, saltMode, salt, outputCase, isDefault: Boolean(rec.isDefault) });
+  }
+  if (!result.length) throw new Error("文件中没有可导入的有效摘要规则");
+  return result;
+}
 
 type HashOutputCase = "lower" | "upper" | "lower16" | "upper16";
 
@@ -326,6 +467,165 @@ export function DevToolboxPlugin() {
   const [hashHistory, setHashHistory] = useState<HashHistoryRecord[]>(() => readHashHistory());
 
   const [copiedFlag, setCopiedFlag] = useState("");
+  const [aesTransferOpen, setAesTransferOpen] = useState(false);
+  const [hashTransferOpen, setHashTransferOpen] = useState(false);
+  const [transferNotice, setTransferNotice] = useState("");
+  const pendingAesImportRef = useRef<{ token: string; rules: PlainAesRuleRecord[] } | null>(null);
+  const pendingHashImportRef = useRef<{ token: string; rules: PlainHashRuleRecord[] } | null>(null);
+
+  const exportAesRules = async (ids: string[], acknowledgePlain: boolean) => {
+    if (!acknowledgePlain || !ids.length) return false;
+    const idSet = new Set(ids);
+    const targets = keys.filter(item => idSet.has(String(item.id)));
+    if (!targets.length) return false;
+    const rules: PlainAesRuleRecord[] = [];
+    for (const item of targets) {
+      const secret = await revealDevToolboxAesKey(item.id);
+      rules.push({
+        remark: item.remark,
+        algorithm: item.algorithm,
+        keyEncoding: item.keyEncoding,
+        key: secret.key,
+        ivEncoding: item.ivEncoding,
+        iv: secret.iv ?? "",
+        outputFormat: item.outputFormat,
+        isDefault: item.isDefault,
+      });
+    }
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
+    downloadPlainJsonFile(`cloudhub-aes-rules-${stamp}.json`, {
+      format: "cloudhub-dev-toolbox-aes-rules",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      rules,
+    });
+    return true;
+  };
+
+  const prepareAesRulesImport = async (): Promise<ImportPreview | null> => {
+    const text = await pickJsonTextFile();
+    if (text === null) return null;
+    const parsed = parsePlainAesRules(text);
+    const token = `aes-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    pendingAesImportRef.current = { token, rules: parsed };
+    return {
+      token,
+      rows: parsed.map((rule, index) => ({
+        index,
+        title: rule.remark,
+        detail: `${algorithmLabel(rule.algorithm)} · Key ${rule.keyEncoding.toUpperCase()} · ${outputFormatLabel(rule.outputFormat)}${rule.iv ? " · 含 IV" : " · 全零 IV"}`,
+      })),
+    };
+  };
+
+  const importAesRules = async (token: string, indices: number[]) => {
+    const staged = pendingAesImportRef.current;
+    if (!staged || staged.token !== token) throw new Error("导入预览已失效，请重新选择文件");
+    const indexSet = new Set(indices);
+    const existingKeys = new Set(keys.map(k => `${k.remark}\0${k.algorithm}\0${k.keyEncoding}\0${k.outputFormat}`));
+    let imported = 0;
+    let skipped = 0;
+    let latestList = keys;
+    for (let i = 0; i < staged.rules.length; i++) {
+      if (!indexSet.has(i)) continue;
+      const rule = staged.rules[i];
+      const signature = `${rule.remark}\0${rule.algorithm}\0${rule.keyEncoding}\0${rule.outputFormat}`;
+      if (existingKeys.has(signature)) {
+        skipped++;
+        continue;
+      }
+      latestList = await saveDevToolboxAesKey({
+        remark: rule.remark,
+        algorithm: rule.algorithm,
+        keyEncoding: rule.keyEncoding,
+        key: rule.key,
+        ivEncoding: rule.ivEncoding,
+        iv: rule.iv || undefined,
+        clearIv: !rule.iv,
+        outputFormat: rule.outputFormat,
+        isDefault: latestList.length === 0 ? true : rule.isDefault,
+      });
+      existingKeys.add(signature);
+      imported++;
+    }
+    pendingAesImportRef.current = null;
+    setKeys(latestList);
+    return { imported, skipped };
+  };
+
+  const exportHashRules = async (ids: string[], acknowledgePlain: boolean) => {
+    if (!acknowledgePlain || !ids.length) return false;
+    const idSet = new Set(ids);
+    const targets = hashRules.filter(item => idSet.has(item.id));
+    if (!targets.length) return false;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
+    downloadPlainJsonFile(`cloudhub-hash-rules-${stamp}.json`, {
+      format: "cloudhub-dev-toolbox-hash-rules",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      rules: targets.map(item => ({
+        remark: item.remark,
+        algorithm: item.algorithm,
+        saltMode: item.saltMode,
+        salt: item.salt,
+        outputCase: item.outputCase,
+        isDefault: item.isDefault,
+      })),
+    });
+    return true;
+  };
+
+  const prepareHashRulesImport = async (): Promise<ImportPreview | null> => {
+    const text = await pickJsonTextFile();
+    if (text === null) return null;
+    const parsed = parsePlainHashRules(text);
+    const token = `hash-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    pendingHashImportRef.current = { token, rules: parsed };
+    return {
+      token,
+      rows: parsed.map((rule, index) => ({
+        index,
+        title: rule.remark,
+        detail: `${hashAlgorithmLabel(rule.algorithm)} · ${saltModeLabel(rule.algorithm, rule.saltMode)} · ${outputCaseLabel(rule.algorithm, rule.outputCase)}`,
+      })),
+    };
+  };
+
+  const importHashRules = async (token: string, indices: number[]) => {
+    const staged = pendingHashImportRef.current;
+    if (!staged || staged.token !== token) throw new Error("导入预览已失效，请重新选择文件");
+    const indexSet = new Set(indices);
+    const existingKeys = new Set(hashRules.map(r => `${r.remark}\0${r.algorithm}\0${r.saltMode}\0${r.outputCase}`));
+    const added: HashRule[] = [];
+    let skipped = 0;
+    for (let i = 0; i < staged.rules.length; i++) {
+      if (!indexSet.has(i)) continue;
+      const rule = staged.rules[i];
+      const signature = `${rule.remark}\0${rule.algorithm}\0${rule.saltMode}\0${rule.outputCase}`;
+      if (existingKeys.has(signature)) {
+        skipped++;
+        continue;
+      }
+      added.push({
+        id: `hash-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+        remark: rule.remark,
+        algorithm: rule.algorithm,
+        saltMode: rule.saltMode,
+        salt: rule.salt,
+        outputCase: rule.outputCase,
+        isDefault: false,
+      });
+      existingKeys.add(signature);
+    }
+    pendingHashImportRef.current = null;
+    if (added.length > 0) {
+      const merged = [...hashRules, ...added];
+      if (!merged.some(r => r.isDefault) && merged.length > 0) merged[0].isDefault = true;
+      writeHashRules(merged);
+      setHashRules(merged);
+    }
+    return { imported: added.length, skipped };
+  };
 
   const selectedKey = useMemo(
     () => keys.find(item => item.id === selectedKeyId) ?? keys.find(item => item.isDefault) ?? keys[0] ?? null,
@@ -855,6 +1155,10 @@ export function DevToolboxPlugin() {
           {!keysLoading && keys.length === 0 && (
             <div className="dev-toolbox-empty-banner">
               <span>尚未配置 AES 加解密规则，添加一条规则（备注、算法、Key 与可选 IV）后即可开始使用。</span>
+              <button type="button" className="dev-toolbox-btn" onClick={() => setAesTransferOpen(true)}>
+                <Upload size={14} aria-hidden="true" />
+                <span>导入 / 导出</span>
+              </button>
               <button type="button" className="dev-toolbox-btn is-primary" onClick={openCreateKeyDialog}>
                 <Plus size={14} aria-hidden="true" />
                 <span>新建规则</span>
@@ -1093,6 +1397,10 @@ export function DevToolboxPlugin() {
           {hashRules.length === 0 && (
             <div className="dev-toolbox-empty-banner">
               <span>尚未配置摘要规则，添加一条规则（备注、摘要算法、加盐方式与输出格式）后即可直接计算。</span>
+              <button type="button" className="dev-toolbox-btn" onClick={() => setHashTransferOpen(true)}>
+                <Upload size={14} aria-hidden="true" />
+                <span>导入 / 导出</span>
+              </button>
               <button type="button" className="dev-toolbox-btn is-primary" onClick={openCreateHashRuleDialog}>
                 <Plus size={14} aria-hidden="true" />
                 <span>新建规则</span>
@@ -1306,6 +1614,10 @@ export function DevToolboxPlugin() {
                   placeholder="搜索规则名称、算法或加盐方式…"
                 />
               </div>
+              <button type="button" className="dev-toolbox-btn" onClick={() => setHashTransferOpen(true)}>
+                <Upload size={14} aria-hidden="true" />
+                <span>导入 / 导出</span>
+              </button>
               <button type="button" className="dev-toolbox-btn is-primary" onClick={openCreateHashRuleDialog}>
                 <Plus size={14} aria-hidden="true" />
                 <span>新建规则</span>
@@ -1644,6 +1956,10 @@ export function DevToolboxPlugin() {
                   placeholder="搜索规则名称、算法或输出格式…"
                 />
               </div>
+              <button type="button" className="dev-toolbox-btn" onClick={() => setAesTransferOpen(true)}>
+                <Upload size={14} aria-hidden="true" />
+                <span>导入 / 导出</span>
+              </button>
               <button type="button" className="dev-toolbox-btn is-primary" onClick={openCreateKeyDialog}>
                 <Plus size={14} aria-hidden="true" />
                 <span>新建规则</span>
@@ -1882,6 +2198,40 @@ export function DevToolboxPlugin() {
           </div>
         </SharedDialog>
       )}
+
+      {aesTransferOpen && (
+        <PlainTransferDialog
+          title="AES 规则"
+          rows={keys.map(item => ({
+            id: String(item.id),
+            title: item.remark,
+            detail: `${algorithmLabel(item.algorithm)} · Key ${item.keyEncoding.toUpperCase()} · ${outputFormatLabel(item.outputFormat)}${item.hasIv ? " · 含 IV" : " · 全零 IV"}`,
+          }))}
+          prepareImport={prepareAesRulesImport}
+          importSelected={importAesRules}
+          exportSelected={exportAesRules}
+          onClose={() => { pendingAesImportRef.current = null; setAesTransferOpen(false); }}
+          onDone={message => { setAesTransferOpen(false); setTransferNotice(message); }}
+        />
+      )}
+
+      {hashTransferOpen && (
+        <PlainTransferDialog
+          title="摘要规则"
+          rows={hashRules.map(item => ({
+            id: item.id,
+            title: item.remark,
+            detail: `${hashAlgorithmLabel(item.algorithm)} · ${saltModeLabel(item.algorithm, item.saltMode)} · ${outputCaseLabel(item.algorithm, item.outputCase)}`,
+          }))}
+          prepareImport={prepareHashRulesImport}
+          importSelected={importHashRules}
+          exportSelected={exportHashRules}
+          onClose={() => { pendingHashImportRef.current = null; setHashTransferOpen(false); }}
+          onDone={message => { setHashTransferOpen(false); setTransferNotice(message); }}
+        />
+      )}
+
+      <ToastNotice message={transferNotice} onDismiss={() => setTransferNotice("")} />
     </section>
   );
 }

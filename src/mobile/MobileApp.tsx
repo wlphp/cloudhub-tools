@@ -24,20 +24,21 @@ import { appLockClient, type AppLockStatus } from "../platform/clients/app_lock"
 import type { CertificateSummary } from "../platform/clients/certificates";
 import { SecretField } from "../shared/SecretField";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ContextMenu } from "../shared/ContextMenu";
 import { useConfirmDialog } from "../shared/useConfirmDialog";
 import { ListSortHandle } from "../shared/ListSortHandle";
 import { useSortableDrag } from "../shared/useSortableDrag";
 import { applyStoredOrder, moveStoredKeys, persistStoredOrder, readStoredOrder } from "./mobile-list-order";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MessageCircleMore, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet } from "lucide-react";
+import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MessageCircleMore, MoreHorizontal, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet } from "lucide-react";
 import type { Account, ApiLog, LocalAsset, ManagedHost, PanelConnection, PanelConnectionDraft, TransferAccount } from "../shared/types";
 import packageJson from "../../package.json";
 import { accountsClient, balancesClient, certificatesClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, storageClient } from "../platform/clients";
 import type { OssObjectListing } from "../platform/clients/storage";
 import { assetTypes, cloudProvider, cloudProviders, matchCloudTypeFromText, resourceLabels, syncAssetTypes } from "../features/cloud/catalog";
 import { financeAmount, financeCapability, financeStatusLabel, supportLabel, type AccountFinance } from "../features/cloud/finance";
-import { cloudHubAccountOrderStorageKey, cloudHubAssetOrderStorageKey, cloudHubBackFabPositionStorageKey, cloudHubFavoriteAssetOrderStorageKey, cloudHubFavoriteAssetsStorageKey, cloudHubManagedHostOrderStorageKey, cloudHubUiThemeStorageKey, readUiTheme } from "../features/app/constants";
+import { cloudHubAccountOrderStorageKey, cloudHubAssetOrderStorageKey, cloudHubFavoriteAssetOrderStorageKey, cloudHubFavoriteAssetsStorageKey, cloudHubManagedHostOrderStorageKey, cloudHubUiThemeStorageKey, readUiTheme } from "../features/app/constants";
 import { assetFavoriteKey, savedFavoriteAssetKeys, stringListFromValue } from "../features/assets/preferences";
 import { assetExpiryTimestamp, assetExpiryTone, withinAssetExpiry } from "../features/assets/aiSearch";
 import type { AccountSaveInput } from "../platform/clients/accounts";
@@ -485,6 +486,8 @@ export function MobileApp() {
   const monitorRefreshRef = useRef<(() => Promise<void>) | null>(null);
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [accountActionMenu, setAccountActionMenu] = useState<{ account: Account; x: number; y: number } | null>(null);
+  const [panelActionMenu, setPanelActionMenu] = useState<{ panel: PanelConnection; linkedServer: LocalAsset | null; x: number; y: number } | null>(null);
   const [newAccountCloud, setNewAccountCloud] = useState("aliyun");
   const [notice, setNotice] = useState("");
   const [appLockStatus, setAppLockStatus] = useState<AppLockStatus | null>(null);
@@ -1754,7 +1757,7 @@ export function MobileApp() {
           </> : assetSubListTabs.includes(tab) ? <>
             <button type="button" className="mobile-account-sort" aria-pressed={subListCustomMode} disabled={subListDragMode || !assetCardOrder.length} title={assetCardOrder.length ? "按拖拽排序显示" : "还没有自定义顺序，先使用拖拽排序"} onClick={() => setAssetSubListCustom((current) => ({ ...current, [tab]: true }))}><ArrowDownUp size={15} />自定义</button>
             <button type="button" className="mobile-account-sort" aria-pressed={subListDragMode} onClick={() => setAssetSubListDrag((current) => ({ ...current, [tab]: !current[tab] }))}><GripVertical size={15} />{subListDragMode ? "完成排序" : "拖拽排序"}</button>
-          </> : undefined} filterSummary={resourceFilterSummary} filter={resourceConfig.accounts ? <MobileSearchableMultiFilter id={`mobile-${tab}-account-filter`} label="账号" options={accountFilterOptions(resourceAccountRows)} selectedIds={assetAccountFilterIds?.map(String) ?? null} onChange={(ids) => setAssetAccountFilterIds(ids?.map(Number) ?? null)} searchPlaceholder="搜索服务商 / 账号名称" /> : tab === "panels" ? panelFilters : tab === "ssh" ? sshFilters : statusFilter} actions={tab === "ssh" ? <button type="button" className="mobile-primary" onClick={() => openSshHostForm()}><Plus size={17} />添加主机</button> : tab === "panels" ? <button type="button" className="mobile-primary" onClick={addPanel}><Plus size={17} />添加面板</button> : tab === "operationLogs" || tab === "apiLogs" ? <button type="button" className="mobile-icon-button" aria-label="清空日志" title="清空日志" disabled={operationLogsLoading || apiLogsLoading} onClick={() => void clearMobileLogs(tab === "operationLogs" ? "operation" : "api")}><Trash2 size={18} /></button> : cloudPullControl} />;
+          </> : undefined} filterSummary={resourceFilterSummary} filter={resourceConfig.accounts ? <MobileSearchableMultiFilter id={`mobile-${tab}-account-filter`} label="账号" options={accountFilterOptions(resourceAccountRows)} selectedIds={assetAccountFilterIds?.map(String) ?? null} onChange={(ids) => setAssetAccountFilterIds(ids?.map(Number) ?? null)} searchPlaceholder="搜索服务商 / 账号名称" /> : tab === "panels" ? panelFilters : tab === "ssh" ? sshFilters : statusFilter} actions={tab === "ssh" ? <button type="button" className="mobile-primary" onClick={() => openSshHostForm()}><Plus size={17} />添加主机</button> : tab === "panels" ? <button type="button" className="mobile-primary" onClick={addPanel}><Plus size={17} />添加面板</button> : tab === "operationLogs" ? (operationLogRows.length > 0 ? <button type="button" className="mobile-icon-button" aria-label="清空日志" title="清空日志" disabled={operationLogsLoading} onClick={() => void clearMobileLogs("operation")}><Trash2 size={18} /></button> : undefined) : tab === "apiLogs" ? (apiLogs.length > 0 ? <button type="button" className="mobile-icon-button" aria-label="清空日志" title="清空日志" disabled={apiLogsLoading} onClick={() => void clearMobileLogs("api")}><Trash2 size={18} /></button> : undefined) : cloudPullControl} />;
   function linkedResourceAccountCount(assets: LocalAsset[]) { return new Set(assets.filter((asset) => accountForAsset(asset)).map((asset) => asset.account_id)).size; }
   const unknownDomains = domains.filter((domain) => accountForAsset(domain) === null);
   const unknownBuckets = buckets.filter((bucket) => accountForAsset(bucket) === null);
@@ -1852,6 +1855,21 @@ export function MobileApp() {
     about: "关于",
     personalProfile: "个人资料",
   };
+  const subpageTitle: Partial<Record<MobileTab, string>> = {
+    ...settingsPageTitle,
+    accounts: "云账号",
+    assets: "我的资产",
+    favorites: "我的收藏",
+    servers: "云服务器",
+    domains: selectedDomain ? payloadText(selectedDomain.payload, ["DomainName", "domain", "domainName", "name"]) || "域名解析" : "域名与 DNS",
+    storage: selectedBucket ? payloadText(selectedBucket.payload, ["Name", "name", "BucketName"]) || "存储桶" : "对象存储",
+    databases: selectedDatabase ? payloadText(selectedDatabase.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"]) || "数据库详情" : "云数据库",
+    redis: selectedRedis ? payloadText(selectedRedis.payload, ["InstanceName", "InstanceId", "instanceId", "Id"]) || "Redis 详情" : "Redis",
+    certificates: "证书管理",
+    ssh: "SSH 终端",
+    panels: "运维面板",
+    flow: "云效流水线",
+  };
   const backAction = (() => {
     if (tab === "settingsMenu") return null;
     if (tab === "monitorAlerts" || tab === "softwareStore") return { label: "返回首页", onClick: () => setTab("home") };
@@ -1883,82 +1901,7 @@ export function MobileApp() {
     return null;
   })();
   const isBottomNavigationTab = tab === "home" || tab === "monitorAlerts" || tab === "softwareStore" || tab === "more";
-
-  const [backFabPos, setBackFabPos] = useState<{ right: number; bottom: number } | null>(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(cloudHubBackFabPositionStorageKey) || "null");
-      return typeof parsed?.right === "number" && typeof parsed?.bottom === "number" ? parsed : null;
-    } catch { return null; }
-  });
-  const backFabPosRef = useRef(backFabPos);
-  const backFabDragRef = useRef<{ pointerId: number; startX: number; startY: number; grabOffsetX: number; grabOffsetY: number; dragging: boolean } | null>(null);
-  const suppressBackFabClickRef = useRef(false);
-  const startBackFabDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0 || backFabDragRef.current) return;
-    const button = event.currentTarget;
-    const buttonRect = button.getBoundingClientRect();
-    backFabDragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      grabOffsetX: event.clientX - buttonRect.left,
-      grabOffsetY: event.clientY - buttonRect.top,
-      dragging: false,
-    };
-    suppressBackFabClickRef.current = false;
-    try { button.setPointerCapture(event.pointerId); } catch { /* 指针可能已释放 */ }
-  };
-  const dragBackFab = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = backFabDragRef.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    if (!drag.dragging && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 6) {
-      drag.dragging = true;
-      suppressBackFabClickRef.current = true;
-      event.currentTarget.classList.add("is-dragging");
-    }
-    if (!drag.dragging) return;
-    const shellRect = event.currentTarget.closest(".mobile-shell")?.getBoundingClientRect();
-    if (!shellRect) return;
-    const buttonRect = event.currentTarget.getBoundingClientRect();
-    const left = Math.min(Math.max(event.clientX - drag.grabOffsetX - shellRect.left, 8), shellRect.width - buttonRect.width - 8);
-    const top = Math.min(Math.max(event.clientY - drag.grabOffsetY - shellRect.top, 8), shellRect.height - buttonRect.height - 8);
-    const pos = { right: Math.round(shellRect.width - buttonRect.width - left), bottom: Math.round(shellRect.height - buttonRect.height - top) };
-    backFabPosRef.current = pos;
-    setBackFabPos(pos);
-  };
-  const endBackFabDrag = (event: ReactPointerEvent<HTMLButtonElement>, cancelled = false) => {
-    const drag = backFabDragRef.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    backFabDragRef.current = null;
-    event.currentTarget.classList.remove("is-dragging");
-    if (drag.dragging && !cancelled) {
-      try { localStorage.setItem(cloudHubBackFabPositionStorageKey, JSON.stringify(backFabPosRef.current)); } catch { /* 存储不可用时仅本次会话生效 */ }
-    } else if (cancelled) {
-      suppressBackFabClickRef.current = false;
-    }
-  };
-  const clickBackFab = () => {
-    if (suppressBackFabClickRef.current) { suppressBackFabClickRef.current = false; return; }
-    if (!backAction) return;
-    backAction.onClick();
-  };
-  const moveBackFabByKeyboard = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    const direction = directions[event.key];
-    if (!direction) return;
-    const shell = event.currentTarget.closest(".mobile-shell");
-    if (!shell) return;
-    event.preventDefault();
-    const shellRect = shell.getBoundingClientRect();
-    const buttonRect = event.currentTarget.getBoundingClientRect();
-    const step = event.shiftKey ? 24 : 8;
-    const left = Math.min(Math.max(buttonRect.left - shellRect.left + direction[0] * step, 8), shellRect.width - buttonRect.width - 8);
-    const top = Math.min(Math.max(buttonRect.top - shellRect.top + direction[1] * step, 8), shellRect.height - buttonRect.height - 8);
-    const pos = { right: Math.round(shellRect.width - buttonRect.width - left), bottom: Math.round(shellRect.height - buttonRect.height - top) };
-    backFabPosRef.current = pos;
-    setBackFabPos(pos);
-    try { localStorage.setItem(cloudHubBackFabPositionStorageKey, JSON.stringify(pos)); } catch { /* 存储不可用时仅本次会话生效 */ }
-  };
+  const subpageHeaderOpen = tab !== "petChat" && Boolean(backAction) && !isBottomNavigationTab && !settingsPageOpen && tab !== "member" && tab !== "personalProfile" && !productDialog;
 
   const accountPage = <>
           <div className="mobile-page-title mobile-accounts-header">
@@ -2043,9 +1986,11 @@ export function MobileApp() {
                 {syncingAccountId === account.id && <small className="mobile-account-sync-progress" role="status" aria-live="polite">正在获取{accountSyncProgress ? ` · ${accountSyncProgress.completed}/${accountSyncProgress.total}${accountSyncProgress.resourceType ? ` · ${resourceLabels[accountSyncProgress.resourceType as keyof typeof resourceLabels] ?? accountSyncProgress.resourceType}` : ""}` : "资产…"}</small>}
               </div>
               <div className="mobile-account-inline-actions" role="group" aria-label={`${account.account_name} 操作`}>
-                <button type="button" className="mobile-account-inline-btn" aria-label={syncingAccountId === account.id ? `正在获取 ${account.account_name} 资产` : `获取 ${account.account_name} 资产`} title={canSync ? "获取并保存此账号已接入的全部资产" : "此云厂商暂未接入资产同步"} disabled={!canSync || syncing} onClick={() => void syncAccountAssets(account)}>{syncingAccountId === account.id ? <RefreshCw size={13} className="mobile-spin" aria-hidden="true" /> : <ArrowDownToLine size={13} aria-hidden="true" />}<span>{syncingAccountId === account.id ? "同步中" : "同步"}</span></button>
-                <button type="button" className="mobile-account-inline-btn" aria-label={`编辑本机账号 ${account.account_name}`} title="编辑账号配置" onClick={() => openEditAccount(account)}><Pencil size={13} aria-hidden="true" /><span>编辑</span></button>
-                <button type="button" className="mobile-account-inline-btn is-danger" aria-label={`删除本机账号 ${account.account_name}`} title="删除此设备上的账号和数据" disabled={removingAccountId !== null} onClick={() => void removeAccount(account)}>{removingAccountId === account.id ? <RefreshCw size={13} className="mobile-spin" aria-hidden="true" /> : <Trash2 size={13} aria-hidden="true" />}<span>删除</span></button>
+                <button type="button" className="mobile-account-inline-btn" aria-label={syncingAccountId === account.id ? `正在获取 ${account.account_name} 资产` : `获取 ${account.account_name} 资产`} title={canSync ? "获取并保存此账号已接入的全部资产" : "此云厂商暂未接入资产同步"} disabled={!canSync || syncing} onClick={() => void syncAccountAssets(account)}>{syncingAccountId === account.id ? <RefreshCw size={14} className="mobile-spin" aria-hidden="true" /> : <ArrowDownToLine size={14} aria-hidden="true" />}<span>{syncingAccountId === account.id ? "同步中" : "同步"}</span></button>
+                <button type="button" className="mobile-account-inline-btn mobile-account-more-btn" aria-label={`${account.account_name} 更多操作`} title="更多操作" aria-haspopup="menu" aria-expanded={accountActionMenu?.account.id === account.id} onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setAccountActionMenu({ account, x: rect.right, y: rect.bottom + 4 });
+                }}><MoreHorizontal size={16} aria-hidden="true" /></button>
               </div>
             </MobileAccountSwipeCard>;
           })}</div><PaginationBar className="store-pagination" page={safeAccountPage} pageSize={accountPageSize} total={filteredAccounts.length} onPageChange={setAccountListPage} onPageSizeChange={(size) => { setAccountPageSize(size); setAccountListPage(1); }} /></>}
@@ -2136,22 +2081,23 @@ export function MobileApp() {
             const typeLabel = assetTypes.find(([type]) => type === asset.resource_type)?.[1] ?? resourceLabels[asset.resource_type as keyof typeof resourceLabels] ?? asset.resource_type;
             const region = asset.region_id || payloadText(asset.payload, ["RegionId", "Location", "Region", "region"]);
             const status = payloadText(asset.payload, ["Status", "InstanceStatus", "DBInstanceStatus", "DomainStatus", "status"]);
-            // 总览里的资产都已是本机缓存；识别不了的状态（如厂商枚举值）统一显示“已缓存”，不暴露裸枚举。
             const assetStatus = status === "—" ? "" : status.trim();
             const assetTone = assetStatusTone(assetStatus);
-            const assetStatusLabel = assetTone === "pending" || !assetStatus ? "已缓存" : assetStatus;
+            const hasRealStatus = assetTone !== "pending" && Boolean(assetStatus);
+            const assetStatusLabel = assetTone === "running" ? "运行中" : assetTone === "stopped" ? "已停止" : assetStatus;
+            const displayAssetName = assetName(asset);
             const isFavorite = mobileFavoriteKeys.includes(assetFavoriteKey(asset));
             const expires = assetExpiryTimestamp(asset);
             const remainingDays = expires === null ? null : Math.ceil((expires - Date.now()) / 86400000);
             return <article className={`mobile-asset-card mobile-asset-card-compact${(tab === "assets" ? assetDragMode : favoriteDragMode) ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(asset)} data-expiry-tone={assetExpiryTone(asset) ?? undefined} key={`${asset.account_id}:${asset.resource_type}:${asset.asset_key}`}>
               <div className="mobile-asset-card-body">
                 <header className="mobile-asset-card-heading">
-                  {(tab === "assets" ? assetDragMode : favoriteDragMode) && <ListSortHandle id={assetFavoriteKey(asset)} name={assetName(asset)} ids={pagedMobileAssetRows.map(assetFavoriteKey)} disabled={false} onStart={assetRowDrag.startDrag} onMove={moveAssetCard} />}
+                  {(tab === "assets" ? assetDragMode : favoriteDragMode) && <ListSortHandle id={assetFavoriteKey(asset)} name={displayAssetName} ids={pagedMobileAssetRows.map(assetFavoriteKey)} disabled={false} onStart={assetRowDrag.startDrag} onMove={moveAssetCard} />}
                   <span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"} aria-hidden="true">{owner ? <MobileProviderMark cloudType={owner.cloud_type} /> : <HardDrive size={18} />}</span>
                   <div className="mobile-asset-card-copy">
                     <div className="mobile-asset-card-title-row">
-                      <strong title={assetName(asset)}>{assetName(asset)}</strong>
-                      <span className={`mobile-server-status-pill is-${assetTone === "pending" ? "stopped" : assetTone}`}><i aria-hidden="true" />{assetStatusLabel}</span>
+                      <strong title={displayAssetName}>{displayAssetName}</strong>
+                      {hasRealStatus && <span className={`mobile-server-status-pill is-${assetTone}`}><i aria-hidden="true" />{assetStatusLabel}</span>}
                     </div>
                     <small className="mobile-asset-card-sub">
                       <span className="mobile-asset-type-pill">{typeLabel}</span>
@@ -2163,11 +2109,12 @@ export function MobileApp() {
                   <div><dt>地域</dt><dd>{region === "—" ? "未知" : region}</dd></div>
                   <div><dt>分组</dt><dd>{owner?.group_name || "未分组"}</dd></div>
                   {expires !== null && <div className="is-full"><dt>到期</dt><dd><time>{formatAssetDate(expires)}</time><strong className="mobile-asset-expiry-state">{expires < Date.now() ? `已过期 ${Math.max(1, Math.ceil((Date.now() - expires) / 86400000))} 天` : `剩余 ${remainingDays} 天`}</strong></dd></div>}
-                  <div className="is-full"><dt>ID</dt><dd className="mobile-asset-id" title={asset.asset_key}>{asset.asset_key}</dd></div>
+                  {asset.asset_key !== displayAssetName && <div className="is-full"><dt>ID</dt><dd className="mobile-asset-id" title={asset.asset_key}>{asset.asset_key}</dd></div>}
                 </dl>
               </div>
               <div className="mobile-asset-card-bar">
-                <button type="button" className={`mobile-asset-bar-btn mobile-asset-favorite${isFavorite ? " is-favorite" : ""}`} aria-label={isFavorite ? `取消收藏 ${assetName(asset)}` : `收藏 ${assetName(asset)}`} aria-pressed={isFavorite} onClick={() => toggleMobileAssetFavorite(asset)}><Star size={14} fill={isFavorite ? "currentColor" : "none"} aria-hidden="true" /><span>{isFavorite ? "已收藏" : "收藏"}</span></button>
+                <span className="mobile-asset-bar-time">{fetchedAtLabel(asset.fetched_at)}</span>
+                <button type="button" className={`mobile-asset-bar-btn mobile-asset-favorite${isFavorite ? " is-favorite" : ""}`} aria-label={isFavorite ? `取消收藏 ${displayAssetName}` : `收藏 ${displayAssetName}`} aria-pressed={isFavorite} onClick={() => toggleMobileAssetFavorite(asset)}><Star size={14} fill={isFavorite ? "currentColor" : "none"} aria-hidden="true" /><span>{isFavorite ? "已收藏" : "收藏"}</span></button>
                 <button type="button" className="mobile-asset-bar-btn is-primary" onClick={() => openMobileAssetOperations(asset)}>操作</button>
               </div>
             </article>;
@@ -2219,7 +2166,7 @@ export function MobileApp() {
               : ["aliyun", "tencent", "baidu", "volcengine", "oracle"].includes(owner?.cloud_type ?? "")
                 || owner?.cloud_type === "vultr" && Boolean(server.payload.FirewallGroupId);
             return <article className={`mobile-server-card mobile-server-card-featured${serverListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(server)} key={key}>
-              <div className="mobile-server-featured-main">{serverListDrag && <ListSortHandle id={assetFavoriteKey(server)} name={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])} ids={pagedVisibleServers.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}>{<MobileProviderMark cloudType={owner?.cloud_type ?? "other"} />}</span><div className="mobile-server-featured-copy"><div className="mobile-server-featured-title"><strong title={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}>{payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</div><p>{owner?.account_name ?? "未知账号"} · {server.region_id || "地域未知"}</p></div><span className={`${serverStatusClass(server.payload)} mobile-server-status-pill`}><i aria-hidden="true" />{status}</span></div>
+              <div className="mobile-server-featured-main">{serverListDrag && <ListSortHandle id={assetFavoriteKey(server)} name={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])} ids={pagedVisibleServers.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}>{<MobileProviderMark cloudType={owner?.cloud_type ?? "other"} />}</span><div className="mobile-server-featured-copy"><div className="mobile-server-featured-title"><strong title={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}>{payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}</strong></div><p className="mobile-server-featured-meta">{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}<span>{owner?.account_name ?? "未知账号"} · {server.region_id || "地域未知"}</span></p></div><span className={`${serverStatusClass(server.payload)} mobile-server-status-pill`}><i aria-hidden="true" />{power === "running" ? "运行中" : power === "stopped" ? "已停止" : status}</span></div>
               {expiry && <p className="mobile-server-expiry">到期时间：{expiry}</p>}
 <details className="mobile-server-options"><summary>详情与操作</summary><div className="mobile-server-metadata"><span>{payloadText(server.payload, ["instanceId", "InstanceId", "id", "Id"])} · {lightServer ? "轻量服务器" : "云服务器"} · 缓存于 {fetchedAtLabel(server.fetched_at)}</span></div><MobileServerDetails server={server} cloudType={owner?.cloud_type} />{owner && <div className="mobile-server-actions mobile-server-cloud-actions">
   <button type="button" disabled={unavailable} onClick={() => { const linkedHost = managedHosts.find(host => host.source_account_id === server.account_id && host.source_asset_key === server.asset_key); if (linkedHost) void connectManagedHost(linkedHost); else { setTab("ssh"); setNotice("没有找到已关联此服务器的 SSH 主机；可在 SSH 终端添加并保存连接信息后使用一键登录。"); } }}><Terminal size={14} />SSH 登录</button>
@@ -2250,7 +2197,7 @@ export function MobileApp() {
           {accounts.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>先添加云账号</strong><button type="button" className="mobile-primary" onClick={() => setTab("accounts")}>查看账号</button></div> : selectedDomain ? <>
             <div className="mobile-domain-heading"><div><h2 className="mobile-domain-name">{payloadText(selectedDomain.payload, ["DomainName", "domain", "domainName", "name"])}</h2><small>{selectedDomainAccount?.account_name ?? "未知账号"}</small></div>{selectedDomainAccount?.cloud_type === "aliyun" && <button className="mobile-primary" type="button" onClick={() => openDnsEditor(null)}><Plus size={16} />新增记录</button>}</div>
             {loading && dnsRecords.length === 0 ? <div className="mobile-empty">正在读取 DNS 记录…</div> : dnsRecords.length === 0 ? <div className="mobile-empty"><strong>暂无 DNS 记录</strong></div> : <div className="mobile-domain-list">{dnsRecords.map((row, index) => <article className="mobile-domain-card" key={String(row.RecordId ?? index)}><div className="mobile-server-heading"><span className="mobile-domain-type">{String(row.Type ?? "DNS")}</span><strong>{String(row.RR ?? "@")}</strong></div><p>{String(row.Value ?? "—")}</p><div className="mobile-server-meta"><span>TTL {String(row.TTL ?? "—")}</span><span>{String(row.Status ?? "未知")}</span></div>{selectedDomainAccount?.cloud_type === "aliyun" && <div className="mobile-server-actions"><button type="button" onClick={() => openDnsEditor(row)}>编辑</button><button type="button" onClick={() => void changeDnsRecord(row, "toggle")}>{String(row.Status).toUpperCase() === "ENABLE" ? "暂停" : "启用"}</button><button type="button" aria-label={`删除 ${String(row.RR ?? "")} 记录`} onClick={() => void changeDnsRecord(row, "delete")}><Trash2 size={15} />删除</button></div>}</article>)}</div>}
-          </> : loading && domains.length === 0 ? <div className="mobile-empty" role="status"><Activity className="mobile-spin" /><strong>正在读取本机域名缓存</strong></div> : filteredDomains.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>{domainSearch || assetAccountFilterIds !== null ? "没有匹配的域名" : domains.length ? "该账号下暂无缓存的域名" : "暂无缓存的域名"}</strong><span>{domainSearch || assetAccountFilterIds !== null ? "试试其他关键词或清除筛选条件。" : "点击“拉取云端”汇总已接入账号的域名。"}</span>{(domainSearch || assetAccountFilterIds !== null) && <button className="mobile-primary" type="button" onClick={() => { setDomainSearch(""); setAssetAccountFilterIds(null); }}>清除筛选</button>}</div> : <div className={`mobile-domain-list mobile-domain-resource-list mobile-asset-sub-list${domainListDrag ? " is-sorting" : ""}`}>{pagedDomains.map((domain) => { const key = `${domain.account_id}:${domain.asset_key}`; const owner = accountForAsset(domain); const domainName = payloadText(domain.payload, ["DomainName", "domain", "domainName", "name"]); return <button className={`mobile-server-card mobile-server-card-featured mobile-domain-resource-card${domainListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(domain)} key={key} type="button" onClick={() => void loadDns(domain)}>{domainListDrag && <ListSortHandle as="span" id={assetFavoriteKey(domain)} name={domainName} ids={pagedDomains.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-domain-resource-copy"><span className="mobile-domain-resource-title"><strong title={domainName}>{domainName}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {domainRecordCountLabel(domain.payload)} · {fetchedAtLabel(domain.fetched_at)}</small></span><span className="mobile-server-status-pill is-running mobile-domain-cached"><i aria-hidden="true" />已缓存</span><span className="mobile-account-arrow">›</span></button>; })}</div>}{!selectedDomain && filteredDomains.length > 0 && <PaginationBar className="store-pagination" page={safeDomainPage} pageSize={resourceListPageSize} total={filteredDomains.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
+          </> : loading && domains.length === 0 ? <div className="mobile-empty" role="status"><Activity className="mobile-spin" /><strong>正在读取本机域名缓存</strong></div> : filteredDomains.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>{domainSearch || assetAccountFilterIds !== null ? "没有匹配的域名" : domains.length ? "该账号下暂无缓存的域名" : "暂无缓存的域名"}</strong><span>{domainSearch || assetAccountFilterIds !== null ? "试试其他关键词或清除筛选条件。" : "点击“拉取云端”汇总已接入账号的域名。"}</span>{(domainSearch || assetAccountFilterIds !== null) && <button className="mobile-primary" type="button" onClick={() => { setDomainSearch(""); setAssetAccountFilterIds(null); }}>清除筛选</button>}</div> : <div className={`mobile-domain-list mobile-domain-resource-list mobile-asset-sub-list${domainListDrag ? " is-sorting" : ""}`}>{pagedDomains.map((domain) => { const key = `${domain.account_id}:${domain.asset_key}`; const owner = accountForAsset(domain); const domainName = payloadText(domain.payload, ["DomainName", "domain", "domainName", "name"]); return <button className={`mobile-server-card mobile-server-card-featured mobile-domain-resource-card${domainListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(domain)} key={key} type="button" onClick={() => void loadDns(domain)}>{domainListDrag && <ListSortHandle as="span" id={assetFavoriteKey(domain)} name={domainName} ids={pagedDomains.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-domain-resource-copy"><span className="mobile-domain-resource-title"><strong title={domainName}>{domainName}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {domainRecordCountLabel(domain.payload)} · {fetchedAtLabel(domain.fetched_at)}</small></span><span className="mobile-account-arrow">›</span></button>; })}</div>}{!selectedDomain && filteredDomains.length > 0 && <PaginationBar className="store-pagination" page={safeDomainPage} pageSize={resourceListPageSize} total={filteredDomains.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
         </> : tab === "storage" ? <>
           {!selectedBucket && resourcePageOverview}
           {accounts.length > 0 && unknownBuckets.length > 0 && <button type="button" className="mobile-clean-unknown" disabled={loading || syncing || cleaningUnknownResource !== null} onClick={() => void removeUnknownRecords("storage", "存储桶", buckets, (bucket) => accountForAsset(bucket) === null, (bucket) => `${bucket.account_id}:${bucket.resource_type}:${bucket.asset_key}`, resourcesClient.removeLocal, setBuckets)}>{cleaningUnknownResource === "storage" ? "正在移除…" : `移除未知账号存储桶（${unknownBuckets.length}）`}</button>}
@@ -2259,7 +2206,7 @@ export function MobileApp() {
             {objectPrefix && <p className="mobile-object-prefix">/{objectPrefix}</p>}
             {objectListing && <div className="mobile-domain-list">{objectListing.prefixes.map((prefix) => <button type="button" className="mobile-object-row" key={prefix} onClick={() => void browseBucket(selectedBucket, prefix)}><Folder size={19} /><span>{prefix.slice(objectPrefix.length)}</span><b>›</b></button>)}{objectListing.objects.map((object) => <article className="mobile-object-row" key={object.Key}><File size={18} /><span><strong>{object.Key.slice(objectPrefix.length)}</strong><small>{Number(object.Size).toLocaleString()} bytes · {object.LastModified ? new Date(object.LastModified).toLocaleDateString() : ""}</small></span></article>)}</div>}
             {objectListing?.isTruncated && <button className="mobile-primary mobile-load-more" type="button" disabled={loading} onClick={() => void browseBucket(selectedBucket, objectPrefix, objectListing.nextMarker)}>{loading ? "加载中…" : "加载更多"}</button>}
-          </> : filteredBuckets.length === 0 && !loading ? <div className="mobile-empty"><Folder size={30} /><strong>{buckets.length ? "该账号下暂无缓存的存储桶" : "暂无缓存的存储桶"}</strong><span>点击“拉取云端”汇总已接入账号的存储桶。</span></div> : <div className={`mobile-domain-list mobile-asset-sub-list${storageListDrag ? " is-sorting" : ""}`}>{pagedBuckets.map((bucket) => { const owner = accountForAsset(bucket); return <button className={`mobile-account-card mobile-resource-list-card${storageListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(bucket)} key={`${bucket.account_id}:${bucket.asset_key}`} type="button" onClick={() => void browseBucket(bucket)}>{storageListDrag && <ListSortHandle as="span" id={assetFavoriteKey(bucket)} name={payloadText(bucket.payload, ["Name", "Bucket", "name"])} ids={pagedBuckets.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-account-copy"><span className="mobile-resource-card-title"><strong>{payloadText(bucket.payload, ["Name", "Bucket", "name"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {payloadText(bucket.payload, ["Location", "location", "Region"])} · 缓存于 {fetchedAtLabel(bucket.fetched_at)}</small></span><span className="mobile-resource-state">已缓存</span><span className="mobile-account-arrow">›</span></button>; })}</div>}{filteredBuckets.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredBuckets.length)} pageSize={resourceListPageSize} total={filteredBuckets.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
+          </> : filteredBuckets.length === 0 && !loading ? <div className="mobile-empty"><Folder size={30} /><strong>{buckets.length ? "该账号下暂无缓存的存储桶" : "暂无缓存的存储桶"}</strong><span>点击“拉取云端”汇总已接入账号的存储桶。</span></div> : <div className={`mobile-domain-list mobile-asset-sub-list${storageListDrag ? " is-sorting" : ""}`}>{pagedBuckets.map((bucket) => { const owner = accountForAsset(bucket); return <button className={`mobile-account-card mobile-resource-list-card${storageListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(bucket)} key={`${bucket.account_id}:${bucket.asset_key}`} type="button" onClick={() => void browseBucket(bucket)}>{storageListDrag && <ListSortHandle as="span" id={assetFavoriteKey(bucket)} name={payloadText(bucket.payload, ["Name", "Bucket", "name"])} ids={pagedBuckets.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-account-copy"><span className="mobile-resource-card-title"><strong>{payloadText(bucket.payload, ["Name", "Bucket", "name"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {payloadText(bucket.payload, ["Location", "location", "Region"])} · {fetchedAtLabel(bucket.fetched_at)}</small></span><span className="mobile-account-arrow">›</span></button>; })}</div>}{filteredBuckets.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredBuckets.length)} pageSize={resourceListPageSize} total={filteredBuckets.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
 
         </> : tab === "databases" ? <>
           {!selectedDatabase && resourcePageOverview}
@@ -2267,7 +2214,7 @@ export function MobileApp() {
           {accounts.length === 0 ? <div className="mobile-empty"><Database size={30} /><strong>先添加云账号</strong></div> : selectedDatabase ? <>
             <h2 className="mobile-domain-name">{payloadText(selectedDatabase.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"])}</h2><small>{selectedDatabaseAccount?.account_name ?? "未知账号"}</small>
             {loading && databaseDetails.length === 0 ? <div className="mobile-empty">正在读取数据库…</div> : databaseDetails.length === 0 ? <div className="mobile-empty"><strong>没有返回数据库清单</strong><span>当前云账号或实例可能不支持此查询。</span></div> : <div className="mobile-domain-list">{databaseDetails.map((item, index) => <article className="mobile-domain-card" key={String(item.DBName ?? item.AccountName ?? index)}><div className="mobile-server-heading"><Database size={17} /><strong>{String(item.DBName ?? item.AccountName ?? item.Name ?? "数据库")}</strong></div><p>{String(item.CharacterSetName ?? item.AccountDescription ?? item.Description ?? "")}</p><div className="mobile-server-meta"><span>{String(item.DBStatus ?? item.AccountStatus ?? "")}</span><span>{String(item.DBInstanceId ?? "")}</span></div></article>)}</div>}
-          </> : filteredDatabaseAssets.length === 0 && !loading ? <div className="mobile-empty"><Database size={30} /><strong>{databaseAssets.length ? "该账号下暂无缓存的数据库实例" : "暂无缓存的数据库实例"}</strong><span>点击“拉取云端”汇总已接入账号的实例。</span></div> : <div className={`mobile-domain-list mobile-asset-sub-list${databaseListDrag ? " is-sorting" : ""}`}>{pagedDatabaseAssets.map((instance) => { const owner = accountForAsset(instance); return <button className={`mobile-account-card mobile-resource-list-card${databaseListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(instance)} key={`${instance.account_id}:${instance.asset_key}`} type="button" onClick={() => void loadDatabaseDetails(instance)}>{databaseListDrag && <ListSortHandle as="span" id={assetFavoriteKey(instance)} name={payloadText(instance.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"])} ids={pagedDatabaseAssets.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-account-copy"><span className="mobile-resource-card-title"><strong>{payloadText(instance.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {instance.region_id} · {payloadText(instance.payload, ["DBInstanceStatus", "InstanceStatus", "status"])} · 缓存于 {fetchedAtLabel(instance.fetched_at)}</small></span><span className="mobile-resource-state">已缓存</span><span className="mobile-account-arrow">›</span></button>; })}</div>}{filteredDatabaseAssets.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredDatabaseAssets.length)} pageSize={resourceListPageSize} total={filteredDatabaseAssets.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
+          </> : filteredDatabaseAssets.length === 0 && !loading ? <div className="mobile-empty"><Database size={30} /><strong>{databaseAssets.length ? "该账号下暂无缓存的数据库实例" : "暂无缓存的数据库实例"}</strong><span>点击“拉取云端”汇总已接入账号的实例。</span></div> : <div className={`mobile-domain-list mobile-asset-sub-list${databaseListDrag ? " is-sorting" : ""}`}>{pagedDatabaseAssets.map((instance) => { const owner = accountForAsset(instance); return <button className={`mobile-account-card mobile-resource-list-card${databaseListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(instance)} key={`${instance.account_id}:${instance.asset_key}`} type="button" onClick={() => void loadDatabaseDetails(instance)}>{databaseListDrag && <ListSortHandle as="span" id={assetFavoriteKey(instance)} name={payloadText(instance.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"])} ids={pagedDatabaseAssets.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-account-copy"><span className="mobile-resource-card-title"><strong>{payloadText(instance.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {instance.region_id} · {(() => { const raw = payloadText(instance.payload, ["DBInstanceStatus", "InstanceStatus", "status"]); const tone = assetStatusTone(raw); return tone === "running" ? "运行中" : tone === "stopped" ? "已停止" : raw; })()} · {fetchedAtLabel(instance.fetched_at)}</small></span><span className="mobile-account-arrow">›</span></button>; })}</div>}{filteredDatabaseAssets.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredDatabaseAssets.length)} pageSize={resourceListPageSize} total={filteredDatabaseAssets.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
 
         </> : tab === "redis" ? <>
           {!selectedRedis && resourcePageOverview}
@@ -2275,7 +2222,7 @@ export function MobileApp() {
           {accounts.length === 0 ? <div className="mobile-empty"><Database size={30} /><strong>先添加云账号</strong></div> : selectedRedis ? <>
             <h2 className="mobile-domain-name">{payloadText(selectedRedis.payload, ["InstanceName", "InstanceId", "instanceId", "Id"])}</h2><small>{selectedRedisAccount?.account_name ?? "未知账号"}</small>
             {loading && redisAccounts.length === 0 ? <div className="mobile-empty">正在读取 Redis 账号…</div> : redisAccounts.length === 0 ? <div className="mobile-empty"><strong>没有返回账号信息</strong><span>实例可能没有自定义账号，或当前凭据缺少读取权限。</span></div> : <div className="mobile-domain-list">{redisAccounts.map((item, index) => <article className="mobile-domain-card" key={String(item.AccountName ?? index)}><div className="mobile-server-heading"><Database size={17} /><strong>{String(item.AccountName ?? "默认账号")}</strong></div><div className="mobile-server-meta"><span>{String(item.AccountType ?? "")}</span><span>{String(item.AccountStatus ?? "")}</span></div>{typeof item.AccountDescription === "string" && item.AccountDescription && <p>{item.AccountDescription}</p>}</article>)}</div>}
-          </> : filteredRedisAssets.length === 0 && !loading ? <div className="mobile-empty"><Database size={30} /><strong>{redisAssets.length ? "该账号下暂无缓存的 Redis 实例" : "暂无缓存的 Redis 实例"}</strong><span>点击“拉取云端”汇总已接入账号的实例。</span></div> : <div className={`mobile-domain-list mobile-asset-sub-list${redisListDrag ? " is-sorting" : ""}`}>{pagedRedisAssets.map((instance) => { const owner = accountForAsset(instance); return <button className={`mobile-account-card mobile-resource-list-card${redisListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(instance)} key={`${instance.account_id}:${instance.asset_key}`} type="button" onClick={() => void loadRedisAccounts(instance)}>{redisListDrag && <ListSortHandle as="span" id={assetFavoriteKey(instance)} name={payloadText(instance.payload, ["InstanceName", "InstanceId", "instanceId", "Id"])} ids={pagedRedisAssets.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-account-copy"><span className="mobile-resource-card-title"><strong>{payloadText(instance.payload, ["InstanceName", "InstanceId", "instanceId", "Id"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {instance.region_id} · {payloadText(instance.payload, ["InstanceStatus", "Status", "status"])} · 缓存于 {fetchedAtLabel(instance.fetched_at)}</small></span><span className="mobile-resource-state">已缓存</span><span className="mobile-account-arrow">›</span></button>; })}</div>}{filteredRedisAssets.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredRedisAssets.length)} pageSize={resourceListPageSize} total={filteredRedisAssets.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
+          </> : filteredRedisAssets.length === 0 && !loading ? <div className="mobile-empty"><Database size={30} /><strong>{redisAssets.length ? "该账号下暂无缓存的 Redis 实例" : "暂无缓存的 Redis 实例"}</strong><span>点击“拉取云端”汇总已接入账号的实例。</span></div> : <div className={`mobile-domain-list mobile-asset-sub-list${redisListDrag ? " is-sorting" : ""}`}>{pagedRedisAssets.map((instance) => { const owner = accountForAsset(instance); return <button className={`mobile-account-card mobile-resource-list-card${redisListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(instance)} key={`${instance.account_id}:${instance.asset_key}`} type="button" onClick={() => void loadRedisAccounts(instance)}>{redisListDrag && <ListSortHandle as="span" id={assetFavoriteKey(instance)} name={payloadText(instance.payload, ["InstanceName", "InstanceId", "instanceId", "Id"])} ids={pagedRedisAssets.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}><MobileProviderMark cloudType={owner?.cloud_type ?? "other"} /></span><span className="mobile-account-copy"><span className="mobile-resource-card-title"><strong>{payloadText(instance.payload, ["InstanceName", "InstanceId", "instanceId", "Id"])}</strong>{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}</span><small>{owner?.account_name ?? "未知账号"} · {instance.region_id} · {(() => { const raw = payloadText(instance.payload, ["InstanceStatus", "Status", "status"]); const tone = assetStatusTone(raw); return raw.toLowerCase() === "normal" || tone === "running" ? "运行中" : tone === "stopped" ? "已停止" : raw; })()} · {fetchedAtLabel(instance.fetched_at)}</small></span><span className="mobile-account-arrow">›</span></button>; })}</div>}{filteredRedisAssets.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredRedisAssets.length)} pageSize={resourceListPageSize} total={filteredRedisAssets.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
 
         </> : tab === "certificates" ? <>
           <MobileCertificates items={certificates} loading={loading} onSync={() => setTab("sync")} onRequest={() => setShowCertificateRequest(true)} />
@@ -2338,10 +2285,12 @@ export function MobileApp() {
   <div className="mobile-panel-identity"><p className="mobile-panel-url">{panel.panel_url}</p>{panelIp && <IpLocation ip={panelIp} />}<div className="mobile-panel-card-meta"><span>{panel.group_name || "未分组"}</span><small><ShieldCheck size={13} />{panel.api_key_saved ? "密钥已加密" : "缺少 API 密钥"}</small></div></div>
   <details className="mobile-server-options"><summary>监控详情</summary><MobilePanelMetrics panel={panel} /></details>
   <div className="mobile-panel-actions">
-    <button type="button" className="primary" aria-label={`打开面板 ${panel.name}`} title="在浏览器中打开面板" disabled={panelAutoRefresh.busy || panelOpeningId === panel.id || !panel.api_key_saved || panel.status === "offline"} onClick={() => void openPanel(panel)}><Globe2 size={17} /><span>{panelOpeningId === panel.id ? "打开中" : "面板"}</span></button>
-    <button type="button" aria-label={`通过 SSH 连接 ${panel.name}`} title="SSH 终端" disabled={panelAutoRefresh.busy || sshConnecting} onClick={() => connectPanelTerminal(panel)}><Terminal size={17} /><span>SSH</span></button>
-    <button type="button" className="panel-reboot-button" aria-label={`重启 ${panel.name} 关联服务器`} title={linkedServer ? "重启关联云服务器" : "关联云服务器后可重启"} disabled={!linkedServer || panelAutoRefresh.busy || activeAction !== null} onClick={() => linkedServer && setServerActionConfirmation({ server: linkedServer, action: "reboot", forceStop: false })}><RefreshCw size={17} /><span>重启</span></button>
-    <button type="button" className="danger" aria-label={`删除面板 ${panel.name}`} title="移除面板" disabled={panelAutoRefresh.busy || panelActionId !== null} onClick={() => void removePanel(panel)}><Trash2 size={17} /><span>删除</span></button>
+    <button type="button" className="primary" aria-label={`打开面板 ${panel.name}`} title="在浏览器中打开面板" disabled={panelAutoRefresh.busy || panelOpeningId === panel.id || !panel.api_key_saved || panel.status === "offline"} onClick={() => void openPanel(panel)}><Globe2 size={15} /><span>{panelOpeningId === panel.id ? "打开中" : "面板"}</span></button>
+    <button type="button" aria-label={`通过 SSH 连接 ${panel.name}`} title="SSH 终端" disabled={panelAutoRefresh.busy || sshConnecting} onClick={() => connectPanelTerminal(panel)}><Terminal size={15} /><span>SSH</span></button>
+    <button type="button" className="mobile-panel-more-btn" aria-label={`${panel.name} 更多操作`} title="更多操作" aria-haspopup="menu" aria-expanded={panelActionMenu?.panel.id === panel.id} onClick={(event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      setPanelActionMenu({ panel, linkedServer, x: rect.right, y: rect.bottom + 4 });
+    }}><MoreHorizontal size={16} aria-hidden="true" /></button>
   </div>
 </article>; })}</div><PaginationBar className="store-pagination" page={safePanelListPage} pageSize={panelListPageSize} total={filteredPanels.length} onPageChange={setPanelListPage} onPageSizeChange={(size) => { setPanelListPageSize(size); setPanelListPage(1); }} /></>}
 
@@ -2470,11 +2419,11 @@ export function MobileApp() {
   }
 
   return (
-    <main className={"mobile-shell" + (backAction && !isBottomNavigationTab && !productDialog ? " mobile-subpage" : "") + (tab === "personalProfile" ? " mobile-personal-profile-open" : "") + (settingsPageOpen ? " mobile-settings-page-active" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-open${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "")}>
+    <main className={"mobile-shell" + (backAction && !isBottomNavigationTab && !productDialog ? " mobile-subpage" : "") + (subpageHeaderOpen ? " mobile-subpage-header-open" : "") + (tab === "personalProfile" ? " mobile-personal-profile-open" : "") + (settingsPageOpen ? " mobile-settings-page-active" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-open${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "")}>
       <ToastNotice message={notice} onDismiss={() => setNotice("")} />
       {tab === "home" && <header className="mobile-home-topbar" aria-label="首页快捷栏">
         <label className="mobile-home-top-search"><Search size={18} aria-hidden="true" /><input aria-label="搜索应用" value={homeSearch} onChange={event => setHomeSearch(event.currentTarget.value)} placeholder="搜索" /></label>
-        <button type="button" className="mobile-home-top-action" aria-label={`监控预警，${mobileActiveAlertCount ?? "未知"} 条未解除`} title="监控预警" onClick={() => setTab("monitorAlerts")}><BellRing size={20} aria-hidden="true" /><span className="mobile-home-alert-count">{mobileActiveAlertCount === null ? "—" : mobileActiveAlertCount > 99 ? "99+" : mobileActiveAlertCount}</span></button>
+        <button type="button" className="mobile-home-top-action" aria-label={`监控预警，${mobileActiveAlertCount ?? "未知"} 条未解除`} title="监控预警" onClick={() => setTab("monitorAlerts")}><BellRing size={20} aria-hidden="true" />{mobileActiveAlertCount !== null && mobileActiveAlertCount > 0 && <span className="mobile-home-alert-count">{mobileActiveAlertCount > 99 ? "99+" : mobileActiveAlertCount}</span>}</button>
         <button type="button" className="mobile-home-top-action" aria-label="扫一扫" title="扫一扫" onClick={() => void scanMobileQr()}><ScanLine size={21} aria-hidden="true" /></button>
       </header>}
       {tab === "settingsMenu" ? <header className={`mobile-settings-drawer-header${settingsDrawerDirection === "back" ? " is-returning" : ""}`}><button ref={settingsCloseButtonRef} type="button" aria-label="返回我的页面" onClick={closeSettingsDrawer}><ArrowLeft size={20} aria-hidden="true" /></button><h1>设置</h1><span aria-hidden="true" /></header> : tab === "more" && !productDialog && <header className="mobile-header">
@@ -2508,6 +2457,11 @@ export function MobileApp() {
         <h1>{settingsPageTitle[tab] ?? "设置"}</h1>
         <span aria-hidden="true" />
       </header>}
+      {subpageHeaderOpen && backAction && <header className="mobile-subpage-header">
+        <button type="button" aria-label={backAction.label} title={backAction.label} onClick={backAction.onClick}><ArrowLeft size={20} aria-hidden="true" /></button>
+        <h1>{subpageTitle[tab] ?? ""}</h1>
+        <span aria-hidden="true" />
+      </header>}
 
       {settingsPageOpen && settingsTransitionUnderlayVisible && <div className="mobile-settings-menu-underlay" aria-hidden="true" inert onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSettingsTransitionUnderlayVisible(false); }}>
         <header className="mobile-settings-drawer-header"><span aria-hidden="true" /><h1>设置</h1><span aria-hidden="true" /></header>
@@ -2529,7 +2483,14 @@ export function MobileApp() {
         <button type="button" aria-current={tab === "more" || tab === "member" || tab === "assets" || tab === "favorites" || tab === "authenticator" || tab === "flow" || tab === "storage" || tab === "databases" || tab === "redis" || tab === "certificates" || tab === "ssh" || tab === "panels" || tab === "sync" || tab === "settings" || tab === "networkSettings" || tab === "operationLogs" || tab === "apiLogs" || tab === "about" || tab === "accounts" || tab === "servers" || tab === "domains" ? "page" : undefined} className={tab === "more" || tab === "member" || tab === "assets" || tab === "favorites" || tab === "authenticator" || tab === "flow" || tab === "storage" || tab === "databases" || tab === "redis" || tab === "certificates" || tab === "ssh" || tab === "panels" || tab === "sync" || tab === "settings" || tab === "networkSettings" || tab === "operationLogs" || tab === "apiLogs" || tab === "about" || tab === "accounts" || tab === "servers" || tab === "domains" ? "active" : ""} onClick={() => { setNotice(""); setTab("more"); }}><UserRound size={20} aria-hidden="true" /><span>我的</span></button>
       </nav>}
 
-      {tab !== "petChat" && backAction && !isBottomNavigationTab && !settingsPageOpen && tab !== "member" && tab !== "personalProfile" && <button type="button" className="mobile-back-fab" aria-label={`${backAction.label}，可拖动调整位置`} title={`${backAction.label}（拖动调整位置，方向键微调）`} style={backFabPos ? { left: "auto", top: "auto", right: backFabPos.right, bottom: backFabPos.bottom } : undefined} onPointerDown={startBackFabDrag} onPointerMove={dragBackFab} onPointerUp={endBackFabDrag} onPointerCancel={(event) => endBackFabDrag(event, true)} onLostPointerCapture={(event) => endBackFabDrag(event, true)} onKeyDown={moveBackFabByKeyboard} onContextMenu={(event) => { if (backFabDragRef.current?.dragging) event.preventDefault(); }} onClick={clickBackFab}><ArrowLeft size={20} /></button>}
+      {accountActionMenu && <ContextMenu className="mobile-pet-context-menu" x={accountActionMenu.x} y={accountActionMenu.y} label={`${accountActionMenu.account.account_name} 操作`} onClose={() => setAccountActionMenu(null)} items={[
+        { id: "edit", label: "编辑账号", icon: <Pencil size={16} aria-hidden="true" />, onSelect: () => { const target = accountActionMenu.account; setAccountActionMenu(null); openEditAccount(target); } },
+        { id: "delete", label: "删除账号", icon: <Trash2 size={16} aria-hidden="true" />, danger: true, disabled: removingAccountId !== null, onSelect: () => { const target = accountActionMenu.account; setAccountActionMenu(null); void removeAccount(target); } },
+      ]} />}
+      {panelActionMenu && <ContextMenu className="mobile-pet-context-menu" x={panelActionMenu.x} y={panelActionMenu.y} label={`${panelActionMenu.panel.name} 更多操作`} onClose={() => setPanelActionMenu(null)} items={[
+        { id: "reboot", label: "重启关联服务器", icon: <RefreshCw size={16} aria-hidden="true" />, disabled: !panelActionMenu.linkedServer || panelAutoRefresh.busy || activeAction !== null, onSelect: () => { const server = panelActionMenu.linkedServer; setPanelActionMenu(null); if (server) setServerActionConfirmation({ server, action: "reboot", forceStop: false }); } },
+        { id: "delete", label: "删除面板", icon: <Trash2 size={16} aria-hidden="true" />, danger: true, disabled: panelAutoRefresh.busy || panelActionId !== null, onSelect: () => { const target = panelActionMenu.panel; setPanelActionMenu(null); void removePanel(target); } },
+      ]} />}
       {productDialog && <SharedDialog title={resourceLabels[productDialog.type as keyof typeof resourceLabels]} subtitle={productDialog.account.account_name} className="mobile-account-product-dialog" onClose={closeAccountProduct} footer={<>
         {(selectedDomain || selectedBucket || selectedDatabase || selectedRedis) && backAction && <button type="button" className="secondary" onClick={backAction.onClick}><ArrowLeft size={16} />{backAction.label}</button>}
         <button type="button" className="secondary" onClick={closeAccountProduct}>关闭</button>

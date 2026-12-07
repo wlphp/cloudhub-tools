@@ -437,6 +437,10 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   min-height: 28px;
 }
 
+.mobile-pet-chat .pet-chat:has(.pet-chat-welcome):not([data-trace-visible]) .pet-chat-composer:not([data-voice-active],[data-listening]) .pet-chat-composer-status {
+  display: none;
+}
+
 .mobile-pet-chat .pet-chat-live-status {
   font-size: 11.5px;
 }
@@ -848,6 +852,25 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   font-size: 14.5px;
 }
 .mobile-pet-chat .mobile-alerts-empty span {
+  font-size: 12.5px;
+}
+
+.mobile-pet-chat .pet-chat-skills > .pet-agent-intro {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mobile-border);
+  border-left: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.mobile-pet-chat .pet-chat-skills .pet-chat-skill-row .pet-chat-pill {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
   font-size: 12.5px;
 }
 
