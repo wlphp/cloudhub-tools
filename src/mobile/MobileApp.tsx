@@ -30,7 +30,7 @@ import { useSortableDrag } from "../shared/useSortableDrag";
 import { applyStoredOrder, moveStoredKeys, persistStoredOrder, readStoredOrder } from "./mobile-list-order";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MessageCircle, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet } from "lucide-react";
+import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MessageCircleMore, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet } from "lucide-react";
 import type { Account, ApiLog, LocalAsset, ManagedHost, PanelConnection, PanelConnectionDraft, TransferAccount } from "../shared/types";
 import packageJson from "../../package.json";
 import { accountsClient, balancesClient, certificatesClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, storageClient } from "../platform/clients";
@@ -2491,8 +2491,8 @@ export function MobileApp() {
             {member && <small className="mobile-profile-header-joined">注册日期：{member.created_at.slice(0, 10)}</small>}
           </span>
         </button>
-        <button type="button" className="mobile-profile-pet-chat" onClick={() => { settingsReturnToMenuRef.current = false; setNotice(""); setTab("petChat"); }}>
-          <MessageCircle size={18} aria-hidden="true" /><span>小小驼</span>
+        <button type="button" className="mobile-profile-pet-chat" aria-label="打开聊天" title="打开聊天" onClick={() => { settingsReturnToMenuRef.current = false; setNotice(""); setTab("petChat"); }}>
+          <MessageCircleMore size={20} aria-hidden="true" />
         </button>
         <MemberIdentityBadges member={member} className="mobile-member-status-badges" onSelect={setActiveMemberIdentity} />
         </div>

@@ -20,7 +20,7 @@
 }
 
 .mobile-pet-chat.pet-stage .pet-floating-card.pet-chat-card {
-  --pet-chat-header-height: 52px;
+  --pet-chat-header-height: 56px;
   --pet-chat-background: var(--mobile-bg);
   --pet-chat-surface: var(--mobile-surface);
   --pet-chat-blue: var(--mobile-accent-strong);
@@ -36,40 +36,169 @@
 }
 
 .mobile-pet-chat .pet-chat-card[data-page="chat"]::before {
-  height: 42%;
-  background:
-    radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--mobile-accent) 10%, transparent), transparent 65%),
-    radial-gradient(ellipse at 85% 4%, color-mix(in srgb, var(--mobile-accent-strong) 6%, transparent), transparent 60%);
+  display: none;
 }
 
-.mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar {
+.mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar,
+body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar {
+  position: relative;
+  z-index: 4;
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) 88px;
+  grid-template-columns: 108px minmax(0, 1fr) 108px;
   align-items: center;
+  gap: 0;
   padding: 0 6px;
+  border: 0;
   border-bottom: 1px solid var(--mobile-border);
-  background: color-mix(in srgb, var(--mobile-surface) 92%, transparent);
+  background: color-mix(in srgb, var(--mobile-surface) 94%, transparent);
   backdrop-filter: blur(12px);
   cursor: default;
   touch-action: auto;
+}
+
+.mobile-pet-chat .mobile-pet-title-stack {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 2px;
 }
 
 .mobile-pet-chat .pet-panel-titlebar h1 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   margin: 0;
   font-size: var(--mobile-fs-title);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.mobile-pet-chat .pet-chat-card[data-page="chat"] .pet-panel-titlebar h1 {
+  font-size: 15px;
+  line-height: 1.15;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-control {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: auto;
+  max-width: 100%;
+  min-height: 20px;
+  height: 20px;
+  padding: 0 5px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-trigger > svg {
+  flex: none;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-menu {
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 8px);
+  width: min(260px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  box-shadow: 0 10px 28px color-mix(in srgb, #000 16%, transparent);
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-menu > p {
+  margin: 2px 8px 6px;
+  font-size: 11px;
+  color: var(--mobile-muted);
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-item > button:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-item.is-active > button:first-child {
+  background: color-mix(in srgb, var(--mobile-accent) 8%, transparent);
+  color: var(--mobile-accent-strong);
+  font-weight: 500;
+}
+
+.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-del {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  flex: 0 0 34px;
+  border-radius: 8px;
 }
 
 .mobile-pet-chat .mobile-pet-header-actions {
+  grid-column: 3;
+  justify-self: end;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 
-.mobile-pet-chat .pet-panel-titlebar button {
+.mobile-pet-chat .mobile-pet-new-slot {
+  display: contents;
+}
+
+.mobile-pet-chat .pet-panel-titlebar > button {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.mobile-pet-chat .pet-panel-titlebar > button,
+.mobile-pet-chat .mobile-pet-header-actions button {
   display: grid;
   place-items: center;
   width: 44px;
@@ -81,7 +210,12 @@
   color: var(--mobile-text);
 }
 
-.mobile-pet-chat .pet-panel-titlebar button:active {
+.mobile-pet-chat .mobile-pet-header-actions button {
+  width: 36px;
+}
+
+.mobile-pet-chat .pet-panel-titlebar > button:active,
+.mobile-pet-chat .mobile-pet-header-actions button:active {
   background: var(--mobile-raised);
 }
 
@@ -121,8 +255,8 @@
 .mobile-pet-preview {
   flex: none;
   align-self: center;
-  margin: 8px 12px 2px;
-  padding: 3px 10px;
+  margin: 6px 12px 2px;
+  padding: 2px 9px;
   border: 1px solid color-mix(in srgb, var(--mobile-accent) 22%, var(--mobile-border));
   border-radius: 999px;
   background: color-mix(in srgb, var(--mobile-accent) 6%, var(--mobile-surface));
@@ -132,26 +266,30 @@
   line-height: 1.4;
 }
 
+.mobile-pet-welcome-hero .mobile-pet-preview {
+  margin: 2px 0 0;
+}
+
 .mobile-pet-chat .pet-chat-session-bar {
-  padding: 8px 12px 6px;
+  padding: 6px 12px 4px;
   gap: 8px;
 }
 
 .mobile-pet-chat .pet-chat .pet-chat-session-trigger,
 .mobile-pet-chat .pet-chat .pet-chat-session-new {
-  min-height: 44px;
-  height: auto;
-  padding: 6px 12px;
-  border-radius: 12px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
   border: 1px solid var(--mobile-border);
-  background: var(--mobile-surface);
-  font-size: 13px;
-  box-shadow: 0 1px 2px color-mix(in srgb, #000 4%, transparent);
+  background: color-mix(in srgb, var(--mobile-surface) 88%, transparent);
+  font-size: 12.5px;
+  box-shadow: none;
 }
 
 .mobile-pet-chat .pet-chat .pet-chat-session-new {
   color: var(--mobile-accent-strong);
-  border-color: color-mix(in srgb, var(--mobile-accent) 26%, var(--mobile-border));
+  border-color: color-mix(in srgb, var(--mobile-accent) 28%, var(--mobile-border));
   background: color-mix(in srgb, var(--mobile-accent) 7%, var(--mobile-surface));
   font-weight: 500;
 }
@@ -629,6 +767,9 @@
 
 /* 查看提醒（compact 嵌入模式下的分层与分段控制器美化） */
 .mobile-pet-chat .pet-chat-alerts-page {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 6px 2px 16px;
 }
 .mobile-pet-chat .pet-chat-alerts-page .mobile-alerts-page {

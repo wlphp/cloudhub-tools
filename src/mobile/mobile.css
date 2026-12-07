@@ -2684,7 +2684,7 @@ body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-mod
   border-radius: 8px;
 }
 
-body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size), textarea) {
   max-width: 100%;
   border-color: var(--mobile-border);
   border-radius: 8px;
@@ -2692,7 +2692,7 @@ body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-mod
   color: var(--mobile-text);
 }
 
-body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size)) {
   min-height: 44px;
 }
 
@@ -3880,54 +3880,53 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
 .mobile-shell .mobile-brand-version { border-color: var(--mobile-border); color: var(--mobile-muted); background: var(--mobile-raised); }
 .mobile-shell .mobile-tab-bar button.active { border: 0; background: transparent; color: var(--mobile-accent-strong); }
 body.theme-light .mobile-shell .mobile-tab-bar button.active { border: 0; background: transparent; }
-.mobile-shell .mobile-account-tools,
-.mobile-shell .mobile-server-tools,
-.mobile-shell .mobile-domain-tools,
-.mobile-shell .mobile-resource-tools { background: var(--mobile-surface); margin-bottom: 12px; }
-.mobile-shell .mobile-list-filter-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 42px; margin: 0 0 8px; padding: 0 11px; border: 1px solid var(--mobile-border); border-radius: 9px; background: var(--mobile-raised); color: var(--mobile-muted); text-align: left; font: inherit; font-size: var(--mobile-fs-body); cursor: pointer; }
-.mobile-shell .mobile-list-filter-toggle > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-shell .mobile-list-filter-toggle > svg:last-child { flex: 0 0 auto; transition: transform .16s ease; }
-.mobile-shell .mobile-list-filter-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
-.mobile-shell .mobile-list-filter-toggle:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 2px; }
-.mobile-shell .mobile-list-filter-panel { min-width: 0; margin: 0 0 10px; }
-.mobile-shell .mobile-searchable-filter { position: relative; min-width: 0; }
-.mobile-shell :is(.mobile-account-tools, .mobile-server-tools, .mobile-domain-tools, .mobile-resource-tools, .mobile-assets-filters) > .mobile-searchable-filter { min-height: 44px; }
-.mobile-shell .mobile-searchable-filter-toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; min-height: 44px; padding: 0 9px; border: 1px solid var(--mobile-border); border-radius: 9px; background: var(--mobile-surface); color: var(--mobile-text); font: inherit; font-size: var(--mobile-fs-body); text-align: left; cursor: pointer; }
-.mobile-shell .mobile-searchable-filter-toggle > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-shell .mobile-searchable-filter-toggle > svg:first-child { flex: 0 0 auto; color: var(--mobile-accent-strong); }
-.mobile-shell .mobile-searchable-filter-toggle > svg:last-child { flex: 0 0 auto; color: var(--mobile-muted); transition: transform .16s ease; }
-.mobile-shell .mobile-searchable-filter.is-open .mobile-searchable-filter-toggle { border-color: var(--mobile-focus); border-radius: 9px 9px 0 0; }
-.mobile-shell .mobile-searchable-filter.is-open .mobile-searchable-filter-toggle > svg:last-child { transform: rotate(180deg); }
-.mobile-shell .mobile-searchable-filter-toggle:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 2px; }
-.mobile-shell .mobile-searchable-filter-popover { position: absolute; z-index: 30; top: calc(100% - 1px); right: 0; left: 0; display: flex; flex-direction: column; max-height: min(42vh, 360px); min-height: 0; overflow: hidden; border: 1px solid var(--mobile-border); border-radius: 0 0 9px 9px; background: var(--mobile-surface); box-shadow: 0 6px 18px color-mix(in srgb,var(--mobile-text) 12%,transparent); }
-.mobile-shell .mobile-searchable-filter-search { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 40px; margin: 8px 10px 4px; padding: 0 9px; border: 1px solid var(--mobile-border); border-radius: 7px; color: var(--mobile-muted); background: var(--mobile-bg); }
-.mobile-shell .mobile-searchable-filter-search input { width: 100%; min-width: 0; height: 38px; margin: 0; padding: 0; border: 0!important; outline: 0!important; background: transparent!important; box-shadow: none!important; color: var(--mobile-text); font: inherit; font-size: var(--mobile-fs-control); }
-.mobile-shell .mobile-searchable-filter-all { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; min-height: 42px; padding: 0 12px; border-bottom: 1px solid var(--mobile-border); color: var(--mobile-text); font-size: var(--mobile-fs-body); font-weight: 600; }
-.mobile-shell .mobile-searchable-filter-all span { flex: 1; white-space: nowrap; }
-.mobile-shell .mobile-searchable-filter-all small { color: var(--mobile-muted); font-size: var(--mobile-fs-meta); font-weight: 500; }
-.mobile-shell .mobile-searchable-filter-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.mobile-shell .mobile-searchable-filter-option { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 45px; padding: 5px 12px; border-bottom: 1px solid color-mix(in srgb,var(--mobile-border) 65%,transparent); color: var(--mobile-text); cursor: pointer; }
-.mobile-shell .mobile-searchable-filter-option:last-child { border-bottom: 0; }
-.mobile-shell .mobile-searchable-filter-option > input,
-.mobile-shell .mobile-searchable-filter-all > input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0; accent-color: var(--mobile-accent); }
-.mobile-shell .mobile-searchable-filter-icon { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; overflow: hidden; border: 1px solid var(--mobile-border); border-radius: 7px; background: var(--mobile-bg); }
-.mobile-shell .mobile-searchable-filter-icon > svg { width: 20px; height: 20px; }
-.mobile-shell .mobile-searchable-filter-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
-.mobile-shell .mobile-searchable-filter-copy strong { overflow: hidden; color: var(--mobile-text); font-size: var(--mobile-fs-strong); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-shell .mobile-searchable-filter-copy small { overflow: hidden; color: var(--mobile-muted); font-size: var(--mobile-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
-.mobile-shell .mobile-searchable-filter-count { min-width: 24px; padding: 2px 6px; border-radius: 999px; background: var(--mobile-raised); color: var(--mobile-muted); font-size: var(--mobile-fs-meta); font-variant-numeric: tabular-nums; text-align: center; }
-.mobile-shell .mobile-searchable-filter-empty { margin: 0; padding: 18px 12px; color: var(--mobile-muted); font-size: var(--mobile-fs-body); text-align: center; }
-.mobile-shell .mobile-searchable-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; min-height: 38px; padding: 0 10px; border-top: 1px solid var(--mobile-border); color: var(--mobile-muted); font-size: var(--mobile-fs-meta); }
-.mobile-shell .mobile-searchable-filter-footer button { flex: 0 0 auto; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--mobile-accent-strong); font: inherit; font-size: var(--mobile-fs-control); white-space: nowrap; }
-.mobile-shell .mobile-searchable-filter-footer button:disabled { color: var(--mobile-subtle); }
-.mobile-shell .mobile-list-filter-panel .mobile-account-tools,
-.mobile-shell .mobile-list-filter-panel .mobile-account-tools,
-.mobile-shell .mobile-list-filter-panel .mobile-server-tools,
-.mobile-shell .mobile-list-filter-panel .mobile-domain-tools,
-.mobile-shell .mobile-list-filter-panel .mobile-resource-tools { margin-bottom: 0; }
-.mobile-shell :is(.mobile-account-tools, .mobile-server-tools, .mobile-domain-tools, .mobile-resource-tools) :is(.mobile-account-search, .mobile-account-provider-filter, .mobile-account-filter-toggle) { min-height: 44px; }
-.mobile-shell :is(.mobile-account-tools, .mobile-server-tools, .mobile-domain-tools, .mobile-resource-tools):focus-within { border-color: var(--mobile-focus); }
-.mobile-shell :is(.mobile-account-search, .mobile-more-search) input { font-size: var(--mobile-fs-control); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-tools,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-server-tools,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-domain-tools,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools { background: var(--mobile-surface); margin-bottom: 12px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 42px; margin: 0 0 8px; padding: 0 11px; border: 1px solid var(--mobile-border); border-radius: 9px; background: var(--mobile-raised); color: var(--mobile-muted); text-align: left; font: inherit; font-size: var(--mobile-fs-body); cursor: pointer; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-toggle > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-toggle > svg:last-child { flex: 0 0 auto; transition: transform .16s ease; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-toggle:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 2px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-panel { min-width: 0; margin: 0 0 10px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter { position: relative; min-width: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) :is(.mobile-account-tools, .mobile-server-tools, .mobile-domain-tools, .mobile-resource-tools, .mobile-assets-filters) > .mobile-searchable-filter { min-height: 44px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; min-height: 44px; padding: 0 9px; border: 1px solid var(--mobile-border); border-radius: 9px; background: var(--mobile-surface); color: var(--mobile-text); font: inherit; font-size: var(--mobile-fs-body); text-align: left; cursor: pointer; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-toggle > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-toggle > svg:first-child { flex: 0 0 auto; color: var(--mobile-accent-strong); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-toggle > svg:last-child { flex: 0 0 auto; color: var(--mobile-muted); transition: transform .16s ease; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter.is-open .mobile-searchable-filter-toggle { border-color: var(--mobile-focus); border-radius: 9px 9px 0 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter.is-open .mobile-searchable-filter-toggle > svg:last-child { transform: rotate(180deg); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-toggle:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 2px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-popover { position: absolute; z-index: 30; top: calc(100% - 1px); right: 0; left: 0; display: flex; flex-direction: column; max-height: min(42vh, 360px); min-height: 0; overflow: hidden; border: 1px solid var(--mobile-border); border-radius: 0 0 9px 9px; background: var(--mobile-surface); box-shadow: 0 6px 18px color-mix(in srgb,var(--mobile-text) 12%,transparent); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-search { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 40px; margin: 8px 10px 4px; padding: 0 9px; border: 1px solid var(--mobile-border); border-radius: 7px; color: var(--mobile-muted); background: var(--mobile-bg); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-search input { width: 100%; min-width: 0; height: 38px; min-height: 0; margin: 0; padding: 0; border: 0!important; outline: 0!important; background: transparent!important; box-shadow: none!important; color: var(--mobile-text); font: inherit; font-size: var(--mobile-fs-control); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-all { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; min-height: 42px; padding: 0 12px; border-bottom: 1px solid var(--mobile-border); color: var(--mobile-text); font-size: var(--mobile-fs-body); font-weight: 600; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-all span { flex: 1; white-space: nowrap; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-all small { color: var(--mobile-muted); font-size: var(--mobile-fs-meta); font-weight: 500; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-option { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 45px; padding: 5px 12px; border-bottom: 1px solid color-mix(in srgb,var(--mobile-border) 65%,transparent); color: var(--mobile-text); cursor: pointer; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-option:last-child { border-bottom: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-option > input,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-all > input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0; accent-color: var(--mobile-accent); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-icon { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; overflow: hidden; border: 1px solid var(--mobile-border); border-radius: 7px; background: var(--mobile-bg); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-icon > svg { width: 20px; height: 20px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-copy strong { overflow: hidden; color: var(--mobile-text); font-size: var(--mobile-fs-strong); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-copy small { overflow: hidden; color: var(--mobile-muted); font-size: var(--mobile-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-count { min-width: 24px; padding: 2px 6px; border-radius: 999px; background: var(--mobile-raised); color: var(--mobile-muted); font-size: var(--mobile-fs-meta); font-variant-numeric: tabular-nums; text-align: center; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-empty { margin: 0; padding: 18px 12px; color: var(--mobile-muted); font-size: var(--mobile-fs-body); text-align: center; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; min-height: 38px; padding: 0 10px; border-top: 1px solid var(--mobile-border); color: var(--mobile-muted); font-size: var(--mobile-fs-meta); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-footer button { flex: 0 0 auto; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--mobile-accent-strong); font: inherit; font-size: var(--mobile-fs-control); white-space: nowrap; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-searchable-filter-footer button:disabled { color: var(--mobile-subtle); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-panel .mobile-account-tools,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-panel .mobile-server-tools,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-panel .mobile-domain-tools,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-panel .mobile-resource-tools { margin-bottom: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) :is(.mobile-account-tools, .mobile-server-tools, .mobile-domain-tools, .mobile-resource-tools) :is(.mobile-account-search, .mobile-account-provider-filter, .mobile-account-filter-toggle) { min-height: 44px; }
+:is(.mobile-shell, .mobile-account-product-dialog) :is(.mobile-account-tools, .mobile-server-tools, .mobile-domain-tools, .mobile-resource-tools):focus-within { border-color: var(--mobile-focus); }
+:is(.mobile-shell, .mobile-account-product-dialog) :is(.mobile-account-search, .mobile-more-search) input { min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: var(--mobile-fs-control); }
 .mobile-shell .mobile-more-titlebar { padding: 0; margin-bottom: 8px; }
 .mobile-shell .mobile-more-feature { border-radius: 10px; }
 .mobile-shell .mobile-more-feature:active { background: var(--mobile-raised); filter: none; }
@@ -3985,9 +3984,11 @@ body.theme-light .mobile-shell .mobile-tab-bar button.active { border: 0; backgr
 .mobile-shell .mobile-member-status-badge.is-vip.is-active { border-color: color-mix(in srgb, #b78220 30%, transparent); color: #9a6810; background: #f8e6b5; }
 .mobile-shell .mobile-member-status-badge.is-experience-officer { border-color: color-mix(in srgb, #16836d 25%, transparent); color: #16836d; background: color-mix(in srgb, #22a889 10%, transparent); }
 .mobile-shell .mobile-member-status-badge.is-super-admin { border-color: color-mix(in srgb, #4f62c8 25%, transparent); color: #4f62c8; background: color-mix(in srgb, #6879df 10%, transparent); }
-.mobile-shell .mobile-profile-pet-chat { grid-column: 3; grid-row: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; height: 36px; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--mobile-accent) 30%, var(--mobile-border)); border-radius: 999px; background: color-mix(in srgb, var(--mobile-accent) 9%, var(--mobile-surface)); color: var(--mobile-accent-strong); font-size: var(--mobile-fs-control); font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: 0 2px 6px color-mix(in srgb, var(--mobile-accent) 12%, transparent); }
-.mobile-shell .mobile-profile-pet-chat:active { background: color-mix(in srgb, var(--mobile-accent) 16%, var(--mobile-surface)); }
-.mobile-shell :is(.mobile-profile-header-main,.mobile-profile-pet-chat):focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 3px; border-radius: 8px; }
+.mobile-shell .mobile-profile-pet-chat { grid-column: 3; grid-row: 1; display: grid; place-items: center; width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 0; border: 1px solid color-mix(in srgb, var(--mobile-accent) 26%, var(--mobile-border)); border-radius: 50%; background: color-mix(in srgb, var(--mobile-accent) 8%, var(--mobile-surface)); color: var(--mobile-accent-strong); cursor: pointer; box-shadow: none; }
+.mobile-shell .mobile-profile-pet-chat:hover { background: color-mix(in srgb, var(--mobile-accent) 13%, var(--mobile-surface)); border-color: color-mix(in srgb, var(--mobile-accent) 38%, var(--mobile-border)); }
+.mobile-shell .mobile-profile-pet-chat:active { background: color-mix(in srgb, var(--mobile-accent) 18%, var(--mobile-surface)); }
+.mobile-shell .mobile-profile-header-main:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 3px; border-radius: 8px; }
+.mobile-shell .mobile-profile-pet-chat:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 2px; border-radius: 50%; }
 .mobile-shell .mobile-header-actions { position: absolute; top: 7px; right: 9px; display: flex; gap: 4px; }
 .mobile-shell .mobile-header-actions .mobile-icon-button { width: 44px; min-width: 44px; min-height: 44px; flex: 0 0 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mobile-text); }
 .mobile-shell .mobile-header-actions .mobile-icon-button:hover:not(:disabled) { background: var(--mobile-raised); }
@@ -5022,26 +5023,26 @@ body:has(.mobile-shell) .cloud-sync-actions button { min-height: 46px; border-ra
 .mobile-alert-row-summary.is-selecting{grid-template-columns:30px minmax(0,1fr)}
 
 /* Searchable provider/account filters need a full toolbar row so their popovers remain usable on phones. */
-.mobile-shell .mobile-account-tools:has(> .mobile-searchable-filter),
-.mobile-shell .mobile-server-tools:has(> .mobile-searchable-filter),
-.mobile-shell .mobile-domain-tools:has(> .mobile-searchable-filter),
-.mobile-shell .mobile-resource-tools:has(.mobile-searchable-filter) { grid-template-columns: minmax(0, 1fr); }
-.mobile-shell .mobile-account-tools > .mobile-searchable-filter,
-.mobile-shell .mobile-server-tools > .mobile-searchable-filter,
-.mobile-shell .mobile-domain-tools > .mobile-searchable-filter,
-.mobile-shell .mobile-resource-tools > .mobile-account-provider-filter:has(.mobile-searchable-filter),
-.mobile-shell .mobile-assets-filters > .mobile-searchable-filter { grid-column: 1 / -1; min-width: 0; }
-.mobile-shell .mobile-resource-tools.has-full-width-filter { grid-template-columns: minmax(0, 1fr); }
-.mobile-shell .mobile-resource-tools.has-full-width-filter > .mobile-account-provider-filter { grid-column: 1 / -1; width: 100%; min-width: 0; }
-.mobile-shell .mobile-resource-tools.has-full-width-filter { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
-.mobile-shell .mobile-resource-tools.has-full-width-filter > .mobile-account-provider-filter { display: block; flex: 0 0 auto; box-sizing: border-box; margin: 0; padding: 0; border: 0; background: transparent; }
-.mobile-shell .mobile-resource-tools.has-full-width-filter > .mobile-account-provider-filter > .mobile-searchable-filter { width: 100%; }
-.mobile-shell .mobile-account-tools:has(> .mobile-searchable-filter),
-.mobile-shell .mobile-server-tools:has(> .mobile-searchable-filter),
-.mobile-shell .mobile-domain-tools:has(> .mobile-searchable-filter) { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
-.mobile-shell .mobile-account-tools > .mobile-searchable-filter,
-.mobile-shell .mobile-server-tools > .mobile-searchable-filter,
-.mobile-shell .mobile-domain-tools > .mobile-searchable-filter { width: 100%; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-tools:has(> .mobile-searchable-filter),
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-server-tools:has(> .mobile-searchable-filter),
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-domain-tools:has(> .mobile-searchable-filter),
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools:has(.mobile-searchable-filter) { grid-template-columns: minmax(0, 1fr); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-tools > .mobile-searchable-filter,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-server-tools > .mobile-searchable-filter,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-domain-tools > .mobile-searchable-filter,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools > .mobile-account-provider-filter:has(.mobile-searchable-filter),
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-assets-filters > .mobile-searchable-filter { grid-column: 1 / -1; min-width: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools.has-full-width-filter { grid-template-columns: minmax(0, 1fr); }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools.has-full-width-filter > .mobile-account-provider-filter { grid-column: 1 / -1; width: 100%; min-width: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools.has-full-width-filter { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools.has-full-width-filter > .mobile-account-provider-filter { display: block; flex: 0 0 auto; box-sizing: border-box; margin: 0; padding: 0; border: 0; background: transparent; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-resource-tools.has-full-width-filter > .mobile-account-provider-filter > .mobile-searchable-filter { width: 100%; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-tools:has(> .mobile-searchable-filter),
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-server-tools:has(> .mobile-searchable-filter),
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-domain-tools:has(> .mobile-searchable-filter) { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-tools > .mobile-searchable-filter,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-server-tools > .mobile-searchable-filter,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-domain-tools > .mobile-searchable-filter { width: 100%; }
 
 /* 运维面板操作位置与桌面端一致：状态刷新和配置入口在标题行，四个主操作在卡片底部。 */
 .mobile-shell .mobile-panel-card-heading { align-items: center; }
@@ -5530,8 +5531,8 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
   background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong);
 }
-.mobile-shell .mobile-server-list-heading,
-.mobile-shell .mobile-asset-list-heading {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-server-list-heading,
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-asset-list-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6099,7 +6100,7 @@ body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > butt
 
 
 /* SSH 终端状态胶囊（未检查中性灰）与单机/批量检查按钮 */
-.mobile-shell .mobile-domain-list-heading {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-domain-list-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6173,7 +6174,7 @@ body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > butt
 }
 
 /* 筛选摘要栏在存在活动筛选条件时使用主题强调边框与文案提示，避免误以为数据丢失 */
-.mobile-shell .mobile-list-filter-toggle.has-active-filter {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-list-filter-toggle.has-active-filter {
   border-color: var(--mobile-accent-border);
   background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong);

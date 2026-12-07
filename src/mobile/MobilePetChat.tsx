@@ -2,7 +2,6 @@ import { ArrowLeft, Bell, Info, LayoutGrid, MoreHorizontal, Settings } from "luc
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { PetChat, type PetChatModelChoice, type PetChatPage, type PetVoiceTurn } from "../features/desktop-pet/PetChat";
 import { petChatPageTitles, petChatParentPage } from "../features/desktop-pet/PetChatSettings";
-import { PetPortrait } from "../features/desktop-pet/PetPortrait";
 import { petChatCopyTarget, petChatMenuItems } from "../features/desktop-pet/petChatMenu";
 import { platformErrorMessage, runningInTauri } from "../platform/api";
 import { certificatesClient } from "../platform/clients/certificates";
@@ -100,6 +99,8 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
   toolLink: (scope: string) => { label: string; open: () => void } | undefined;
 }) {
   const [page, setPage] = useState<PetChatPage>("chat");
+  const [sessionTriggerSlot, setSessionTriggerSlot] = useState<HTMLDivElement | null>(null);
+  const [sessionNewSlot, setSessionNewSlot] = useState<HTMLSpanElement | null>(null);
   const pageHeading = useRef<HTMLHeadingElement>(null);
   const title = page === "chat" ? "小小驼" : page === "about" ? "关于小小驼" : page === "skills" ? "云枢技能" : petChatPageTitles[page];
   const parentPage = petChatParentPage(page);
@@ -216,8 +217,12 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
       }}>
       <header className="pet-panel-titlebar">
         <button type="button" aria-label={backLabel} onClick={page === "chat" ? onBack : () => setPage(parentPage)}><ArrowLeft size={20} aria-hidden="true" /></button>
-        <h1 ref={pageHeading} tabIndex={-1}>{page === "chat" && <PetPortrait appearance={settings.appearance} />}<span>{title}</span></h1>
+        <div className="mobile-pet-title-stack">
+          <h1 ref={pageHeading} tabIndex={-1}><span>{title}</span></h1>
+          {page === "chat" && <div className="mobile-pet-session-slot" ref={setSessionTriggerSlot} />}
+        </div>
         {page === "chat" && <div className="mobile-pet-header-actions">
+          <span className="mobile-pet-new-slot" ref={setSessionNewSlot} />
           <button type="button" aria-label="聊天操作" aria-haspopup="menu" aria-expanded={!!menu} onClick={event => {
             const rect = event.currentTarget.getBoundingClientRect();
             setMenu({ x: rect.left, y: rect.bottom });
@@ -225,10 +230,11 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
           <button type="button" aria-label="聊天设置" onClick={() => setPage("settings")}><Settings size={20} aria-hidden="true" /></button>
         </div>}
       </header>
-      {!runningInTauri && <p className="mobile-pet-preview">H5 调试 · 模型回复为模拟结果</p>}
+      {!runningInTauri && page !== "chat" && <p className="mobile-pet-preview">H5 调试 · 模型回复为模拟结果</p>}
       {settingsError && <p className="pet-chat-error" role="alert">{settingsError}</p>}
       {notice && <p className="mobile-pet-preview" role="status">{notice}</p>}
       <PetChat mobile initialModelChoice={lastModelChoice} onModelChoice={choice => { lastModelChoice = choice; }} preview={!runningInTauri} client={mobileApi} page={page} onPageChange={setPage} visible settings={settings} settingsReady={settingsReady} onSettingsSave={saveSettings} onOpenAbout={onOpenAbout} toolLink={toolLink}
+        mobileSessionSlots={{ trigger: sessionTriggerSlot, newAction: sessionNewSlot }}
         mobileVoice={{
           ready: !runningInTauri || !!voiceSettings.asrProfileId, canSpeak, preparePlayback: playback.preparePlayback,
           settings: <MobilePetVoiceSettings value={voiceSettings} ready={settingsReady} preview={!runningInTauri} loadServices={mobileApi.chatServices}

@@ -266,7 +266,7 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-fo
   gap: 12px;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .auth-dialog-mobile-form .modal-form-content > .modal-body { display: flex; }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size), textarea) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -284,12 +284,18 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input
   box-shadow: none;
   transition: border-color .15s ease, background-color .15s ease;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus {
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size), textarea):focus {
   border-color: var(--mobile-accent);
   background: var(--mobile-surface);
   outline: none;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 44px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size)) { min-height: 44px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar.store-pagination {
+  justify-content: center;
+  margin-top: 10px;
+  padding: 8px 0 0;
+  border-top: 0;
+}
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog textarea { resize: vertical; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog input::placeholder,
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog textarea::placeholder { color: var(--mobile-muted); opacity: .8; }
