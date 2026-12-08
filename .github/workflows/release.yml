@@ -77,6 +77,16 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Install Rust target
+        shell: bash
+        env:
+          TARGET_ARGS: ${{ matrix.args }}
+        run: |
+          # macOS Apple Silicon 改在 Intel 跑机交叉编译后，默认只装了 x86_64 目标，需显式补装。
+          target=$(printf '%s' "$TARGET_ARGS" | sed -n 's/.*--target \([A-Za-z0-9_-]*\).*/\1/p')
+          test -n "$target"
+          rustup target add "$target"
+
       - name: Verify updater signing secret
         shell: bash
         env:
