@@ -10,6 +10,10 @@ on:
         description: Existing release tag to publish from main
         required: true
         type: string
+      only:
+        description: 只构建指定平台（matrix.name，留空构建全部）
+        required: false
+        type: string
 
 env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -23,6 +27,7 @@ permissions:
 jobs:
   release:
     name: ${{ matrix.name }}
+    if: inputs.only == '' || inputs.only == matrix.name
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +41,9 @@ jobs:
             platform: macos-15-intel
             args: --target x86_64-apple-darwin --bundles app,dmg
           - name: macOS Apple Silicon
-            platform: macos-latest
+            # v0.1.176 发布时 macOS arm64 托管跑机连续两次报「capacity constraints」
+            # 并被取消排队，改为在 Intel 跑机上交叉编译 aarch64 目标，产物架构不变。
+            platform: macos-15-intel
             args: --target aarch64-apple-darwin --bundles app,dmg
     runs-on: ${{ matrix.platform }}
 

@@ -41,8 +41,13 @@ for (const command of [
 ]) {
   if (!workflow.includes(command)) failures.push(`发布 workflow 缺少门禁：${command}`);
 }
-for (const platform of ["windows-2022", "macos-15-intel", "macos-latest"]) {
+for (const platform of ["windows-2022", "macos-15-intel"]) {
   if (!workflow.includes(platform)) failures.push(`发布 workflow 缺少平台：${platform}`);
+}
+// macOS arm64 托管跑机在 v0.1.176 发布时连续因容量不足被取消排队，改为在 Intel 跑机上
+// 交叉编译 aarch64 目标；产物架构不变，因此这里校验构建目标而不是跑机标签。
+if (!workflow.includes("--target aarch64-apple-darwin")) {
+  failures.push("发布 workflow 缺少 macOS Apple Silicon（aarch64）构建目标");
 }
 if (/name:\s*Linux|--target x86_64-unknown-linux-gnu/.test(workflow)) {
   failures.push("发布范围暂不包含 Linux，请移除 Linux 桌面构建任务");
