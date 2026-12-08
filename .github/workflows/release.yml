@@ -25,26 +25,36 @@ permissions:
   contents: write
 
 jobs:
+  # 发布平台矩阵。Windows 固定只发 NSIS：WiX 3.x 的 light.exe 在 CI 上依赖 .NET Framework 3.5
+  # 重启后才生效，启用步骤无法挽救（v0.1.86/v0.1.89 两次复现）。macOS Apple Silicon 在 v0.1.176
+  # 发布时连续两次因 arm64 托管跑机容量不足被取消排队，改为在 Intel 跑机上交叉编译 aarch64 目标。
+  plan:
+    name: Plan build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - name: Select platforms
+        id: matrix
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          all='[{"name":"Windows x64","platform":"windows-2022","args":"--target x86_64-pc-windows-msvc --bundles nsis"},{"name":"macOS Intel","platform":"macos-15-intel","args":"--target x86_64-apple-darwin --bundles app,dmg"},{"name":"macOS Apple Silicon","platform":"macos-15-intel","args":"--target aarch64-apple-darwin --bundles app,dmg"}]'
+          if [ -z "$ONLY" ]; then
+            echo "value=$all" >> "$GITHUB_OUTPUT"
+          else
+            selected=$(printf '%s' "$all" | jq -c --arg only "$ONLY" '[.[] | select(.name == $only)]')
+            test "$selected" != "[]" || { echo "未知平台：$ONLY"; exit 1; }
+            echo "value=$selected" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
     name: ${{ matrix.name }}
-    if: inputs.only == '' || inputs.only == matrix.name
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows x64
-            platform: windows-2022
-            # WiX 3.x 的 light.exe 在 CI 上依赖 .NET Framework 3.5 重启后才生效，
-            # 启用步骤无法挽救（v0.1.86/v0.1.89 两次复现），Windows 固定只发 NSIS
-            args: --target x86_64-pc-windows-msvc --bundles nsis
-          - name: macOS Intel
-            platform: macos-15-intel
-            args: --target x86_64-apple-darwin --bundles app,dmg
-          - name: macOS Apple Silicon
-            # v0.1.176 发布时 macOS arm64 托管跑机连续两次报「capacity constraints」
-            # 并被取消排队，改为在 Intel 跑机上交叉编译 aarch64 目标，产物架构不变。
-            platform: macos-15-intel
-            args: --target aarch64-apple-darwin --bundles app,dmg
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.platform }}
 
     steps:
