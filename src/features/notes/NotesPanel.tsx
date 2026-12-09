@@ -247,13 +247,14 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
     if (highlightLayer) highlightLayer.style.transform = `translateY(-${el.scrollTop}px)`;
   }, [searchSeq]);
 
-  async function save() {
+  async function save(closeAfter = false) {
     if (busy) return;
-    if (!dirty) { onClose(); return; }
+    if (!dirty) { if (closeAfter) onClose(); return; }
     setBusy(true); setError("");
     try {
       await notesClient.save({ ...draftOf(note), body });
       await onSaved();
+      if (closeAfter) onClose();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "保存失败"); } finally { setBusy(false); }
   }
 
@@ -261,7 +262,7 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
   const requestClose = () => { if (dirty && !discardHint) setDiscardHint(true); else onClose(); };
 
   return <Dialog wide title={note.title} titleExtra={note.pinned && <span className="notes-view-flag"><Pin size={11} aria-hidden="true" />已置顶</span>} subtitle={`${note.group} · 更新于 ${formatTime(note.updatedAt)}`} icon={<StickyNote size={20} aria-hidden="true" />} onClose={onClose} resizable sizeStorageKey="notes-viewer"
-    footer={<><button type="button" className="secondary" onClick={requestClose}>关闭</button><button type="button" className="primary" disabled={busy} onClick={() => void save()}><Save size={14} aria-hidden="true" />{busy ? "保存中…" : "保存"}</button></>}>
+    footer={<><button type="button" className="secondary" onClick={requestClose}>关闭</button><button type="button" className="secondary" disabled={busy} onClick={() => void save(false)}><Save size={14} aria-hidden="true" />{busy ? "保存中…" : "保存"}</button><button type="button" className="primary" disabled={busy} onClick={() => void save(true)}><Save size={14} aria-hidden="true" />{busy ? "保存中…" : "保存并关闭"}</button></>}>
     <div className="notes-view-body" onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();

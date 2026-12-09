@@ -1,3 +1,4 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { invokeOrWeb, jsonRequest } from "./base";
 
 export type DevToolboxAesAlgorithm = "aes-128-cbc" | "aes-192-cbc" | "aes-256-cbc";
@@ -134,4 +135,25 @@ export function computeDevToolboxHash(payload: {
     payload,
     { path: "/api/dev-toolbox-hash-digest", init: jsonRequest("POST", payload) },
   );
+}
+
+export async function exportDevToolboxPlainJsonFile(filename: string, payload: unknown): Promise<string | null> {
+  const content = JSON.stringify(payload, null, 2);
+  if (isTauri()) {
+    try {
+      return await invoke<string>("dev_toolbox_export_plain_json_file", { filename, content });
+    } catch {
+      // 移动端 Tauri 未注册该桌面命令且无桌面目录，降级为浏览器下载。
+    }
+  }
+  const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return null;
 }

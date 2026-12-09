@@ -23,6 +23,7 @@ import { ToastNotice } from "../../shared/ToastNotice";
 import {
   computeDevToolboxHash,
   deleteDevToolboxAesKey,
+  exportDevToolboxPlainJsonFile,
   listDevToolboxAesKeys,
   revealDevToolboxAesKey,
   saveDevToolboxAesKey,
@@ -75,18 +76,6 @@ interface PlainHashRuleRecord {
   salt: string;
   outputCase: HashOutputCase;
   isDefault: boolean;
-}
-
-function downloadPlainJsonFile(filename: string, payload: unknown) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function pickJsonTextFile(): Promise<string | null> {
@@ -493,7 +482,7 @@ export function DevToolboxPlugin() {
       });
     }
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
-    downloadPlainJsonFile(`cloudhub-aes-rules-${stamp}.json`, {
+    await exportDevToolboxPlainJsonFile(`cloudhub-aes-rules-${stamp}.json`, {
       format: "cloudhub-dev-toolbox-aes-rules",
       version: 1,
       exportedAt: new Date().toISOString(),
@@ -559,7 +548,7 @@ export function DevToolboxPlugin() {
     const targets = hashRules.filter(item => idSet.has(item.id));
     if (!targets.length) return false;
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
-    downloadPlainJsonFile(`cloudhub-hash-rules-${stamp}.json`, {
+    await exportDevToolboxPlainJsonFile(`cloudhub-hash-rules-${stamp}.json`, {
       format: "cloudhub-dev-toolbox-hash-rules",
       version: 1,
       exportedAt: new Date().toISOString(),

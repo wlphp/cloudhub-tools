@@ -838,6 +838,29 @@ pub(crate) fn dev_toolbox_hash_digest(
     })
 }
 
+#[tauri::command]
+pub(crate) fn dev_toolbox_export_plain_json_file(
+    filename: String,
+    content: String,
+) -> PlatformResult<String> {
+    let trimmed = filename.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+    {
+        return Err("导出文件名无效".into());
+    }
+    let base = dirs::home_dir()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
+    let desktop = dirs::desktop_dir().unwrap_or_else(|| base.join("Desktop"));
+    let dir = if desktop.exists() { desktop } else { base };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(trimmed);
+    std::fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
