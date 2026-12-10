@@ -604,7 +604,7 @@ export function NotesPanel({ mobile = false, openSignal = 0 }: NotesPanelProps) 
       </article>)}
     </div>}
     {editor && <NoteEditor draft={editor} groups={groups} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setMessage("已保存备忘录"); void load(true); }} />}
-    {viewer && <NoteViewer key={viewer.id} note={viewer} due={dueIds.includes(viewer.id)} setMessage={setMessage} onClose={() => setViewerId(null)} onSaved={() => { setViewerId(null); setToast("保存成功"); void load(true); }} />}
+    {viewer && <NoteViewer key={viewer.id} note={viewer} due={dueIds.includes(viewer.id)} setMessage={setMessage} onClose={() => setViewerId(null)} onSaved={() => { setToast("保存成功"); void load(true); }} />}
     {managing && <GroupManager groups={groups} onClose={() => setManaging(false)} onChanged={() => load(true)} />}
     {showTrash && <Dialog sizeStorageKey="features/notes/notes-panel/notes-panel" title="回收站" subtitle="删除的数据永久保留，可恢复或彻底删除" icon={<Trash2 size={20} aria-hidden="true" />} onClose={() => setShowTrash(false)}>
       <RecycleBin
