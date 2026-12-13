@@ -32,11 +32,13 @@ export const storageClient = {
       return Promise.allSettled([
         nativeOnly<string>("get_oss_acl", { id: accountId, bucket, location }),
         nativeOnly<OssDetail["cnames"]>("get_oss_cnames", { id: accountId, bucket, location }),
-      ]).then(([acl, cnames]) => ({
+        nativeOnly<OssDetail["cors"]>("get_oss_cors", { id: accountId, bucket, location }),
+      ]).then(([acl, cnames, cors]) => ({
         storage: 0, objectCount: 0, multipartUploadCount: 0, liveChannelCount: 0,
         monthTraffic: 0, monthRequests: 0, acl: acl.status === "fulfilled" ? acl.value : "private",
-        cnames: cnames.status === "fulfilled" ? cnames.value : [], cors: [],
-        errors: [acl, cnames].flatMap(result => result.status === "rejected" ? [platformErrorMessage(result.reason)] : []),
+        cnames: cnames.status === "fulfilled" ? cnames.value : [],
+        cors: cors.status === "fulfilled" ? cors.value : [],
+        errors: [acl, cnames, cors].flatMap(result => result.status === "rejected" ? [platformErrorMessage(result.reason)] : []),
       }));
     }
     return previewOnly({ path: queryPath("/api/oss-detail", { id: accountId, bucket, location }) });

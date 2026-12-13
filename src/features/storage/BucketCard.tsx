@@ -96,8 +96,9 @@ export function BucketCard({
   const isCtyun = account.cloud_type === "ctyun";
   const isHuawei = account.cloud_type === "huawei";
   const isBaidu = account.cloud_type === "baidu";
-  const supportsObjectTransfer = account.cloud_type === "aliyun";
-  const isReadOnlyBucketProvider = ["volcengine", "ctyun", "huawei", "baidu", "ucloud", "qiniu", "aws", "azure", "gcp", "jdcloud", "qingcloud", "ksyun"].includes(account.cloud_type);
+  const supportsObjectTransfer = ["aliyun", "ctyun"].includes(account.cloud_type);
+  const supportsSignedObjectUrl = account.cloud_type === "aliyun";
+  const isReadOnlyBucketProvider = ["volcengine", "huawei", "baidu", "ucloud", "qiniu", "aws", "azure", "gcp", "jdcloud", "qingcloud", "ksyun"].includes(account.cloud_type);
   const endpoint = String(item.ExtranetEndpoint || (bucketName && location ? (isTencent ? `${bucketName}.cos.${location}.myqcloud.com` : isVolcengine ? `${bucketName}.tos-${location}.volces.com` : isCtyun || isHuawei || isBaidu ? "-" : `${bucketName}.${location}.aliyuncs.com`) : "-"));
   const intranetEndpoint = String(item.IntranetEndpoint || (bucketName && location && !isTencent && !isVolcengine && !isCtyun && !isHuawei && !isBaidu ? `${bucketName}.${location}-internal.aliyuncs.com` : "-"));
   const storageClassNames: Record<string, string> = { Standard: "标准存储", IA: "低频访问", Archive: "归档存储", ColdArchive: "冷归档存储", DeepColdArchive: "深度冷归档" };
@@ -112,7 +113,7 @@ export function BucketCard({
     if (isReadOnlyBucketProvider) {
       setDetail(null);
       setDetailLoading(false);
-      setError(`${cloudProvider(account.cloud_type).label}当前支持存储桶清单，对象浏览和桶配置暂未接入。`);
+      setError(`${cloudProvider(account.cloud_type).label}当前仅支持存储桶清单。`);
       return;
     }
     setDetailLoading(true);
@@ -134,6 +135,10 @@ export function BucketCard({
       return;
     }
     if (kind === "stat") {
+      if (isCtyun) {
+        setError("天翼云 ZOS 当前接口未提供桶容量统计。");
+        return;
+      }
       setObjectDialog("stat");
       if (!detail && !detailLoading) await loadDetail();
       return;
@@ -162,7 +167,7 @@ export function BucketCard({
     if (isReadOnlyBucketProvider) {
       setDetailLoading(false);
       onDomainsLoaded?.([]);
-      setError(`${cloudProvider(account.cloud_type).label}当前支持存储桶清单，对象浏览和桶配置暂未接入。`);
+      setError(`${cloudProvider(account.cloud_type).label}当前仅支持存储桶清单。`);
       return;
     }
     let cancelled = false;
@@ -327,7 +332,7 @@ export function BucketCard({
     return true;
   }
   async function uploadObject() {
-    if (!supportsObjectTransfer) { setObjectTransferMessage("当前仅支持阿里云 OSS 文件上传与下载"); return; }
+    if (!supportsObjectTransfer) { setObjectTransferMessage("当前云厂商暂不支持文件上传与下载"); return; }
     if (!runningInTauri) { setObjectTransferMessage("上传文件仅支持桌面客户端"); return; }
     try {
       setError("");
@@ -336,7 +341,7 @@ export function BucketCard({
       const selection = await storageClient.selectUploadFile();
       if (!selection) { setObjectTransferMessage("已取消上传"); return; }
       if (await uploadSelection(selection)) {
-        setObjectTransferMessage(`已上传到 oss://${bucketName}/${objectPrefix}${selection.name}`);
+      setObjectTransferMessage(`已上传到 ${isCtyun ? "zos" : "oss"}://${bucketName}/${objectPrefix}${selection.name}`);
         await loadObjects("files", objectPrefix);
       } else setObjectTransferMessage("已取消上传");
     } catch (reason) {
@@ -378,7 +383,7 @@ export function BucketCard({
   }, [objectDialog, objectPrefix, supportsObjectTransfer, objectTransfer]);
   async function downloadObject(object: OssObject & { name: string }) {
     if (!supportsObjectTransfer) {
-      setObjectTransferMessage("当前仅支持阿里云 OSS 文件上传与下载");
+      setObjectTransferMessage("当前云厂商暂不支持文件上传与下载");
       return;
     }
     if (!runningInTauri) {
@@ -399,7 +404,7 @@ export function BucketCard({
     }
   }
   async function getObjectUrl(object: OssObject & { name: string }) {
-    if (!supportsObjectTransfer || !runningInTauri) { setObjectTransferMessage("在线查看和 URL 复制仅支持桌面客户端的阿里云 OSS"); return null; }
+    if (!supportsSignedObjectUrl || !runningInTauri) { setObjectTransferMessage("在线查看和临时链接目前仅支持桌面客户端的阿里云 OSS"); return null; }
     return storageClient.objectUrl(account.id, bucketName, location, object.Key);
   }
   async function viewObject(object: OssObject & { name: string }) {
@@ -412,7 +417,7 @@ export function BucketCard({
     } catch (reason) { setError(`在线查看失败：${platformErrorMessage(reason)}`); }
   }
   async function editTextObject(object: OssObject & { name: string }) {
-    if (!supportsObjectTransfer || !runningInTauri) { setObjectTransferMessage("在线编辑仅支持桌面客户端的阿里云 OSS"); return; }
+    if (!supportsSignedObjectUrl || !runningInTauri) { setObjectTransferMessage("在线编辑目前仅支持桌面客户端的阿里云 OSS"); return; }
     if (!isEditableTextObject(object.name)) return;
     if (Number(object.Size) > 2 * 1024 * 1024) { setObjectTransferMessage("在线编辑仅支持 2 MiB 以内的文本文件，请先下载编辑后再上传"); return; }
     setTextEditorObject(object);
@@ -477,7 +482,7 @@ export function BucketCard({
   }
   async function downloadSelectedObjects() {
     if (!selectedFileKeys.length || objectTransfer) return;
-    if (!supportsObjectTransfer) { setObjectTransferMessage("当前仅支持阿里云 OSS 文件上传与下载"); return; }
+    if (!supportsObjectTransfer) { setObjectTransferMessage("当前云厂商暂不支持文件上传与下载"); return; }
     if (!runningInTauri) { setObjectTransferMessage("下载文件仅支持桌面客户端"); return; }
     if (!(await onConfirm(`将下载当前目录中选中的 ${selectedFileKeys.length} 个文件。\n下载时请选择保存目录，若存在同名文件会被替换，确定继续吗？`))) return;
     setObjectTransfer({ kind: "download", key: "*" });
@@ -509,7 +514,10 @@ export function BucketCard({
         </div>
       </div>
       <div className="bucket-detail-box">
-        {isReadOnlyBucketProvider ? <span>{cloudProvider(account.cloud_type).label}当前仅同步存储桶清单。</span> : detailLoading ? <span className="bucket-detail-loading"><RefreshCw className="spin" size={13} /> 正在读取存储桶详情…</span> : <>
+        {isReadOnlyBucketProvider ? <span>{cloudProvider(account.cloud_type).label}当前仅同步存储桶清单。</span> : detailLoading ? <span className="bucket-detail-loading"><RefreshCw className="spin" size={13} /> 正在读取存储桶详情…</span> : isCtyun ? <>
+          <span>访问权限：{acl === "public-read-write" ? "公共读写" : acl === "public-read" ? "公共读" : "私有"}</span>
+          <span>CORS 配置：{detail?.cors?.length ? detail.cors.map((rule, index) => <i className="bucket-cors" key={index} title={`来源：${rule.origin.join(", ")}\n方法：${rule.method.join(", ")}\nHeader：${rule.header.join(", ")}`}>{rule.origin.join(", ") || "*"}</i>) : "未配置"}</span>
+        </> : <>
           <span>存储容量：{formatBytes(detail?.storage)}</span>
           <span>文件数量：{detail?.objectCount || 0} 个</span>
           <span>当月流量：{formatBytes(detail?.monthTraffic)}</span>
@@ -527,7 +535,7 @@ export function BucketCard({
         </div>
       </details>
       <div className="bucket-actions">
-      {!isVolcengine && !isCtyun && <>
+      {(!isReadOnlyBucketProvider || isCtyun) && <>
         <button
           className="layui-btn layui-btn-xs layui-btn-normal"
           disabled={objectsLoading}
@@ -536,17 +544,17 @@ export function BucketCard({
           <RefreshCw className={objectsLoading ? "spin" : undefined} size={13} />
           {objectsLoading ? "读取中…" : "文件列表"}
         </button>
-        <button
+        {!isCtyun && <button
           className="layui-btn layui-btn-xs"
           disabled={objectsLoading}
           onClick={() => void loadObjects("stat")}
         >
           <RefreshCw className={objectsLoading ? "spin" : undefined} size={13} />
           {objectsLoading ? "读取中…" : "容量统计"}
-        </button>
+        </button>}
         {!isTencent && <button className="layui-btn layui-btn-xs layui-btn-warm" onClick={() => void setPublicRead()}>设置公共读</button>}
         {!isTencent && <button className="layui-btn layui-btn-xs layui-btn-danger" onClick={() => void setCors()}>设置跨域</button>}
-        {!isTencent && <button className="layui-btn layui-btn-xs bucket-cname-btn" onClick={() => { setCnameDialog(true); setCnameToken(null); setCnameMessage(""); }}>添加域名</button>}
+        {!isTencent && !isCtyun && <button className="layui-btn layui-btn-xs bucket-cname-btn" onClick={() => { setCnameDialog(true); setCnameToken(null); setCnameMessage(""); }}>添加域名</button>}
         <button className="layui-btn layui-btn-xs layui-btn-primary" onClick={() => void copyEndpoint()}>复制域名</button>
       </>}
       {!isReadOnlyBucketProvider && <span className="bucket-ai-action"><AiAssistButton task="diagnose" title="AI 存储配置建议" text={() => ossAiSummary(item, runningInTauri ? null : detail)} disabled={detailLoading} /></span>}
@@ -589,7 +597,7 @@ export function BucketCard({
                   <label className="oss-browser-search"><Search size={15} /><input value={objectFilter} onChange={(event) => setObjectFilter(event.target.value)} aria-label="按名称筛选文件" placeholder="按名称筛选" /></label>
                 </div>
                 <div className="oss-browser-actions">
-                  <button className="oss-browser-command oss-upload-command" disabled={!supportsObjectTransfer || Boolean(objectTransfer) || objectsLoading} title={!supportsObjectTransfer ? "当前仅支持阿里云 OSS 文件上传" : runningInTauri ? `上传到 oss://${bucketName}/${objectPrefix}，也可拖拽文件到列表上传` : "仅桌面客户端支持上传"} onClick={() => void uploadObject()}><Upload size={15} />{objectTransfer?.kind === "upload" ? "上传中…" : "上传文件"}</button>
+                  <button className="oss-browser-command oss-upload-command" disabled={!supportsObjectTransfer || Boolean(objectTransfer) || objectsLoading} title={!supportsObjectTransfer ? "当前云厂商暂不支持对象上传" : runningInTauri ? `上传到 ${isCtyun ? "zos" : "oss"}://${bucketName}/${objectPrefix}，也可拖拽文件到列表上传` : "仅桌面客户端支持上传"} onClick={() => void uploadObject()}><Upload size={15} />{objectTransfer?.kind === "upload" ? "上传中…" : "上传文件"}</button>
                   <button className="oss-browser-command oss-batch-download-command" disabled={!supportsObjectTransfer || !selectedFileKeys.length || Boolean(objectTransfer)} title={selectedFileKeys.length ? `批量下载选中的 ${selectedFileKeys.length} 个文件` : "先勾选文件"} onClick={() => void downloadSelectedObjects()}><Download size={15} />批量下载{selectedFileKeys.length ? ` (${selectedFileKeys.length})` : ""}</button>
                   <button className="oss-browser-command" disabled={!selectedObjectKeys.size} onClick={() => void copyObjectPaths()}><Copy size={15} />复制路径{selectedObjectKeys.size ? ` (${selectedObjectKeys.size})` : ""}</button>
                   <button className="oss-browser-icon" title={allVisibleSelected ? "取消全选" : "全选当前目录"} disabled={!selectableKeys.length} onClick={toggleAllVisibleObjects}>{allVisibleSelected ? <CheckSquare size={17} /> : <Square size={17} />}</button>
@@ -608,11 +616,11 @@ export function BucketCard({
                       <td>{formatCloudDate(object.LastModified)}</td>
                       <td><code className="oss-object-etag" title={object.ETag}>{object.ETag || "-"}</code></td>
                       <td className="oss-object-operation"><div className="oss-object-actions">
-                        <button className="oss-file-command oss-file-download" disabled={!supportsObjectTransfer || Boolean(objectTransfer)} title={supportsObjectTransfer ? `下载 ${object.name} 并指定保存位置` : "当前仅支持阿里云 OSS 文件下载"} onClick={() => void downloadObject(object)}>{objectTransfer?.kind === "download" && objectTransfer.key === object.Key ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}下载</button>
-                        {isViewableObject(object.name) && <button className="oss-file-command" disabled={!supportsObjectTransfer || Boolean(objectTransfer)} title={`在线查看 ${object.name}`} onClick={() => void viewObject(object)}><Eye size={14} aria-hidden="true" />查看</button>}
+                        <button className="oss-file-command oss-file-download" disabled={!supportsObjectTransfer || Boolean(objectTransfer)} title={supportsObjectTransfer ? `下载 ${object.name} 并指定保存位置` : "当前云厂商暂不支持对象下载"} onClick={() => void downloadObject(object)}>{objectTransfer?.kind === "download" && objectTransfer.key === object.Key ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}下载</button>
+                        {isViewableObject(object.name) && <button className="oss-file-command" disabled={!supportsSignedObjectUrl || Boolean(objectTransfer)} title={`在线查看 ${object.name}`} onClick={() => void viewObject(object)}><Eye size={14} aria-hidden="true" />查看</button>}
                         <MoreMenu label="更多" triggerIcon={<Ellipsis size={14} aria-hidden="true" />} triggerClassName="oss-file-command" triggerTitle={`更多操作：${object.name}`} triggerAriaLabel={`更多操作：${object.name}`} items={[
-                          ...(isEditableTextObject(object.name) ? [{ id: "edit", label: "在线编辑", icon: <Pencil size={14} aria-hidden="true" />, disabled: !supportsObjectTransfer || !runningInTauri || Boolean(objectTransfer) || Number(object.Size) > 2 * 1024 * 1024, title: Number(object.Size) > 2 * 1024 * 1024 ? "文件超过 2 MiB，暂不支持在线编辑" : !runningInTauri ? "仅桌面客户端支持在线编辑" : "在线编辑文本文件", onSelect: () => void editTextObject(object) }] : []),
-                          { id: "copy-url", label: "复制临时链接", icon: <Link2 size={14} aria-hidden="true" />, disabled: !supportsObjectTransfer || Boolean(objectTransfer), onSelect: () => void copyObjectUrl(object) },
+                          ...(isEditableTextObject(object.name) ? [{ id: "edit", label: "在线编辑", icon: <Pencil size={14} aria-hidden="true" />, disabled: !supportsSignedObjectUrl || !runningInTauri || Boolean(objectTransfer) || Number(object.Size) > 2 * 1024 * 1024, title: Number(object.Size) > 2 * 1024 * 1024 ? "文件超过 2 MiB，暂不支持在线编辑" : !runningInTauri ? "仅桌面客户端支持在线编辑" : "在线编辑文本文件", onSelect: () => void editTextObject(object) }] : []),
+                          { id: "copy-url", label: "复制临时链接", icon: <Link2 size={14} aria-hidden="true" />, disabled: !supportsSignedObjectUrl || Boolean(objectTransfer), onSelect: () => void copyObjectUrl(object) },
                         ]} />
                       </div></td>
                     </tr>)}
