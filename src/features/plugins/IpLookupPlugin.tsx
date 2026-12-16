@@ -1329,7 +1329,7 @@ export function IpLookupPlugin() {
                   清空全部
                 </button>
               )}
-              <button type="button" className="primary" onClick={() => setHistoryOpen(false)}>
+              <button type="button" className="secondary" onClick={() => setHistoryOpen(false)}>
                 关闭
               </button>
             </div>

@@ -1,7 +1,7 @@
 {
   "name": "cloudhub-tools",
   "private": true,
-  "version": "0.1.178",
+  "version": "0.1.179",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -15,7 +15,7 @@
   "scripts": {
     "dev": "vite",
     "dev:mobile": "node scripts/mobile-target.mjs dev",
-    "web:api": "node --watch web-api.mjs",
+    "web:api": "node --watch web-api.mjs --dev-data",
     "verify:platform-contracts": "node scripts/verify-platform-contracts.mjs",
     "verify:rust-boundary": "node scripts/verify-rust-command-boundary.mjs",
     "verify:release-config": "node scripts/verify-release-config.mjs",

@@ -266,7 +266,7 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-fo
   gap: 12px;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .auth-dialog-mobile-form .modal-form-content > .modal-body { display: flex; }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size), textarea) {
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search, .ip-monitor-search, .ip-lookup-input-box, .ip-lookup-search-box, .server-search, .security-manager-search, .oss-browser-search) input), select:not(.pagination-size), textarea) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -284,12 +284,12 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input
   box-shadow: none;
   transition: border-color .15s ease, background-color .15s ease;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size), textarea):focus {
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search, .ip-monitor-search, .ip-lookup-input-box, .ip-lookup-search-box, .server-search, .security-manager-search, .oss-browser-search) input), select:not(.pagination-size), textarea):focus {
   border-color: var(--mobile-accent);
   background: var(--mobile-surface);
   outline: none;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size)) { min-height: 44px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search, .ip-monitor-search, .ip-lookup-input-box, .ip-lookup-search-box, .server-search, .security-manager-search, .oss-browser-search) input), select:not(.pagination-size)) { min-height: 44px; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar.store-pagination {
   justify-content: center;
   margin-top: 10px;
@@ -302,7 +302,25 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog textarea:
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .secret-field :is(input, textarea) { padding-right: 48px; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .secret-field-eye { width: 44px; height: 44px; min-height: 44px; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--mobile-accent); outline-offset: 2px; }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog button { cursor: pointer; touch-action: manipulation; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog button { appearance: none; cursor: pointer; touch-action: manipulation; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(button.primary, button.secondary, button.danger) {
+  border-style: solid;
+  border-width: 1px;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.certificate-source-dialog .modal-body form > button.secondary {
+  align-self: flex-start;
+  min-height: 38px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 9px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font: inherit;
+  font-size: var(--mobile-fs-control);
+  font-weight: 500;
+}
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog button:disabled { cursor: default; opacity: .5; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog button:active:not(:disabled) { filter: brightness(.94); }
 /* Existing feature labels and new DialogField rows share the same clean stacked rhythm. */
@@ -398,9 +416,10 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-ac
   font-weight: 600;
   line-height: 1.4;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]) { flex-grow: 1.6; border-color: var(--dialog-primary) !important; background: var(--dialog-primary) !important; color: #fff !important; box-shadow: 0 3px 8px color-mix(in srgb, var(--dialog-primary) 12%, transparent); }
-/* 页脚只有单个按钮（如“关闭”）时不再拉伸成整行巨条，右对齐紧凑展示。 */
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > button:only-child { flex: 0 0 auto; min-width: 128px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]):not(:disabled) { flex-grow: 1.6; border-color: var(--dialog-primary) !important; background: var(--dialog-primary) !important; color: #fff !important; box-shadow: 0 3px 8px color-mix(in srgb, var(--dialog-primary) 12%, transparent); }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]):disabled { flex-grow: 1.6; border-color: var(--dialog-border) !important; background: var(--dialog-row) !important; color: var(--mobile-muted) !important; box-shadow: none !important; opacity: .78; }
+/* 页脚只有一个按钮（包含前面有共 N 条等统计 span 的情况）时不再拉伸成整行巨条，右对齐紧凑展示。 */
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > button:only-of-type { flex: 0 0 auto; min-width: 112px; margin-left: auto; }
 /* 弹层正文里的功能页脚（回收站关闭栏等 footer 元素）会命中通用页脚规则，其底部安全区同样交给 backdrop 预留。 */
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .recycle-bin-foot { padding: 10px 16px 10px; }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-dns-body { display: grid; gap: 8px; padding: 0; overflow: visible; }

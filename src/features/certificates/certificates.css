@@ -259,8 +259,8 @@ body:has(.mobile-shell) .certificate-page .certificate-summary > div { padding: 
 body:has(.mobile-shell) .certificate-page .certificate-panel:not(.baota-certificate-manager) .certificate-toolbar { display: flex; gap: 8px; padding: 10px; }
 body:has(.mobile-shell) .certificate-page .certificate-panel:not(.baota-certificate-manager) .certificate-toolbar > input { flex-basis: 100%; height: 44px; }
 body:has(.mobile-shell) .certificate-page .certificate-source-filter { flex: 1; gap: 8px; }
-body:has(.mobile-shell) .certificate-page .certificate-source-filter > select { flex: 1; width: 0; min-height: 44px; }
-body:has(.mobile-shell) .certificate-page .certificate-toolbar > button { min-height: 44px; }
+body:has(.mobile-shell) .certificate-page .certificate-source-filter > select { flex: 1; width: 0; height: 44px; min-height: 44px; border-radius: 8px; }
+body:has(.mobile-shell) .certificate-page .certificate-toolbar > button { height: 44px; min-height: 44px; padding: 0 12px; border-radius: 8px; }
 
 .certificate-toolbar > .certificate-search { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; min-width: 0; max-width: 520px; height: 32px; padding: 0 10px; border: 1px solid var(--jb-border-strong); border-radius: 4px; background: var(--jb-input); color: var(--jb-muted); }
 .certificate-toolbar > .certificate-search > svg { flex-shrink: 0; }
@@ -296,6 +296,34 @@ body:has(.mobile-shell) .certificate-page td[data-label="状态"] { grid-column:
 body:has(.mobile-shell) .certificate-page td[data-label="域名"] { padding-right: 65px !important; }
 body:has(.mobile-shell) .certificate-page .certificate-panel:not(.baota-certificate-manager) .certificate-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding-top: 10px; border-top: 1px solid var(--mobile-border); }
 body:has(.mobile-shell) .certificate-page .certificate-panel:not(.baota-certificate-manager) .certificate-actions button { width: 100%; height: 44px; min-height: 44px; justify-content: center; }
+
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-toolbar > svg { flex: 0 0 auto; color: var(--mobile-muted); }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-toolbar > select { flex: 1 1 0; min-width: 0; max-width: none; height: 44px; min-height: 44px; border-radius: 8px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-https-filter { flex: 0 0 auto; gap: 6px; height: 44px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-https-filter select { width: 72px; min-width: 72px; height: 44px; min-height: 44px; border-radius: 8px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-toolbar > input { flex: 1 1 100%; width: 100%; min-width: 0; height: 44px; min-height: 44px; padding: 0 12px; border-radius: 8px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-toolbar > button { flex: 0 0 auto; height: 44px; min-height: 44px; padding: 0 14px; border-radius: 8px; }
+body:has(.mobile-shell) .certificate-page .certificate-expiry-summary { gap: 6px; padding: 10px 12px; }
+body:has(.mobile-shell) .certificate-page .certificate-expiry-summary > span { font-size: 12px; white-space: nowrap; }
+body:has(.mobile-shell) .certificate-page .certificate-expiry-summary button { min-height: 34px; height: 34px; padding: 0 10px; border-radius: 8px; background: var(--mobile-surface); font-size: 12px; }
+body:has(.mobile-shell) .certificate-page .certificate-expiry-summary button[aria-pressed="true"] { border-color: var(--mobile-accent-border); background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); font-weight: 600; }
+body.theme-light:has(.mobile-shell) .certificate-page .baota-certificate-manager .expiry-warning { color: #b45309; }
+body.theme-dark:has(.mobile-shell) .certificate-page .baota-certificate-manager .expiry-warning { color: #f4c15f; }
+body:has(.mobile-shell) .certificate-page .certificate-expiry-summary small { flex: 1 0 100%; margin-left: 0; font-size: 11px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .table-wrap { overflow: visible; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .table-wrap table,
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .table-wrap tbody { display: block; width: 100%; min-width: 0 !important; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-bottom: 1px solid var(--mobile-border); }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager tbody td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager td[data-label="站点"],
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager td[data-label="操作"] { grid-column: 1 / -1; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager td[data-label]::before { display: block; margin-bottom: 4px; content: attr(data-label); color: var(--mobile-muted); font-size: 11.5px; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager td[data-label="站点"]::before,
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager td[data-label="操作"]::before { display: none; }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--mobile-border); }
+body:has(.mobile-shell) .certificate-page .baota-certificate-manager .certificate-actions button { flex: 1 1 auto; min-height: 40px; height: 40px; padding: 0 10px; justify-content: center; }
 
 .baota-domain-filters .baota-domain-consistency-filter.provider-filter-wrap{display:flex;min-width:0}
 .baota-domain-filters .baota-domain-consistency-filter .account-provider-filter-toggle{box-sizing:border-box;flex:1;min-width:0;height:30px;min-height:30px;padding:0 8px;border:1px solid var(--jb-border-strong);border-radius:4px;background:var(--jb-input);color:var(--jb-text);font-size:12px}

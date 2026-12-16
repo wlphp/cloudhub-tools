@@ -490,29 +490,6 @@ export function EgressMonitorDialog({
       sizeStorageKey="ip-egress-monitor"
       className="ip-monitor-dialog"
       onClose={onClose}
-      headerActions={
-        <>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={onRefresh}
-            title="刷新最新监测数据"
-          >
-            <RefreshCw size={14} className={busy ? "ip-spin" : ""} aria-hidden="true" />
-            刷新
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || snapshot.probing}
-            onClick={() => void onProbeNow()}
-          >
-            <Activity size={14} className={snapshot.probing ? "ip-spin" : ""} aria-hidden="true" />
-            {snapshot.probing ? "正在探测..." : "立即检测"}
-          </button>
-        </>
-      }
       footer={
         <div className="ip-monitor-footer">
           <span className="muted">
@@ -529,7 +506,7 @@ export function EgressMonitorDialog({
       <div className="ip-monitor-body">
         {/* 1. 策略配置与运行开关条 */}
         <section className="ip-monitor-strategy" aria-label="监测策略配置">
-          <div className="ip-monitor-strategy-row">
+          <div className="ip-monitor-strategy-actions">
             <button
               type="button"
               className={cfg.enabled ? "primary ip-monitor-toggle active" : "secondary ip-monitor-toggle"}
@@ -539,6 +516,27 @@ export function EgressMonitorDialog({
               {cfg.enabled ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
               {cfg.enabled ? "停止监测" : "开启监测"}
             </button>
+            <button
+              type="button"
+              className="primary ip-monitor-toggle"
+              disabled={busy || snapshot.probing}
+              onClick={() => void onProbeNow()}
+            >
+              <Activity size={14} className={snapshot.probing ? "ip-spin" : ""} aria-hidden="true" />
+              {snapshot.probing ? "正在探测..." : "立即检测"}
+            </button>
+            <button
+              type="button"
+              className="secondary ip-monitor-toggle"
+              disabled={busy}
+              onClick={onRefresh}
+              title="刷新最新监测数据"
+            >
+              <RefreshCw size={14} className={busy ? "ip-spin" : ""} aria-hidden="true" />
+              刷新
+            </button>
+          </div>
+          <div className="ip-monitor-strategy-row">
 
             <label className="ip-monitor-field">
               <span>检测频率</span>
@@ -867,8 +865,8 @@ export function EgressMonitorDialog({
                 <tbody>
                   {filteredLogs.map((row) => (
                     <tr key={row.id} className={row.changed ? "is-changed" : ""}>
-                      <td className="ip-monitor-col-time">{formatDateTime(row.checkedAt)}</td>
-                      <td>
+                      <td className="ip-monitor-col-time" data-label="检测时间">{formatDateTime(row.checkedAt)}</td>
+                      <td data-label="国内出口">
                         {row.domesticIp ? (
                           <div className="ip-monitor-cell-ip">
                             <button
@@ -890,7 +888,7 @@ export function EgressMonitorDialog({
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="国外出口">
                         {row.overseasIp ? (
                           <div className="ip-monitor-cell-ip">
                             <button
@@ -912,13 +910,13 @@ export function EgressMonitorDialog({
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td className="ip-monitor-col-num">
+                      <td className="ip-monitor-col-num" data-label="节点">
                         {row.okCount}/{row.totalCount}
                       </td>
-                      <td className="ip-monitor-col-num">
+                      <td className="ip-monitor-col-num" data-label="耗时">
                         {row.avgLatencyMs != null ? `${row.avgLatencyMs} ms` : "—"}
                       </td>
-                      <td>
+                      <td data-label="状态">
                         <div className="ip-monitor-badges">
                           {row.changed && <span className="ip-monitor-pill changed">IP 变化</span>}
                           <span className={`ip-monitor-pill ${row.status}`}>

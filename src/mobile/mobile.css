@@ -2686,7 +2686,7 @@ body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-mod
   border-radius: 8px;
 }
 
-body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size), textarea) {
+body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search, .ip-monitor-search, .ip-lookup-input-box, .ip-lookup-search-box, .server-search, .security-manager-search, .oss-browser-search) input), select:not(.pagination-size), textarea) {
   max-width: 100%;
   border-color: var(--mobile-border);
   border-radius: 8px;
@@ -2694,7 +2694,7 @@ body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-mod
   color: var(--mobile-text);
 }
 
-body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search) input), select:not(.pagination-size)) {
+body:has(.mobile-shell) :is(dialog[open], [role="dialog"], .modal, .resource-modal, .mobile-account-form, .mobile-cert-request, .auth-dialog, .codex-dialog, .codex-log-dialog, .flow-dialog, .frp-modal, .ai-workbench, .ai-asset-note-dialog, .ai-config-dialog, .certificate-dialog, .certificate-source-dialog, .certificate-domains-dialog, .sync-transfer-qr-dialog, .export-selection-dialog, .security-group-modal, .terminal-quick-dialog, .managed-group-edit-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not(.pagination-jump-input):not(:is(.mobile-account-search, .mobile-searchable-filter-search, .mobile-more-search, .ip-monitor-search, .ip-lookup-input-box, .ip-lookup-search-box, .server-search, .security-manager-search, .oss-browser-search) input), select:not(.pagination-size)) {
   min-height: 44px;
 }
 
@@ -3597,7 +3597,7 @@ body.theme-light .mobile-shell { background: var(--mobile-bg); }
 body.theme-light .mobile-header { background: var(--mobile-surface); border-bottom-color: var(--mobile-border); }
 body.theme-light .mobile-brand-icon { background: var(--mobile-accent-soft); border: 1px solid var(--mobile-accent-border); color: var(--mobile-accent); }
 body.theme-light .mobile-page-title p { color: var(--mobile-accent); }
-body.theme-light .mobile-primary { border-color: var(--mobile-accent-border); background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); }
+body.theme-light .mobile-primary:not(:disabled) { border-color: var(--mobile-accent-border); background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); }
 body.theme-light .mobile-primary:hover:not(:disabled) { background: var(--mobile-accent-hover); }
 body.theme-light .mobile-icon-button { background: var(--mobile-surface); color: var(--mobile-muted); }
 body.theme-light .mobile-security-note { border-color: var(--mobile-accent-border); background: #fffaf4; }
@@ -3620,9 +3620,9 @@ body.theme-light .mobile-shell .mobile-network-settings button.primary:hover:not
 body.theme-light .mobile-resource-stats strong { color: var(--mobile-accent); }
 body.theme-light .mobile-server-tabs button.active::after { background: var(--mobile-accent); }
 body.theme-light .mobile-network-settings .network-pool-item.is-selected { border-color: var(--mobile-accent); }
-/* 页面与挂载到 body 的公共弹层使用同一套浅橙主操作。 */
+/* 页面与挂载到 body 的公共弹层使用同一套浅橙主操作，禁用态不强行套用强调色。 */
 body.theme-light:has(.mobile-shell) :is(.mobile-shell, [role="dialog"], .modal, .mobile-modal-backdrop, .shared-dialog-backdrop)
-  :is(button.primary, button.mobile-submit, button.auth-primary, button.ai-primary, button.layui-btn-normal) {
+  :is(button.primary, button.mobile-submit, button.auth-primary, button.ai-primary, button.layui-btn-normal):not(:disabled) {
   border-color: var(--mobile-accent-border) !important;
   background: var(--mobile-accent-soft) !important;
   color: var(--mobile-accent-strong) !important;
@@ -3779,6 +3779,17 @@ body.theme-light:has(.mobile-shell) :is(.mobile-shell, [role="dialog"], .modal, 
 }
 .mobile-shell .mobile-panel-card .mobile-panel-identity { margin: 8px 0 0; }
 .mobile-shell .mobile-panel-card .mobile-panel-url { margin: 0 0 6px; font-size: var(--mobile-fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+body:has(.mobile-shell) .ip-location-row { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; }
+body:has(.mobile-shell) .ip-location-summary { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; font-size: var(--mobile-fs-meta); }
+body:has(.mobile-shell) .ip-location-result { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; color: var(--mobile-text); }
+body:has(.mobile-shell) .ip-location-result > svg { flex: 0 0 auto; color: var(--mobile-accent); }
+body:has(.mobile-shell) .ip-location-action { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 26px; padding: 2px 7px; border: 1px solid var(--mobile-accent-border); border-radius: 6px; background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); font: inherit; font-size: var(--mobile-fs-meta); font-weight: 500; line-height: 1.3; cursor: pointer; box-shadow: none; }
+body:has(.mobile-shell) .ip-location-action:hover:not(:disabled),
+body:has(.mobile-shell) .ip-location-action:active:not(:disabled) { background: var(--mobile-accent-hover); }
+body:has(.mobile-shell) .ip-location-action:disabled { opacity: .65; cursor: wait; }
+body:has(.mobile-shell) .ip-location-action:focus-visible,
+body:has(.mobile-shell) .ip-location-dialog .ip-location-raw > summary:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: 2px; }
+body:has(.mobile-shell) .ip-location-error { color: var(--mobile-danger); overflow-wrap: anywhere; font-size: var(--mobile-fs-meta); }
 .mobile-shell .mobile-panel-card .ip-location-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; margin: 0 0 8px; }
 .mobile-shell .mobile-panel-card .ip-location-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; font-size: var(--mobile-fs-body); }
 .mobile-shell .mobile-panel-card .ip-location-result { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; color: var(--mobile-text); }
@@ -3857,7 +3868,6 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
 
 /* 保留紧凑内容密度，主操作使用完整触控区与统一的主题反馈。 */
 .mobile-shell .mobile-primary,
-.mobile-shell .mobile-empty .mobile-primary,
 .mobile-shell .mobile-page-title .mobile-primary,
 .mobile-shell .mobile-account-actions .mobile-primary,
 .mobile-shell .mobile-resource-inline-actions .mobile-primary {
@@ -3867,6 +3877,20 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
   border-color: var(--mobile-accent-border);
   background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-empty .mobile-primary:not(:disabled),
+body.theme-light .mobile-shell .mobile-empty .mobile-primary:not(:disabled) {
+  min-height: 42px;
+  padding-inline: 16px;
+  border-color: var(--mobile-accent);
+  border-radius: 9px;
+  background: var(--mobile-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.mobile-shell .mobile-empty .mobile-primary:hover:not(:disabled),
+body.theme-light .mobile-shell .mobile-empty .mobile-primary:hover:not(:disabled) {
+  background: var(--mobile-accent-strong);
 }
 .mobile-shell .mobile-primary:hover:not(:disabled) { background: var(--mobile-accent-hover); }
 .mobile-shell .mobile-icon-button,
@@ -4806,16 +4830,29 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
 .mobile-about-layout .mobile-about-update-copy small { grid-column: 1 / -1; grid-row: 2; font-size: var(--mobile-fs-body); line-height: 1.6; }
 .mobile-about-layout .mobile-about-update > :is(progress, details, small) { grid-column: 1 / -1; }
 .mobile-about-layout .mobile-update-buttons { display: flex; grid-column: 2; grid-row: 1; width: auto; min-width: 0; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.mobile-about-layout .mobile-update-buttons button { flex: 0 0 auto; width: max-content; min-width: max-content; max-width: 100%; min-height: 44px; margin: 0; padding: 0 12px; border: 1px solid var(--mobile-border); border-radius: 6px; box-shadow: none; font-size: var(--mobile-fs-control); font-weight: 500; white-space: nowrap; }
-.mobile-about-layout .mobile-update-buttons button:not(.mobile-primary) { background: var(--mobile-surface); color: var(--mobile-text); }
-.mobile-about-layout .mobile-update-buttons button.mobile-primary { border-color: var(--mobile-accent-strong); background: var(--mobile-accent-strong); color: #fff; }
+.mobile-about-layout .mobile-update-buttons button { flex: 0 0 auto; width: max-content; min-width: max-content; max-width: 100%; min-height: 38px; height: 38px; margin: 0; padding: 0 14px; border: 1px solid var(--mobile-border); border-radius: 9px; box-shadow: none; font-size: var(--mobile-fs-control); font-weight: 600; white-space: nowrap; }
+.mobile-about-layout .mobile-update-buttons button:not(.mobile-primary) { border-color: var(--mobile-accent-border); background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); }
+.mobile-about-layout .mobile-update-buttons button:not(.mobile-primary):only-child { border-color: var(--mobile-accent); background: var(--mobile-accent); color: #fff; }
+.mobile-about-layout .mobile-update-buttons button:not(.mobile-primary):only-child:hover:not(:disabled) { border-color: var(--mobile-accent-strong); background: var(--mobile-accent-strong); }
+.mobile-about-layout .mobile-update-buttons button:not(.mobile-primary):not(:only-child):hover:not(:disabled) { background: var(--mobile-accent-hover); }
+.mobile-about-layout .mobile-update-buttons button.mobile-primary,
+body.theme-light .mobile-about-layout .mobile-update-buttons button.mobile-primary { border-color: var(--mobile-accent) !important; background: var(--mobile-accent) !important; color: #fff !important; }
+.mobile-about-layout .mobile-update-buttons button.mobile-primary:hover:not(:disabled),
+body.theme-light .mobile-about-layout .mobile-update-buttons button.mobile-primary:hover:not(:disabled) { border-color: var(--mobile-accent-strong) !important; background: var(--mobile-accent-strong) !important; }
 .mobile-about-layout .mobile-update-buttons button:disabled { opacity: .58; }
+.mobile-about-layout .update-source-control { padding: 10px 0 2px; }
+.mobile-about-layout .update-source-toolbar { gap: 8px; }
+.mobile-about-layout .update-source-toolbar select { height: 38px; min-height: 38px; border-radius: 9px; border-color: var(--mobile-border); background: var(--mobile-surface); color: var(--mobile-text); }
+.mobile-about-layout .update-source-control .update-source-open { height: 38px; min-height: 38px; padding: 0 13px; border-color: var(--mobile-accent-border); border-radius: 9px; background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); font-size: var(--mobile-fs-control); font-weight: 600; }
+.mobile-about-layout .update-source-control .update-source-open:hover:not(:disabled) { background: var(--mobile-accent-hover); border-color: var(--mobile-accent); }
 .mobile-about-layout .mobile-about-platform { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 14px; border-radius: 10px; }
 .mobile-about-layout .mobile-about-platform-icon { width: 36px; height: 36px; border: 0; border-radius: 8px; }
 .mobile-about-layout .mobile-about-platform-copy small { font-size: var(--mobile-fs-body); }
-.mobile-about-layout .mobile-about-platform-action { min-height: 44px; margin: 0; padding: 0 12px; border: 1px solid var(--mobile-border); border-radius: 6px; background: var(--mobile-surface); font-size: var(--mobile-fs-body); font-weight: 500; }
+.mobile-about-layout .mobile-about-platform-action { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; height: 38px; margin: 0; padding: 0 13px; border: 1px solid var(--mobile-accent-border); border-radius: 9px; background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); font-size: var(--mobile-fs-control); font-weight: 600; text-decoration: none; }
+.mobile-about-layout .mobile-about-platform-action:hover { background: var(--mobile-accent-hover); border-color: var(--mobile-accent); }
 .mobile-about-layout .mobile-about-links { grid-template-columns: minmax(0,1fr); gap: 0; overflow: hidden; border: 1px solid var(--mobile-border); border-radius: 10px; background: var(--mobile-surface); }
 .mobile-about-layout .mobile-about-links a { min-height: 48px; padding: 0 14px; gap: 10px; border: 0; border-radius: 0; font-size: var(--mobile-fs-control); }
+.mobile-about-layout .mobile-about-links a > svg:first-child { color: var(--mobile-accent-strong); }
 .mobile-about-layout .mobile-about-links a + a { border-top: 1px solid var(--mobile-border); }
 .mobile-about-layout :is(.mobile-about-platform-action, .mobile-about-links a):active { background: var(--mobile-raised); }
 .mobile-about-layout :is(.mobile-about-platform-action, .mobile-about-links a):focus-visible { outline: 2px solid var(--mobile-accent); outline-offset: -3px; }
@@ -5079,8 +5116,10 @@ body:has(.mobile-shell) .shared-more-menu > button:hover:not(:disabled) { backgr
 body:has(.mobile-shell) .shared-more-menu .shared-more-icon { display: inline-flex; color: var(--mobile-muted); }
 .mobile-shell .mobile-panel-card .mobile-panel-actions > button.primary,
 body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button.primary { border-color: var(--mobile-accent) !important; background: var(--mobile-accent) !important; color: #fff !important; }
-.mobile-shell .mobile-panel-card .mobile-panel-actions > button.panel-reboot-button,
-body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button.panel-reboot-button { border-color: color-mix(in srgb,#d7a33f 38%,var(--mobile-border)) !important; background: color-mix(in srgb,#d7a33f 10%,var(--mobile-surface)) !important; color: #a66a08 !important; }
+.mobile-shell .mobile-panel-card .mobile-panel-actions > button.panel-reboot-button:not(:disabled) { border-color: color-mix(in srgb,#d7a33f 38%,var(--mobile-border)) !important; background: color-mix(in srgb,#d7a33f 10%,var(--mobile-surface)) !important; color: #f4c15f !important; }
+body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button.panel-reboot-button:not(:disabled) { border-color: color-mix(in srgb,#d7a33f 38%,var(--mobile-border)) !important; background: color-mix(in srgb,#d7a33f 10%,var(--mobile-surface)) !important; color: #9a5b04 !important; }
+.mobile-shell .mobile-panel-card .mobile-panel-actions > button.panel-reboot-button:disabled,
+body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button.panel-reboot-button:disabled { border-color: var(--mobile-border) !important; background: var(--mobile-raised) !important; color: var(--mobile-muted) !important; }
 .mobile-shell .mobile-panel-card .mobile-panel-actions > button.primary:hover:not(:disabled) { background: var(--mobile-accent-hover) !important; }
 .mobile-shell .mobile-panel-card .mobile-panel-actions > button:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -5954,8 +5993,8 @@ body.theme-light .mobile-shell .mobile-panel-card .mobile-panel-actions > button
 }
 .mobile-shell .mobile-panel-card > .mobile-panel-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px;
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   margin: 0;
   padding: 8px 10px;
   border-top: 1px solid var(--mobile-border);
@@ -5966,11 +6005,11 @@ body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > butt
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   min-height: 36px;
   height: 36px;
-  padding: 0 10px;
+  padding: 0 4px;
   border: 1px solid var(--mobile-border);
   border-radius: 8px;
   background: var(--mobile-surface);
@@ -6260,6 +6299,14 @@ body.theme-light .mobile-shell .mobile-panel-card > .mobile-panel-actions > butt
   font-size: var(--mobile-fs-h1);
   font-weight: 600;
 }
+.mobile-shell .plugin-page-host > .plugin-page-head:has(.ip-monitor-head-entry) {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.mobile-shell .plugin-page-host > .plugin-page-head:has(.ip-monitor-head-entry) > h1 {
+  text-align: left;
+  font-size: 17px;
+}
 .mobile-shell .plugin-page-host > .plugin-page-head > .plugin-page-head-extra {
   grid-column: 3;
   grid-row: 1;
@@ -6302,12 +6349,18 @@ body:has(.mobile-shell) .shared-context-menu > button {
   min-height: 36px;
   padding: 0 8px;
 }
-.mobile-shell .mobile-flow-page .flow-toolbar-actions > button.primary {
+body:has(.mobile-shell) .mobile-shell .mobile-flow-page .flow-toolbar-actions > button.primary:not(:disabled) {
   border-color: var(--mobile-accent) !important;
   background: var(--mobile-accent) !important;
   color: #fff !important;
   font-weight: 600;
   box-shadow: none;
+}
+body:has(.mobile-shell) .mobile-shell .mobile-flow-page .flow-toolbar-actions > button.primary:disabled {
+  border-color: var(--mobile-border) !important;
+  background: var(--mobile-raised) !important;
+  color: var(--mobile-muted) !important;
+  opacity: 1;
 }
 .mobile-shell .mobile-flow-page .flow-group-tabs {
   display: flex;
@@ -6404,17 +6457,31 @@ body:has(.mobile-shell) .shared-context-menu > button {
 }
 .mobile-shell .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-btn {
   width: 100%;
-  min-height: 38px;
+  min-height: 44px;
+  height: 44px;
+  border-radius: 9px;
   justify-content: center;
+}
+.mobile-shell .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-btn:last-child:nth-child(even),
+.mobile-shell .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-submode-group,
+.mobile-shell .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-segmented {
+  grid-column: 1 / -1;
 }
 .mobile-shell .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-checkbox {
   grid-column: 1 / -1;
 }
-.mobile-shell .mail-toolbar-actions > button.primary {
+body:has(.mobile-shell) .mobile-shell .mail-toolbar-actions > button.primary:not(:disabled) {
   border-color: var(--mobile-accent) !important;
   background: var(--mobile-accent) !important;
   color: #fff !important;
   font-weight: 600;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .mobile-shell .mail-toolbar-actions > button.primary:disabled {
+  border-color: var(--mobile-border) !important;
+  background: var(--mobile-raised) !important;
+  color: var(--mobile-muted) !important;
+  opacity: 0.72;
   box-shadow: none !important;
 }
 .mobile-shell .cloud-sync-section .cloud-sync-list-heading {
@@ -6445,4 +6512,1140 @@ body:has(.mobile-shell) .shared-context-menu > button {
   background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong);
   font-weight: 500;
+}
+
+/* 手机端「云账号」页视觉重构：紧凑工具栏、圆润产品徽章、结构化资产与余额区、安全组快捷入口 */
+.mobile-shell .mobile-accounts-quickbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 3px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-accounts-quick-btn {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-body);
+  font-weight: 500;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mobile-text) 6%, transparent);
+}
+.mobile-shell .mobile-accounts-quick-btn:hover:not(:disabled) {
+  border-color: var(--mobile-border);
+}
+.mobile-shell .mobile-accounts-quick-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--mobile-accent-soft) 55%, var(--mobile-surface));
+  border-color: var(--mobile-accent-border);
+  color: var(--mobile-accent-strong);
+}
+
+.mobile-shell .mobile-account-swipe-card {
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mobile-text) 4%, transparent);
+}
+.mobile-shell .mobile-account-swipe-main > .mobile-account-select {
+  gap: 10px;
+  padding: 12px 12px 10px;
+}
+.mobile-shell .mobile-account-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-name-row > strong {
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--mobile-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-account-status-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.mobile-shell .mobile-account-products {
+  gap: 5px;
+  margin-left: 8px;
+}
+.mobile-shell .mobile-account-product {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-raised) 82%, var(--mobile-surface));
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1;
+}
+.mobile-shell .mobile-account-product strong {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-account-product:active {
+  background: var(--mobile-accent-soft);
+  border-color: var(--mobile-accent-border);
+}
+
+.mobile-shell .mobile-account-finance-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--mobile-border) 68%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--mobile-raised) 74%, var(--mobile-surface));
+}
+.mobile-shell .mobile-account-finance-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  align-items: center;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-finance-item {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.mobile-shell .mobile-account-finance-item + .mobile-account-finance-item {
+  padding-left: 12px;
+  border-left: 1px solid var(--mobile-border);
+}
+.mobile-shell .mobile-account-finance-item em {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-account-finance-item strong {
+  font-size: 13.5px;
+  line-height: 1.3;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-account-finance-item strong.is-enabled {
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+.mobile-shell .mobile-account-finance-item strong.is-muted {
+  color: var(--mobile-muted);
+  font-weight: 500;
+}
+.mobile-shell .mobile-account-balance-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-width: 34px;
+  height: 32px;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 8px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-account-balance-refresh svg {
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-account-balance-refresh:active:not(:disabled) {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+}
+.mobile-shell .mobile-account-balance-refresh:active:not(:disabled) svg {
+  color: var(--mobile-accent-strong);
+}
+
+.mobile-shell .mobile-account-details-panel .mobile-account-product-details dl > div.is-security {
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 28%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-accent-soft) 55%, var(--mobile-raised));
+}
+.mobile-shell .mobile-account-details-panel .mobile-account-product-details dl > div.is-security dt button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+.mobile-shell .mobile-account-details-panel .mobile-account-product-details dl > div.is-security dd {
+  color: var(--mobile-accent-strong);
+}
+
+@media (max-width: 359px) {
+  .mobile-shell .mobile-account-card-bar { flex-wrap: wrap; }
+  .mobile-shell .mobile-account-inline-actions { width: 100%; justify-content: flex-end; }
+  .mobile-shell .mobile-account-balance-refresh { width: 32px; padding: 0; }
+  .mobile-shell .mobile-account-balance-refresh > span { display: none; }
+}
+
+/* 手机端账号安全组列表弹窗与规则弹窗适配 */
+body:has(.mobile-shell) .account-sg-dialog .modal-head .dialog-header-actions > button.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 68px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 11px;
+  gap: 5px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 8px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-panel {
+  display: grid;
+  gap: 10px;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-toolbar-right {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-toolbar-right select {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 9px;
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-body);
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-toolbar-right .server-search {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  border-radius: 9px;
+  background: var(--mobile-bg);
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-toolbar-right .server-search > input {
+  min-height: 0;
+  height: 100%;
+  font-size: var(--mobile-fs-body);
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table {
+  display: block;
+  width: 100%;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table thead {
+  display: none;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table tbody {
+  display: grid;
+  gap: 10px;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding: 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table tbody tr:hover td {
+  background: transparent;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td {
+  width: auto !important;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  text-align: left !important;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="安全组名称"] {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-name-btn {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="操作"] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-action-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 11px;
+  border-color: color-mix(in srgb, var(--mobile-accent) 34%, var(--mobile-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mobile-accent-soft) 68%, var(--mobile-surface));
+  color: var(--mobile-accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="ID"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-id-cell {
+  max-width: 100%;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="描述"],
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="创建时间"] {
+  grid-column: 1 / -1;
+  max-width: none;
+  white-space: normal;
+  text-overflow: clip;
+}
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td:not([data-label="安全组名称"]):not([data-label="操作"]):not([data-label="ID"])::before {
+  content: attr(data-label) "：";
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 11px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-group-main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-group-main > label {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0 !important;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.security-group-manager .security-manager-group-main > label > select {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  max-width: 100%;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 9px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-group-main > span {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .security-group-manager .security-egress-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  width: 100%;
+  margin-left: 0;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 9px;
+  background: var(--mobile-surface);
+  font-size: 12px;
+}
+body:has(.mobile-shell) .security-group-manager .security-direction-tabs {
+  gap: 20px;
+  margin-bottom: 12px;
+}
+body:has(.mobile-shell) .security-group-manager .security-direction-tabs button {
+  padding: 9px 2px;
+  font-weight: 600;
+}
+body:has(.mobile-shell) .security-group-manager .security-direction-tabs button[aria-selected="true"] {
+  color: var(--mobile-accent-strong);
+  border-bottom-color: var(--mobile-accent);
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-tools > button {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 9px !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-tools > button.primary:not(:disabled) {
+  border-color: var(--mobile-accent) !important;
+  background: var(--mobile-accent) !important;
+  color: #fff !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-tools > button.primary:disabled {
+  border-color: var(--mobile-border) !important;
+  background: var(--mobile-raised) !important;
+  color: var(--mobile-muted) !important;
+  opacity: 0.78 !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-tools > button.secondary {
+  border-color: var(--mobile-border) !important;
+  background: var(--mobile-surface) !important;
+  color: var(--mobile-text) !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-filter {
+  display: flex;
+  flex: 1 1 260px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.security-group-manager .security-manager-filter > select {
+  flex: 0 0 108px;
+  width: 108px !important;
+  min-width: 96px;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 8px !important;
+  border: 1px solid var(--mobile-border) !important;
+  border-radius: 9px !important;
+  background: var(--mobile-surface) !important;
+  color: var(--mobile-text) !important;
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-search.security-manager-search {
+  flex: 1 1 140px !important;
+  width: auto !important;
+  min-width: 110px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--mobile-border) !important;
+  border-radius: 9px !important;
+  background: var(--mobile-surface) !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-icon-button {
+  flex: 0 0 38px;
+  width: 38px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  border: 1px solid var(--mobile-border) !important;
+  border-radius: 9px !important;
+  background: var(--mobile-surface) !important;
+  color: var(--mobile-text) !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-error {
+  margin: 0 0 10px;
+  border-radius: 8px;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  min-height: 0;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table {
+  display: block;
+  width: 100%;
+  min-width: 0 !important;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table thead {
+  display: none;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table tbody {
+  display: grid;
+  gap: 8px;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table tbody tr:has(> .security-table-empty) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 18px 12px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table :is(th, td) {
+  display: block;
+  min-width: 0;
+  padding: 0 !important;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td.security-table-empty {
+  grid-column: 1 / -1;
+  width: auto !important;
+  height: auto;
+  padding: 18px 12px !important;
+  text-align: center !important;
+  white-space: normal;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="选择"] {
+  grid-column: 1;
+  grid-row: 1;
+  width: auto;
+  text-align: left;
+  align-self: center;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="策略"] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="源地址"],
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="目的地址"],
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="描述"],
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="操作"] {
+  grid-column: 1 / -1;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="描述"] {
+  max-width: none;
+  white-space: normal;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label]:not([data-label="选择"]):not([data-label="策略"]):not([data-label="操作"])::before {
+  content: attr(data-label) "：";
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+}
+body:has(.mobile-shell) .security-group-manager .security-rules-table td[data-label="操作"] {
+  padding-top: 6px !important;
+  border-top: 1px solid var(--mobile-border);
+}
+body:has(.mobile-shell) .security-group-manager .security-rule-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+body:has(.mobile-shell) .security-group-manager .security-text-button {
+  min-height: 30px;
+  padding: 2px 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .security-group-manager .security-text-button:disabled {
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .security-group-manager .security-capability-details {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 9px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .security-group-manager .security-manager-total {
+  align-self: center;
+}
+body:has(.mobile-shell) .security-rule-editor .security-segments button {
+  appearance: none;
+  border-radius: 6px;
+}
+@media (max-width: 599px) {
+  body:has(.mobile-shell) .security-group-manager .security-manager-tools {
+    width: 100%;
+  }
+  body:has(.mobile-shell) .security-group-manager .security-manager-tools > button {
+    flex: 1 1 auto;
+  }
+  body:has(.mobile-shell) .security-group-manager .security-manager-filter {
+    flex: 1 1 100%;
+  }
+}
+
+/* 手机端「流量出口 IP 实时监测」弹层统一视觉：去除浏览器默认立体边、修单层搜索框、重排网格与移动端日志卡 */
+body:has(.mobile-shell) .ip-monitor-dialog {
+  width: min(760px, calc(100vw - 24px));
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-strategy {
+  gap: 10px;
+  padding: 12px;
+  border-radius: 11px;
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-strategy-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-toggle {
+  appearance: none;
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-style: solid !important;
+  border-width: 1px !important;
+  border-radius: 9px !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-toggle.primary:not(.active) {
+  border-color: var(--dialog-primary, #ea580c) !important;
+  background: var(--dialog-primary, #ea580c) !important;
+  color: #fff !important;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-toggle.primary.active {
+  border-color: var(--mobile-accent-border) !important;
+  background: var(--mobile-accent-soft) !important;
+  color: var(--mobile-accent-strong) !important;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-toggle.secondary {
+  border-color: var(--mobile-border) !important;
+  background: var(--mobile-surface) !important;
+  color: var(--mobile-text) !important;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-strategy-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px 10px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-field span {
+  font-size: 11.5px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.ip-monitor-dialog .ip-monitor-field select {
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 8px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-kpi {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-kpi-sub {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.4;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-charts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-panel {
+  padding: 12px;
+  border-radius: 11px;
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-chip-group {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-chip {
+  appearance: none;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-chip.active {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-logs-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-search {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 9px;
+  background: var(--mobile-bg);
+  box-sizing: border-box;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-search:focus-within {
+  border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 18%, transparent);
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-search > svg {
+  flex: 0 0 auto;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-search input,
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-search input:focus {
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 13px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-logs-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-logs-actions :is(.secondary, .danger) {
+  appearance: none;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-style: solid !important;
+  border-width: 1px !important;
+  border-color: var(--mobile-border) !important;
+  border-radius: 8px !important;
+  background: var(--mobile-raised) !important;
+  color: var(--mobile-text) !important;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-logs-actions .danger {
+  border-color: color-mix(in srgb, var(--mobile-danger) 42%, var(--mobile-border)) !important;
+  background: color-mix(in srgb, var(--mobile-danger) 12%, var(--mobile-surface)) !important;
+  color: var(--mobile-danger) !important;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table-wrap {
+  border-color: var(--mobile-border);
+  border-radius: 9px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer > button.secondary {
+  appearance: none;
+  flex: 0 0 auto;
+  min-width: 84px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--mobile-border) !important;
+  border-radius: 9px !important;
+  background: var(--mobile-raised) !important;
+  color: var(--mobile-text) !important;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+@media (max-width: 639px) {
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-strategy-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-field {
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-logs-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-logs-actions {
+    width: 100%;
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table-wrap {
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table {
+    display: block;
+    width: 100%;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table thead {
+    display: none;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table tbody {
+    display: grid;
+    gap: 8px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--mobile-border);
+    border-radius: 10px;
+    background: var(--mobile-raised);
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table tbody td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="检测时间"] {
+    grid-column: 1;
+    grid-row: 1;
+    color: var(--mobile-muted);
+    font-size: 11.5px;
+    align-self: center;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="状态"] {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="国内出口"],
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="国外出口"] {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="国内出口"]::before,
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="国外出口"]::before,
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="节点"]::before,
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="耗时"]::before {
+    content: attr(data-label) "：";
+    flex: 0 0 auto;
+    color: var(--mobile-muted);
+    font-size: 11.5px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-cell-sub {
+    max-width: 100%;
+    white-space: normal;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="节点"] {
+    grid-column: 1;
+    font-size: 12px;
+  }
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-table td[data-label="耗时"] {
+    grid-column: 2;
+    justify-self: end;
+    font-size: 12px;
+  }
+}
+@media (max-width: 439px) {
+  body:has(.mobile-shell) .ip-monitor-dialog .ip-monitor-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 域名 / 对象存储 / 云数据库 / Redis 结构化列表卡片与标题内联清除筛选胶囊 */
+.mobile-shell .mobile-domain-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0 1px 6px;
+}
+.mobile-shell .mobile-resource-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.mobile-shell .mobile-domain-list-heading .mobile-resource-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-accent-border);
+  border-radius: 999px;
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-shell .mobile-domain-list-heading .mobile-resource-clear:hover {
+  background: color-mix(in srgb, var(--mobile-accent) 18%, var(--mobile-surface));
+}
+.mobile-shell .mobile-domain-list-heading .mobile-resource-clear:focus-visible {
+  outline: 2px solid var(--mobile-focus);
+  outline-offset: 2px;
+}
+.mobile-shell .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--mobile-border);
+  border-radius: 12px;
+  background: var(--mobile-surface);
+  box-shadow: none;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.mobile-shell .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card:hover {
+  border-color: color-mix(in srgb, var(--mobile-accent) 40%, var(--mobile-border));
+}
+.mobile-shell .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card:active {
+  background: var(--mobile-raised);
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 12px 10px;
+  box-sizing: border-box;
+}
+.mobile-shell .mobile-structured-resource-card.is-sorting .mobile-resource-card-top {
+  gap: 8px;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-provider-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-provider-avatar[data-provider="other"] {
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-heading {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-heading > strong {
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-strong);
+  font-weight: 620;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-server-provider {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 6px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-server-provider.is-unknown {
+  border-color: color-mix(in srgb, var(--mobile-warning, #d97706) 35%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-warning, #d97706) 10%, var(--mobile-raised));
+  color: var(--mobile-warning, #b45309);
+}
+.mobile-shell .mobile-structured-resource-card .mobile-server-status-pill {
+  flex: 0 0 auto;
+  min-height: 22px;
+  padding: 1px 7px;
+  font-size: 11px;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+  box-sizing: border-box;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs > span {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs em {
+  flex: 0 0 auto;
+  font-style: normal;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs strong {
+  min-width: 0;
+  flex: 1;
+  color: var(--mobile-text);
+  font-size: 12px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border-top: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
+  box-sizing: border-box;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot > time {
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--mobile-accent-border);
+  border-radius: 7px;
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 390px) {
+  .mobile-shell .mobile-structured-resource-card .mobile-resource-card-top {
+    padding: 10px 10px 8px;
+    gap: 8px;
+  }
+  .mobile-shell .mobile-structured-resource-card .mobile-provider-avatar {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+  .mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 0 10px 8px;
+    padding: 7px 9px;
+  }
+  .mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot {
+    padding: 7px 10px;
+  }
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowUpDown, ChevronDown, Filter, Search, type LucideIcon } from "lucide-react";
+import { ArrowUpDown, ChevronDown, Filter, Search, X, type LucideIcon } from "lucide-react";
 
 type Props = {
   title: string;
@@ -21,6 +21,8 @@ type Props = {
   sortExtras?: ReactNode;
   filter?: ReactNode;
   filterSummary?: string;
+  hasActiveFilter?: boolean;
+  onClearFilter?: () => void;
   filterLayout?: "stacked";
   filterFullWidth?: boolean;
   actions?: ReactNode;
@@ -29,10 +31,24 @@ type Props = {
   listHeadingExtra?: ReactNode;
 };
 
-export function MobileResourceOverview({ title, count, countLabel, secondaryCount, secondaryLabel, search, onSearch, ascending, onSort, sortSummary, sortDisabled, sortExtras, filter, filterSummary, filterLayout, filterFullWidth, actions, inlineActions, showListHeading = true, listHeadingExtra }: Props) {
+export function MobileResourceOverview({ title, count, countLabel, secondaryCount, secondaryLabel, search, onSearch, ascending, onSort, sortSummary, sortDisabled, sortExtras, filter, filterSummary, hasActiveFilter, onClearFilter, filterLayout, filterFullWidth, actions, inlineActions, showListHeading = true, listHeadingExtra }: Props) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const showInlineActions = Boolean(actions) || inlineActions || title === "操作日志" || title === "API 日志";
   const toolsId = `mobile-resource-tools-${title.replace(/[^\p{L}\p{N}]+/gu, "-")}`;
+  const isFiltered = Boolean(search.trim()) || Boolean(hasActiveFilter);
+  const clearAction = isFiltered && (
+    <button
+      className="mobile-resource-clear"
+      type="button"
+      onClick={() => {
+        onSearch("");
+        onClearFilter?.();
+      }}
+    >
+      <X size={13} aria-hidden="true" />
+      <span>{search.trim() && hasActiveFilter ? "清除筛选" : search.trim() ? "清除搜索" : "重置账号"}</span>
+    </button>
+  );
   return <>
     <div className="mobile-page-title mobile-resource-header">
       <div className="mobile-accounts-heading">
@@ -41,7 +57,7 @@ export function MobileResourceOverview({ title, count, countLabel, secondaryCoun
       </div>
       {showInlineActions && actions && <div className="mobile-resource-page-actions mobile-resource-inline-actions">{actions}</div>}
     </div>
-    <button type="button" className="mobile-list-filter-toggle" aria-expanded={toolsOpen} aria-controls={toolsId} onClick={() => setToolsOpen(open => !open)}><Filter size={15} aria-hidden="true" /><span>筛选与排序 · {search.trim() ? search.trim() : "全部"}{filter ? ` · ${filterSummary ?? "筛选项"}` : ""} · {sortSummary ?? `名称${ascending ? "升序" : "倒序"}`}</span><ChevronDown size={15} aria-hidden="true" /></button>
+    <button type="button" className={`mobile-list-filter-toggle${isFiltered ? " has-active-filter" : ""}`} aria-expanded={toolsOpen} aria-controls={toolsId} onClick={() => setToolsOpen(open => !open)}><Filter size={15} aria-hidden="true" /><span>筛选与排序 · {search.trim() ? search.trim() : "全部"}{filter ? ` · ${filterSummary ?? "筛选项"}` : ""} · {sortSummary ?? `名称${ascending ? "升序" : "倒序"}`}</span><ChevronDown size={15} aria-hidden="true" /></button>
     {toolsOpen && <div id={toolsId} className={`mobile-resource-tools${filter ? " has-filter" : ""}${filterLayout === "stacked" ? " has-stacked-filter" : ""}${filterFullWidth ? " has-full-width-filter" : ""}`}>
       <label className="mobile-account-search"><Search size={18} aria-hidden="true" /><input type="search" aria-label={`搜索${title}`} placeholder={`搜索${title}名称 / 账号 / 状态…`} value={search} onChange={(event) => onSearch(event.currentTarget.value)} /></label>
       {filter && <div className="mobile-account-provider-filter">{filter}</div>}
@@ -50,7 +66,16 @@ export function MobileResourceOverview({ title, count, countLabel, secondaryCoun
         {sortExtras}
       </div>
     </div>}
-    {showListHeading && <div className="mobile-domain-list-heading"><h2>{/[A-Za-z0-9]$/.test(title) ? `${title} 列表` : `${title}列表`} <span>{count}</span></h2>{listHeadingExtra}</div>}
-    {search && <button className="mobile-resource-clear" type="button" onClick={() => onSearch("")}>清除搜索{count === 0 ? " · 没有匹配结果，请尝试其他关键词" : ""}</button>}
+    {showListHeading && (
+      <div className="mobile-domain-list-heading">
+        <h2>{/[A-Za-z0-9]$/.test(title) ? `${title} 列表` : `${title}列表`} <span>{count}</span></h2>
+        {(listHeadingExtra || clearAction) && (
+          <div className="mobile-resource-heading-actions">
+            {clearAction}
+            {listHeadingExtra}
+          </div>
+        )}
+      </div>
+    )}
   </>;
 }

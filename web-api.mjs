@@ -8,6 +8,7 @@ import { handleIpLocationRoute } from "./web-api/routes/ip-location.mjs";
 import { handleDevToolboxRoutes } from "./web-api/routes/dev-toolbox.mjs";
 import crypto from "node:crypto";
 import { database, writeApiLog } from "./web-api/core/database.mjs";
+import { dataDir } from "./web-api/core/paths.mjs";
 import { decryptSecret, encryptSecret } from "./web-api/core/crypto.mjs";
 import { readBody, send, sendError, sendUnsupportedInPreview } from "./web-api/core/http.mjs";
 import { allowedWebOrigins, applyWebCors } from "./web-api/core/security.mjs";
@@ -2006,5 +2007,5 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(port, "127.0.0.1", () =>
-  console.log(`CloudHub Tools Web API: http://127.0.0.1:${port}`),
+  console.log(`CloudHub Tools Web API: http://127.0.0.1:${port} (数据目录: ${dataDir})`),
 );

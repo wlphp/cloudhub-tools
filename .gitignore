@@ -61,8 +61,16 @@ scripts/skill-sync.mjs
 scripts/task-tracker.mjs
 
 # Local credentials and machine-specific settings
-# 本机 Android 发布签名密钥（禁止提交）
+# 本机 Android 发布签名密钥与本地数据库/密钥（永久禁止提交）
 /local-signing/
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.chdb
+.key
+.authenticator.key
 .env
 .env.*
 !.env.example

@@ -216,10 +216,10 @@ body:has(.mobile-shell) .plugin-page-host .plugin-page-back svg { width: 16px; h
   .plugin-page-host .plugin-page-back svg,
   .plugin-page-host :is(.primary, .secondary, .icon-button) svg { width: 16px; height: 16px; }
   .plugin-page-host .icon-button { min-width: 44px; padding: 0; }
-  /* 插件自己的操作按钮（微信多开、Windows 工具箱等）同步满足 44px 触控高度。 */
-  .plugin-page-host button:not(.plugin-page-back),
-  .plugin-page-host [role="button"],
-  .plugin-page-host a { min-height: 44px; }
+  /* 插件自己的操作按钮（微信多开、Windows 工具箱等）同步满足 44px 触控高度，微型内联链接与角标按钮除外。 */
+  .plugin-page-host button:not(.plugin-page-back):not(.ip-lookup-clear-btn):not(.ip-node-icon-btn):not(.ip-lookup-chip):not(.ip-lookup-mini-btn):not(.dev-toolbox-icon-btn):not(.dev-toolbox-link-btn):not(.dev-toolbox-qr-history-content-btn),
+  .plugin-page-host [role="button"]:not(.ip-lookup-chip) { min-height: 44px; }
+  .plugin-page-host a:not(.ip-node-url-link) { min-height: 44px; }
   .plugin-page-host .plugin-page-head-extra button { height: auto; }
   .ide-theme .plugin-page-head-extra .hardware-info-refresh,
   .plugin-page-host .plugin-page-head-extra .hardware-info-refresh { height: 44px; min-height: 44px; padding: 0 12px; font-size: 13px; }

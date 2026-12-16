@@ -3,8 +3,83 @@ import { Copy, RefreshCw, Search, Shield, X } from "lucide-react";
 import { platformErrorMessage } from "../../platform/api";
 import { serversClient } from "../../platform/clients";
 import { SharedDialog } from "../../shared/SharedDialog";
-import type { Account } from "../../shared/types";
+import type { Account, LocalAsset } from "../../shared/types";
 import { SecurityGroupDialog } from "./SecurityDialogs";
+
+export function accountSecurityGroupDefaultRegions(
+  assets: LocalAsset[],
+  account: Account,
+): string[] {
+  if (account.cloud_type === "aliyun") return [];
+  return Array.from(
+    new Set(
+      assets
+        .filter(
+          (asset) =>
+            asset.account_id === account.id &&
+            asset.resource_type === "ecs" &&
+            Boolean(asset.region_id),
+        )
+        .map((asset) => asset.region_id)
+        .filter((region): region is string => Boolean(region)),
+    ),
+  );
+}
+
+export function buildLinkedInstancesByGroup(
+  assets: LocalAsset[],
+  accountId: number,
+  assetDisplayNames: Record<string, string> = {},
+): Record<string, string[]> {
+  const map: Record<string, string[]> = {};
+  const addIds = (sgIds: Set<string>, raw: unknown) => {
+    if (typeof raw === "string" && raw.trim()) sgIds.add(raw.trim());
+    else if (Array.isArray(raw)) {
+      for (const item of raw) addIds(sgIds, item);
+    } else if (raw && typeof raw === "object") {
+      const nested = (raw as Record<string, unknown>).SecurityGroupId;
+      if (nested !== undefined) addIds(sgIds, nested);
+    }
+  };
+  for (const asset of assets) {
+    if (asset.account_id !== accountId || asset.resource_type !== "ecs") continue;
+    const payload = (asset.payload || {}) as Record<string, unknown>;
+    const hostName = String(
+      assetDisplayNames[`${asset.account_id}:ecs:${asset.asset_key}`] ||
+        payload.DisplayName ||
+        payload.displayName ||
+        payload.InstanceName ||
+        payload.instanceName ||
+        asset.asset_key,
+    );
+    const sgIds = new Set<string>();
+    addIds(sgIds, payload.SecurityGroupIds);
+    const netIfs = (payload.NetworkInterfaces as Record<string, unknown> | undefined)?.NetworkInterface;
+    const netIfList = Array.isArray(netIfs) ? netIfs : netIfs && typeof netIfs === "object" ? [netIfs] : [];
+    for (const iface of netIfList) {
+      if (iface && typeof iface === "object") {
+        addIds(sgIds, (iface as Record<string, unknown>).SecurityGroupIds);
+      }
+    }
+    const secGroupList = Array.isArray(payload.secGroupList) ? payload.secGroupList : [];
+    for (const entry of secGroupList) {
+      if (entry && typeof entry === "object") {
+        addIds(sgIds, (entry as Record<string, unknown>).securityGroupID);
+      }
+    }
+    const nics = Array.isArray(payload.networkCardList) ? payload.networkCardList : [];
+    for (const nic of nics) {
+      if (nic && typeof nic === "object") {
+        addIds(sgIds, (nic as Record<string, unknown>).securityGroup);
+      }
+    }
+    for (const sgId of sgIds) {
+      if (!map[sgId]) map[sgId] = [];
+      if (!map[sgId].includes(hostName)) map[sgId].push(hostName);
+    }
+  }
+  return map;
+}
 
 interface AccountSecurityGroupItem {
   SecurityGroupId: string;
@@ -242,7 +317,7 @@ export function AccountSecurityGroupsDialog({
                 <tbody>
                   {filteredGroups.map((item) => (
                     <tr key={`${item.RegionId}:${item.SecurityGroupId}`}>
-                      <td>
+                      <td data-label="安全组名称">
                         <button
                           type="button"
                           className="account-sg-name-btn"
@@ -252,8 +327,8 @@ export function AccountSecurityGroupsDialog({
                           {item.SecurityGroupName}
                         </button>
                       </td>
-                      <td>{item.RegionId || "-"}</td>
-                      <td>
+                      <td data-label="地域">{item.RegionId || "-"}</td>
+                      <td data-label="ID">
                         <div className="account-sg-id-cell">
                           <code>{item.SecurityGroupId}</code>
                           <button
@@ -267,7 +342,7 @@ export function AccountSecurityGroupsDialog({
                           </button>
                         </div>
                       </td>
-                      <td className="is-num">
+                      <td className="is-num" data-label="相关云主机">
                         {(() => {
                           const linked = linkedInstancesByGroup[item.SecurityGroupId] || [];
                           const count = linked.length > 0 ? linked.length : item.InstanceCount;
@@ -279,12 +354,12 @@ export function AccountSecurityGroupsDialog({
                           );
                         })()}
                       </td>
-                      <td>{!item.ProjectId || item.ProjectId === "0" ? "default" : item.ProjectId}</td>
-                      <td className="account-sg-desc" title={item.Description}>
+                      <td data-label={account.cloud_type === "aliyun" ? "资源组" : "企业项目"}>{!item.ProjectId || item.ProjectId === "0" ? "default" : item.ProjectId}</td>
+                      <td className="account-sg-desc" data-label="描述" title={item.Description}>
                         {item.Description || "-"}
                       </td>
-                      <td className="account-sg-time">{formatCreateTime(item.CreateTime)}</td>
-                      <td className="is-ops">
+                      <td className="account-sg-time" data-label="创建时间">{formatCreateTime(item.CreateTime)}</td>
+                      <td className="is-ops" data-label="操作">
                         <button
                           type="button"
                           className="account-sg-action-link"

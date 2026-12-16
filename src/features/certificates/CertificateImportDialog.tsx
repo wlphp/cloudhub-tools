@@ -4,7 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FileUp } from "lucide-react";
 import { SecretField } from "../../shared/SecretField";
 import { certificatesClient, type CertificateImportPreview } from "../../platform/clients/certificates";
-import { platformErrorMessage } from "../../platform/api";
+import { platformErrorMessage, runningInTauri } from "../../platform/api";
 import type { Certificate } from "../../shared/types";
 
 export function CertificateImportDialog({ onClose, onImported }: { onClose: () => void; onImported: (certificate: Certificate) => void }) {
@@ -19,6 +19,12 @@ export function CertificateImportDialog({ onClose, onImported }: { onClose: () =
   const busyRef = useRef(false);
   useEffect(() => {
     alive.current = true;
+    if (!runningInTauri) {
+      return () => {
+        alive.current = false;
+        if (token.current) void certificatesClient.cancelImport(token.current).catch(() => {});
+      };
+    }
     const listener = getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "drop") void prepare(() => certificatesClient.prepareFiles(event.payload.type === "drop" ? event.payload.paths : []));
     });

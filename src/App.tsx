@@ -203,7 +203,11 @@ import { FrpPanel } from "./features/frp/FrpPanel";
 import { CodexPanel } from "./features/codex/CodexPanel";
 import { ClaudeProvidersPlugin } from "./features/plugins/ClaudeProvidersPlugin";
 import { FavoriteServerDetails, ServerCard } from "./features/servers/ServerCards";
-import { AccountSecurityGroupsDialog } from "./features/servers/AccountSecurityGroupsDialog";
+import {
+  AccountSecurityGroupsDialog,
+  accountSecurityGroupDefaultRegions,
+  buildLinkedInstancesByGroup,
+} from "./features/servers/AccountSecurityGroupsDialog";
 import { IpLocation } from "./features/servers/IpLocation";
 import { locationAddress, locationRegion, startLocationBatch, useIpLocations } from "./features/servers/ip-location-store";
 import { PanelIpLocationProgress } from "./features/servers/PanelIpLocationProgress";
@@ -287,7 +291,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.178";
+const bundledVersion = "0.1.179";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -6063,69 +6067,8 @@ function App() {
       {accountSecurityGroupsAccount && (
         <AccountSecurityGroupsDialog
           account={accountSecurityGroupsAccount}
-          defaultRegions={accountSecurityGroupsAccount.cloud_type === "aliyun" ? [] : Array.from(
-            new Set(
-              localAssets
-                .filter(
-                  (asset) =>
-                    asset.account_id === accountSecurityGroupsAccount.id &&
-                    asset.resource_type === "ecs" &&
-                    Boolean(asset.region_id),
-                )
-                .map((asset) => asset.region_id)
-                .filter((region): region is string => Boolean(region)),
-            ),
-          )}
-          linkedInstancesByGroup={(() => {
-            const map: Record<string, string[]> = {};
-            const addIds = (sgIds: Set<string>, raw: unknown) => {
-              if (typeof raw === "string" && raw.trim()) sgIds.add(raw.trim());
-              else if (Array.isArray(raw)) {
-                for (const item of raw) addIds(sgIds, item);
-              } else if (raw && typeof raw === "object") {
-                const nested = (raw as Record<string, unknown>).SecurityGroupId;
-                if (nested !== undefined) addIds(sgIds, nested);
-              }
-            };
-            for (const asset of localAssets) {
-              if (asset.account_id !== accountSecurityGroupsAccount.id || asset.resource_type !== "ecs") continue;
-              const payload = (asset.payload || {}) as Record<string, unknown>;
-              const hostName = String(
-                assetDisplayNames[`${asset.account_id}:ecs:${asset.asset_key}`] ||
-                  payload.DisplayName ||
-                  payload.displayName ||
-                  payload.InstanceName ||
-                  payload.instanceName ||
-                  asset.asset_key,
-              );
-              const sgIds = new Set<string>();
-              addIds(sgIds, payload.SecurityGroupIds);
-              const netIfs = (payload.NetworkInterfaces as Record<string, unknown> | undefined)?.NetworkInterface;
-              const netIfList = Array.isArray(netIfs) ? netIfs : netIfs && typeof netIfs === "object" ? [netIfs] : [];
-              for (const iface of netIfList) {
-                if (iface && typeof iface === "object") {
-                  addIds(sgIds, (iface as Record<string, unknown>).SecurityGroupIds);
-                }
-              }
-              const secGroupList = Array.isArray(payload.secGroupList) ? payload.secGroupList : [];
-              for (const entry of secGroupList) {
-                if (entry && typeof entry === "object") {
-                  addIds(sgIds, (entry as Record<string, unknown>).securityGroupID);
-                }
-              }
-              const nics = Array.isArray(payload.networkCardList) ? payload.networkCardList : [];
-              for (const nic of nics) {
-                if (nic && typeof nic === "object") {
-                  addIds(sgIds, (nic as Record<string, unknown>).securityGroup);
-                }
-              }
-              for (const sgId of sgIds) {
-                if (!map[sgId]) map[sgId] = [];
-                if (!map[sgId].includes(hostName)) map[sgId].push(hostName);
-              }
-            }
-            return map;
-          })()}
+          defaultRegions={accountSecurityGroupDefaultRegions(localAssets, accountSecurityGroupsAccount)}
+          linkedInstancesByGroup={buildLinkedInstancesByGroup(localAssets, accountSecurityGroupsAccount.id, assetDisplayNames)}
           onCountChange={(count) => {
             const accountId = accountSecurityGroupsAccount.id;
             setAccountSecurityGroupCounts((current) => {
