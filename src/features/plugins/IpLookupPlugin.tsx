@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Activity,
@@ -26,6 +27,13 @@ import {
 } from "../../platform/clients/ip-location";
 import { ToastNotice } from "../../shared/ToastNotice";
 import { SharedDialog } from "../../shared/SharedDialog";
+import { useDialogDocument } from "../../shared/DialogDocument";
+import { PLUGIN_PAGE_HEAD_EXTRA_ID } from "./PluginSurface";
+import { EgressMonitorDialog } from "./EgressMonitorDialog";
+import type {
+  EgressMonitorConfig,
+  EgressMonitorSnapshot,
+} from "../../platform/clients/ip-location";
 import {
   locationAddress,
   queryLocation,
@@ -165,6 +173,12 @@ const REGION_LABELS: Record<IpNodeRegion, string> = {
 };
 
 export function IpLookupPlugin() {
+  const actionDocument = useDialogDocument();
+  const [headExtraTarget, setHeadExtraTarget] = useState<HTMLElement | null>(null);
+  const [monitorDialogOpen, setMonitorDialogOpen] = useState(false);
+  const [monitorSnapshot, setMonitorSnapshot] = useState<EgressMonitorSnapshot | null>(null);
+  const [monitorBusy, setMonitorBusy] = useState(false);
+  const [monitorError, setMonitorError] = useState("");
   const [ipInput, setIpInput] = useState("");
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
   const [nodeSearch, setNodeSearch] = useState("");
@@ -646,8 +660,141 @@ export function IpLookupPlugin() {
     );
   };
 
+  const refreshMonitorSnapshot = useCallback(async () => {
+    try {
+      const next = await ipLocationClient.monitorSnapshot(300);
+      setMonitorSnapshot(next);
+      setMonitorError("");
+    } catch (err) {
+      setMonitorError(err instanceof Error ? err.message : "读取出口监测状态失败");
+    }
+  }, []);
+
+  useEffect(() => {
+    setHeadExtraTarget(actionDocument.getElementById(PLUGIN_PAGE_HEAD_EXTRA_ID));
+  }, [actionDocument]);
+
+  useEffect(() => {
+    void refreshMonitorSnapshot();
+  }, [refreshMonitorSnapshot]);
+
+  useEffect(() => {
+    if (!monitorDialogOpen && !monitorSnapshot?.running && !monitorSnapshot?.probing) {
+      return;
+    }
+    const intervalMs = monitorSnapshot?.probing ? 1500 : 4000;
+    const timer = window.setInterval(() => {
+      void refreshMonitorSnapshot();
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [monitorDialogOpen, monitorSnapshot?.running, monitorSnapshot?.probing, refreshMonitorSnapshot]);
+
+  const handleUpdateMonitorConfig = async (nextConfig: EgressMonitorConfig) => {
+    setMonitorBusy(true);
+    try {
+      const next = await ipLocationClient.monitorUpdate(nextConfig);
+      setMonitorSnapshot(next);
+      setMonitorError("");
+      setToast(next.config.enabled ? `已开启实时出口监测（每 ${next.config.intervalSecs} 秒）` : "已暂停实时出口监测");
+    } catch (err) {
+      setMonitorError(err instanceof Error ? err.message : "更新出口监测策略失败");
+    } finally {
+      setMonitorBusy(false);
+    }
+  };
+
+  const handleMonitorProbeNow = async () => {
+    setMonitorBusy(true);
+    try {
+      const next = await ipLocationClient.monitorProbeNow(monitorSnapshot?.config.scope);
+      setMonitorSnapshot(next);
+      setMonitorError("");
+    } catch (err) {
+      setMonitorError(err instanceof Error ? err.message : "立即出口检测失败");
+    } finally {
+      setMonitorBusy(false);
+    }
+  };
+
+  const handleClearMonitorLogs = async () => {
+    setMonitorBusy(true);
+    try {
+      const next = await ipLocationClient.monitorClear();
+      setMonitorSnapshot(next);
+      setMonitorError("");
+      setToast("已清空出口监测日志");
+    } catch (err) {
+      setMonitorError(err instanceof Error ? err.message : "清空出口监测日志失败");
+    } finally {
+      setMonitorBusy(false);
+    }
+  };
+
+  const latestMonitorLog = monitorSnapshot?.logs[0];
+
+  const renderHeadExtra = () => (
+    <div className="ip-monitor-head-entry">
+      {(latestMonitorLog?.domesticIp || latestMonitorLog?.overseasIp) && (
+        <span
+          className="ip-monitor-head-latest"
+          title={`最近监测：国内 ${latestMonitorLog?.domesticIp ?? "—"} / 国外 ${latestMonitorLog?.overseasIp ?? "—"}`}
+        >
+          <span>出口 {latestMonitorLog?.domesticIp ?? latestMonitorLog?.overseasIp}</span>
+        </span>
+      )}
+      <button
+        type="button"
+        className={
+          monitorSnapshot?.running
+            ? "secondary ip-monitor-head-btn is-running"
+            : "secondary ip-monitor-head-btn"
+        }
+        onClick={() => {
+          setMonitorDialogOpen(true);
+          void refreshMonitorSnapshot();
+        }}
+        title="配置实时流量出口 IP 监测策略、查看趋势折线图与监测日志"
+      >
+        <span
+          className={`ip-monitor-status-dot ${monitorSnapshot?.running ? "running" : "idle"}`}
+          aria-hidden="true"
+        />
+        <Activity size={14} aria-hidden="true" />
+        <span>实时监测</span>
+        <span className="ip-monitor-head-meta">
+          {monitorSnapshot?.running
+            ? `${monitorSnapshot.config.intervalSecs}s`
+            : monitorSnapshot?.totalLogs
+              ? `${monitorSnapshot.totalLogs} 条`
+              : "未开启"}
+        </span>
+      </button>
+    </div>
+  );
+
   return (
     <section className="ip-lookup">
+      {headExtraTarget && createPortal(renderHeadExtra(), headExtraTarget)}
+      {monitorDialogOpen && (
+        <EgressMonitorDialog
+          snapshot={
+            monitorSnapshot ?? {
+              config: { enabled: false, intervalSecs: 60, scope: "both", recordMode: "all" },
+              running: false,
+              probing: false,
+              logs: [],
+              totalLogs: 0,
+            }
+          }
+          busy={monitorBusy}
+          error={monitorError}
+          onClose={() => setMonitorDialogOpen(false)}
+          onRefresh={() => void refreshMonitorSnapshot()}
+          onUpdateConfig={handleUpdateMonitorConfig}
+          onProbeNow={handleMonitorProbeNow}
+          onClearLogs={handleClearMonitorLogs}
+        />
+      )}
       {/* 顶部工作区：IP 输入 + 宝塔直查 + 一键测本地出口 */}
       <div className="ip-lookup-panel ip-lookup-hero">
         <form className="ip-lookup-form" onSubmit={handleSubmit}>

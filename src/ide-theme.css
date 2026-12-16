@@ -4179,3 +4179,199 @@ body.theme-light .modal-backdrop .panel-bind-modal .panel-insecure-tls input { a
 .ide-theme .codex-toolbar-filters .codex-plan-filter .account-provider-filter-toggle{border-radius:4px}
 @media (max-width: 900px) { .ide-theme .favorites-page .favorite-toolbar .favorite-region-filter { grid-column: 1 / -1; } }
 @media (max-width: 650px) { .ide-theme .favorites-page .favorite-toolbar .favorite-region-filter { grid-column: auto; } }
+
+/* 域名解析管理弹窗（Portal 弹层）视觉精修 */
+.resource-modal-backdrop .domain-tool-quick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 14px 10px !important;
+}
+.resource-modal-backdrop .domain-tool-quick .quick-add-btn {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--jb-border) !important;
+  border-radius: 6px !important;
+  background: var(--jb-surface) !important;
+  color: var(--jb-text) !important;
+  font-size: 12px !important;
+  font-weight: 500;
+}
+.resource-modal-backdrop .domain-tool-quick .quick-add-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent-strong) !important;
+  background: var(--jb-accent-soft) !important;
+  color: var(--jb-accent-strong) !important;
+}
+.resource-modal-backdrop .dns-table-wrap {
+  margin: 0 14px 14px !important;
+  padding: 0 !important;
+  border: 1px solid var(--jb-border) !important;
+  border-radius: 8px !important;
+  background: var(--jb-surface) !important;
+  overflow: auto;
+}
+
+.resource-modal-backdrop .domain-audit-table-wrap {
+  margin: 12px 14px 14px !important;
+  padding: 0 !important;
+  border: 1px solid var(--jb-border) !important;
+  border-radius: 8px !important;
+  background: var(--jb-surface) !important;
+  overflow: auto;
+}
+
+/* 域名列表弹窗：高密度紧凑布局 */
+.resource-modal-backdrop .domain-reference {
+  padding: 12px 16px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-toolbar {
+  padding: 6px 10px !important;
+  margin-bottom: 8px !important;
+  gap: 8px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-summary {
+  padding: 8px 14px !important;
+  margin-bottom: 10px !important;
+  gap: 8px 22px !important;
+  font-size: 12px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-summary strong {
+  font-size: 16px !important;
+  margin-left: 4px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-card {
+  padding: 10px 14px !important;
+  margin-bottom: 8px !important;
+  border-radius: 8px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-header {
+  padding-bottom: 7px !important;
+  margin-bottom: 8px !important;
+  gap: 8px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-name {
+  font-size: 14px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-info {
+  gap: 4px 16px !important;
+  font-size: 12px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-info > div {
+  line-height: 1.5 !important;
+}
+.resource-modal-backdrop .domain-reference .domain-ns-warning,
+.resource-modal-backdrop .domain-reference .domain-ns-note {
+  margin: 7px 0 0 !important;
+  padding: 5px 10px !important;
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+}
+.resource-modal-backdrop .domain-reference .domain-actions {
+  margin-top: 8px !important;
+  padding-top: 8px !important;
+  gap: 6px !important;
+}
+.resource-modal-backdrop .domain-reference .domain-actions .layui-btn {
+  height: 27px !important;
+  min-height: 27px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+}
+.resource-modal-backdrop .dns-table-wrap thead tr,
+.resource-modal-backdrop .dns-table-wrap th,
+.resource-modal-backdrop .domain-audit-table-wrap thead tr,
+.resource-modal-backdrop .domain-audit-table-wrap th {
+  background: var(--jb-surface-2) !important;
+}
+.resource-modal-backdrop .dns-table-wrap th,
+.resource-modal-backdrop .domain-audit-table-wrap th {
+  height: 36px !important;
+  padding: 6px 12px !important;
+  color: var(--jb-muted) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-bottom: 1px solid var(--jb-border) !important;
+}
+.resource-modal-backdrop .dns-table-wrap td,
+.resource-modal-backdrop .domain-audit-table-wrap td {
+  height: 40px !important;
+  padding: 6px 12px !important;
+  border-bottom: 1px solid var(--jb-border) !important;
+}
+.resource-modal-backdrop .dns-table-wrap th:nth-child(1),
+.resource-modal-backdrop .dns-table-wrap td:nth-child(1) {
+  padding-left: 14px !important;
+  width: 96px !important;
+}
+.resource-modal-backdrop .domain-audit-table-wrap th:first-child,
+.resource-modal-backdrop .domain-audit-table-wrap td:first-child {
+  padding-left: 14px !important;
+}
+.resource-modal-backdrop .dns-table-wrap th:nth-child(8),
+.resource-modal-backdrop .dns-table-wrap td:nth-child(8),
+.resource-modal-backdrop .domain-audit-table-wrap th:last-child,
+.resource-modal-backdrop .domain-audit-table-wrap td:last-child {
+  padding-right: 14px !important;
+}
+.resource-modal-backdrop .dns-table-wrap tbody tr:last-child td,
+.resource-modal-backdrop .domain-audit-table-wrap tbody tr:last-child td {
+  border-bottom: 0 !important;
+}
+.resource-modal-backdrop .dns-table-wrap tbody tr:hover td,
+.resource-modal-backdrop .domain-audit-table-wrap tbody tr:hover td {
+  background: color-mix(in srgb, var(--jb-accent) 4%, var(--jb-surface)) !important;
+}
+.resource-modal-backdrop .dns-table-wrap .dns-action-btn {
+  padding: 2px 6px !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  font-size: 12px !important;
+}
+.resource-modal-backdrop .dns-table-wrap .dns-action-btn:hover:not(:disabled) {
+  background: var(--jb-surface-2) !important;
+}
+.resource-modal-backdrop .dns-type-tag {
+  min-width: 54px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+body.theme-light .resource-modal-backdrop .dns-type-a { background: #e8f1ff !important; color: #1d5fd1 !important; border-color: #bfd6ff !important; }
+body.theme-light .resource-modal-backdrop .dns-type-aaaa { background: #eef0ff !important; color: #4338ca !important; border-color: #c7d2fe !important; }
+body.theme-light .resource-modal-backdrop .dns-type-cname { background: #fff1e6 !important; color: #c2410c !important; border-color: #fed7aa !important; }
+body.theme-light .resource-modal-backdrop .dns-type-txt { background: #f3e8ff !important; color: #7e22ce !important; border-color: #d8b4fe !important; }
+body.theme-light .resource-modal-backdrop .dns-type-mx { background: #fbf2da !important; color: #8a6a1c !important; border-color: #e0c375 !important; }
+body.theme-light .resource-modal-backdrop .dns-type-ns { background: #dcf2e9 !important; color: #0d7a55 !important; border-color: #9ed9cf !important; }
+body.theme-light .resource-modal-backdrop .dns-type-srv { background: #ecfeff !important; color: #0e7490 !important; border-color: #a5f3fc !important; }
+
+/* 域名 WHOIS 弹窗：紧凑尺寸 + 统一底色，避免底部大片白色断层 */
+.resource-modal-backdrop .resource-modal:has(.whois-result) {
+  width: min(680px, calc(100vw - 48px)) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: min(74vh, 640px) !important;
+}
+.resource-modal-backdrop .resource-modal:has(.whois-result) .modal-body {
+  display: flex !important;
+  flex-direction: column;
+  padding: 0 !important;
+  background: var(--jb-surface-2) !important;
+}
+.resource-modal-backdrop .whois-result {
+  flex: 1 1 auto;
+  margin: 0 !important;
+  padding: 16px 20px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--jb-surface-2) !important;
+  color: var(--jb-text) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow: auto;
+}

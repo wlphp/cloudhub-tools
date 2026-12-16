@@ -106,15 +106,218 @@ fn security_group_params(region_id: String, security_group_id: String, ip_protoc
     Ok(params)
 }
 
+fn validate_region_id(region_id: &str) -> Result<String, String> {
+    let trimmed = region_id.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 || !trimmed.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
+        return Err("阿里云地域 ID 无效".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_security_group_id(sg_id: &str) -> Result<String, String> {
+    let trimmed = sg_id.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 || !trimmed.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+        return Err("阿里云安全组 ID 无效".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn normalize_security_group_rule(rule: &Value) -> Value {
+    json!({
+        "Direction": rule.get("Direction").cloned().unwrap_or(json!("")),
+        "IpProtocol": rule.get("IpProtocol").cloned().unwrap_or(json!("")),
+        "PortRange": rule.get("PortRange").cloned().unwrap_or(json!("")),
+        "SourceCidrIp": rule.get("SourceCidrIp").cloned().unwrap_or(json!("")),
+        "SourceGroupId": rule.get("SourceGroupId").cloned().unwrap_or(json!("")),
+        "SourcePrefixListId": rule.get("SourcePrefixListId").cloned().unwrap_or(json!("")),
+        "Policy": rule.get("Policy").cloned().unwrap_or(json!("accept")),
+        "Priority": rule.get("Priority").cloned().unwrap_or(json!(1)),
+        "Description": rule.get("Description").cloned().unwrap_or(json!("")),
+        "NicType": rule.get("NicType").cloned().unwrap_or(json!("")),
+        "SecurityGroupRuleId": rule.get("SecurityGroupRuleId").cloned().unwrap_or(Value::Null),
+    })
+}
+
+fn normalize_security_group(group: &Value, region_id: &str) -> Option<Value> {
+    let gid = group.get("SecurityGroupId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
+    let name = group.get("SecurityGroupName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(gid);
+    let vpc_id = group.get("VpcId").and_then(Value::as_str).unwrap_or("");
+    let project_id = group.get("ResourceGroupId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or("default");
+    Some(json!({
+        "SecurityGroupId": gid,
+        "SecurityGroupName": name,
+        "Description": group.get("Description").and_then(Value::as_str).unwrap_or(""),
+        "VpcId": vpc_id,
+        "RegionId": region_id,
+        "CreateTime": group.get("CreationTime").and_then(Value::as_str).unwrap_or(""),
+        "ProjectId": project_id,
+        "InstanceCount": Value::Null,
+        "NicType": if vpc_id.is_empty() { "internet" } else { "intranet" },
+    }))
+}
+
+async fn fetch_security_group_attribute(endpoint: &str, region_id: &str, sg_id: &str, ak: &str, sk: &str) -> Result<(Value, Vec<Value>), String> {
+    let detail = request(endpoint, "2014-05-26", "DescribeSecurityGroupAttribute", crate::string_params(&[("RegionId", region_id.to_string()), ("SecurityGroupId", sg_id.to_string())]), ak, sk).await?;
+    let rules = crate::array_at(&detail, &["Permissions", "Permission"])
+        .into_iter()
+        .filter(|rule| rule.get("Direction").and_then(Value::as_str).is_some_and(|direction| direction.eq_ignore_ascii_case("ingress")))
+        .map(normalize_security_group_rule)
+        .collect::<Vec<_>>();
+    Ok((detail, rules))
+}
+
+async fn fetch_region_security_groups(region_id: &str, ak: &str, sk: &str) -> Result<Vec<Value>, String> {
+    let endpoint = format!("ecs.{region_id}.aliyuncs.com");
+    let mut items = Vec::new();
+    let mut page = 1usize;
+    loop {
+        let data = request(
+            &endpoint,
+            "2014-05-26",
+            "DescribeSecurityGroups",
+            crate::string_params(&[
+                ("RegionId", region_id.to_string()),
+                ("PageSize", "100".into()),
+                ("PageNumber", page.to_string()),
+            ]),
+            ak,
+            sk,
+        ).await?;
+        let batch = crate::array_at(&data, &["SecurityGroups", "SecurityGroup"]);
+        let count = batch.len();
+        for group in batch {
+            if let Some(normalized) = normalize_security_group(group, region_id) {
+                items.push(normalized);
+            }
+        }
+        let total = data.get("TotalCount").and_then(Value::as_u64);
+        if count < 100 || total.is_some_and(|t| items.len() as u64 >= t) {
+            break;
+        }
+        page += 1;
+    }
+    Ok(items)
+}
+
 pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: &str, security_group_id: Option<String>) -> Result<Value, String> {
-    if region_id.is_empty() || instance_id.is_empty() { return Err("缺少服务器地域或实例 ID".into()); }
-    let (access_key_id, access_key_secret) = crate::account_credentials(id)?; let endpoint = format!("ecs.{region_id}.aliyuncs.com");
-    let instance = request(&endpoint, "2014-05-26", "DescribeInstanceAttribute", crate::string_params(&[("RegionId", region_id.to_string()), ("InstanceId", instance_id.to_string())]), &access_key_id, &access_key_secret).await?;
+    ensure_account(id)?;
+    let (access_key_id, access_key_secret) = crate::account_credentials(id)?;
+    let trimmed_region = region_id.trim();
+    let trimmed_instance = instance_id.trim();
+    let requested_sg = security_group_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    // 账号级安全组管理模式：instance_id 为空
+    if trimmed_instance.is_empty() {
+        if let Some(sg_id) = requested_sg {
+            let reg = validate_region_id(trimmed_region)?;
+            let sg_id = validate_security_group_id(sg_id)?;
+            let endpoint = format!("ecs.{reg}.aliyuncs.com");
+            let (detail, rules) = fetch_security_group_attribute(&endpoint, &reg, &sg_id, &access_key_id, &access_key_secret).await?;
+            let sg_name = detail.get("SecurityGroupName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&sg_id);
+            let vpc_id = detail.get("VpcId").and_then(Value::as_str).unwrap_or("");
+            let groups = vec![json!({
+                "SecurityGroupId": sg_id,
+                "SecurityGroupName": sg_name,
+                "Description": detail.get("Description").and_then(Value::as_str).unwrap_or(""),
+                "VpcId": vpc_id,
+                "RegionId": reg,
+                "NicType": if vpc_id.is_empty() { "internet" } else { "intranet" },
+            })];
+            return Ok(json!({"groups": groups, "selectedSecurityGroupId": sg_id, "rules": rules}));
+        }
+
+        let mut target_regions: Vec<String> = Vec::new();
+        if !trimmed_region.is_empty() {
+            for (reg, _) in server_regions(Some(trimmed_region))? {
+                if !target_regions.iter().any(|x| x == &reg) {
+                    target_regions.push(reg);
+                }
+            }
+        } else {
+            if let Ok(default_region) = crate::account_region_id(id) {
+                if let Ok(configured) = server_regions(Some(default_region.as_str())) {
+                    for (reg, _) in configured {
+                        if !target_regions.iter().any(|x| x == &reg) {
+                            target_regions.push(reg);
+                        }
+                    }
+                }
+            }
+            match request("ecs.aliyuncs.com", "2014-05-26", "DescribeRegions", std::collections::BTreeMap::new(), &access_key_id, &access_key_secret).await {
+                Ok(data) => {
+                    for item in crate::array_at(&data, &["Regions", "Region"]) {
+                        if let Some(reg) = item.get("RegionId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                            if validate_region_id(reg).is_ok() && !target_regions.iter().any(|x| x == reg) {
+                                target_regions.push(reg.to_string());
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    if target_regions.is_empty() {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+
+        let mut all_groups: Vec<Value> = Vec::new();
+        let mut errors: Vec<String> = Vec::new();
+        let mut any_ok = false;
+        let mut join_set = tokio::task::JoinSet::new();
+        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+        for reg in target_regions.clone() {
+            let permit = sem.clone().acquire_owned().await.map_err(|_| "并发调度失败".to_string())?;
+            let ak_c = access_key_id.clone();
+            let sk_c = access_key_secret.clone();
+            join_set.spawn(async move {
+                let _permit = permit;
+                let res = fetch_region_security_groups(&reg, &ak_c, &sk_c).await;
+                (reg, res)
+            });
+        }
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            if join_set.is_empty() { break; }
+            match tokio::time::timeout_at(deadline, join_set.join_next()).await {
+                Ok(Some(Ok((_reg, Ok(groups))))) => {
+                    any_ok = true;
+                    all_groups.extend(groups);
+                }
+                Ok(Some(Ok((reg, Err(error))))) => {
+                    errors.push(format!("{reg}: {error}"));
+                }
+                Ok(Some(Err(_))) => errors.push("安全组查询任务失败".into()),
+                Ok(None) => break,
+                Err(_) => {
+                    join_set.abort_all();
+                    errors.push("部分地域安全组查询超时".into());
+                    break;
+                }
+            }
+        }
+        if all_groups.is_empty() && !any_ok && !errors.is_empty() {
+            return Err(errors[0].clone());
+        }
+        return Ok(json!({"groups": all_groups, "selectedSecurityGroupId": "", "rules": [], "regions": target_regions}));
+    }
+
+    let reg = validate_region_id(trimmed_region)?;
+    let endpoint = format!("ecs.{reg}.aliyuncs.com");
+    let instance = request(&endpoint, "2014-05-26", "DescribeInstanceAttribute", crate::string_params(&[("RegionId", reg.clone()), ("InstanceId", trimmed_instance.to_string())]), &access_key_id, &access_key_secret).await?;
     let attached = crate::array_at(&instance, &["SecurityGroupIds", "SecurityGroupId"]).into_iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
-    let response = request(&endpoint, "2014-05-26", "DescribeSecurityGroups", crate::string_params(&[("RegionId", region_id.to_string()), ("PageSize", "100".into())]), &access_key_id, &access_key_secret).await?;
-    let groups = crate::array_at(&response, &["SecurityGroups", "SecurityGroup"]).into_iter().map(|group| { let vpc_id = group.get("VpcId").and_then(Value::as_str).unwrap_or(""); json!({"SecurityGroupId":group.get("SecurityGroupId").cloned().unwrap_or(json!("")),"SecurityGroupName":group.get("SecurityGroupName").cloned().unwrap_or(json!("")),"Description":group.get("Description").cloned().unwrap_or(json!("")),"VpcId":vpc_id,"NicType":if vpc_id.is_empty(){"internet"}else{"intranet"}}) }).filter(|group| attached.is_empty() || group.get("SecurityGroupId").and_then(Value::as_str).is_some_and(|value| attached.iter().any(|id| id == value))).collect::<Vec<_>>();
+    let response = request(&endpoint, "2014-05-26", "DescribeSecurityGroups", crate::string_params(&[("RegionId", reg.clone()), ("PageSize", "100".into())]), &access_key_id, &access_key_secret).await?;
+    let groups = crate::array_at(&response, &["SecurityGroups", "SecurityGroup"])
+        .into_iter()
+        .filter_map(|group| normalize_security_group(group, &reg))
+        .filter(|group| attached.is_empty() || group.get("SecurityGroupId").and_then(Value::as_str).is_some_and(|value| attached.iter().any(|id| id == value)))
+        .collect::<Vec<_>>();
     let selected = security_group_id.filter(|value| groups.iter().any(|group| group.get("SecurityGroupId").and_then(Value::as_str) == Some(value.as_str()))).or_else(|| groups.first().and_then(|group| group.get("SecurityGroupId")).and_then(Value::as_str).map(String::from)).unwrap_or_default();
-    let rules = if selected.is_empty() { Vec::new() } else { let detail = request(&endpoint, "2014-05-26", "DescribeSecurityGroupAttribute", crate::string_params(&[("RegionId", region_id.to_string()), ("SecurityGroupId", selected.clone())]), &access_key_id, &access_key_secret).await?; crate::array_at(&detail, &["Permissions", "Permission"]).into_iter().filter(|rule| rule.get("Direction").and_then(Value::as_str).is_some_and(|direction| direction.eq_ignore_ascii_case("ingress"))).map(|rule| json!({"Direction":rule.get("Direction").cloned().unwrap_or(json!("")),"IpProtocol":rule.get("IpProtocol").cloned().unwrap_or(json!("")),"PortRange":rule.get("PortRange").cloned().unwrap_or(json!("")),"SourceCidrIp":rule.get("SourceCidrIp").cloned().unwrap_or(json!("")),"SourceGroupId":rule.get("SourceGroupId").cloned().unwrap_or(json!("")),"SourcePrefixListId":rule.get("SourcePrefixListId").cloned().unwrap_or(json!("")),"Policy":rule.get("Policy").cloned().unwrap_or(json!("accept")),"Priority":rule.get("Priority").cloned().unwrap_or(json!(1)),"Description":rule.get("Description").cloned().unwrap_or(json!("")),"NicType":rule.get("NicType").cloned().unwrap_or(json!("")),"SecurityGroupRuleId":rule.get("SecurityGroupRuleId").cloned().unwrap_or(Value::Null)})).collect() };
+    let rules = if selected.is_empty() {
+        Vec::new()
+    } else {
+        fetch_security_group_attribute(&endpoint, &reg, &selected, &access_key_id, &access_key_secret).await?.1
+    };
     Ok(json!({"groups":groups,"selectedSecurityGroupId":selected,"rules":rules}))
 }
 
@@ -686,7 +889,11 @@ mod swas_asset_tests {
 
 #[cfg(test)]
 mod security_group_source_tests {
-    use super::{light_firewall_port, light_firewall_port_input, light_firewall_rule_fields, security_group_source_param};
+    use super::{
+        light_firewall_port, light_firewall_port_input, light_firewall_rule_fields,
+        normalize_security_group, normalize_security_group_rule, security_group_source_param,
+        validate_region_id, validate_security_group_id,
+    };
     use serde_json::json;
 
     #[test]
@@ -716,5 +923,43 @@ mod security_group_source_tests {
         assert_eq!(light_firewall_port("2000/3000"), "2000/3000");
         assert_eq!(light_firewall_rule_fields(&json!({"protocol":"icmp","ports":"-1/-1","source":"192.0.2.0/24"})).unwrap().0, "-1/-1");
         assert!(light_firewall_rule_fields(&json!({"protocol":"icmp","ports":"8080/8080","source":"192.0.2.0/24"})).is_err());
+    }
+
+    #[test]
+    fn validates_and_normalizes_aliyun_account_security_groups() {
+        assert_eq!(validate_region_id(" cn-hangzhou ").unwrap(), "cn-hangzhou");
+        assert!(validate_region_id("cn-hangzhou.evil.com").is_err());
+        assert!(validate_region_id("").is_err());
+        assert_eq!(validate_security_group_id(" sg-bp123_abc ").unwrap(), "sg-bp123_abc");
+        assert!(validate_security_group_id("sg-bad/path").is_err());
+
+        let vpc_group = normalize_security_group(&json!({
+            "SecurityGroupId": "sg-bp1",
+            "SecurityGroupName": "",
+            "Description": "web",
+            "VpcId": "vpc-1",
+            "CreationTime": "2026-08-19T02:29:00Z",
+            "ResourceGroupId": "rg-1"
+        }), "cn-hangzhou").unwrap();
+        assert_eq!(vpc_group["SecurityGroupName"], "sg-bp1");
+        assert_eq!(vpc_group["RegionId"], "cn-hangzhou");
+        assert_eq!(vpc_group["ProjectId"], "rg-1");
+        assert_eq!(vpc_group["NicType"], "intranet");
+
+        let classic_group = normalize_security_group(&json!({
+            "SecurityGroupId": "sg-classic",
+            "SecurityGroupName": "classic"
+        }), "cn-beijing").unwrap();
+        assert_eq!(classic_group["NicType"], "internet");
+        assert_eq!(classic_group["ProjectId"], "default");
+
+        let rule = normalize_security_group_rule(&json!({
+            "Direction": "ingress",
+            "IpProtocol": "TCP",
+            "PortRange": "22/22",
+            "SourceCidrIp": "0.0.0.0/0"
+        }));
+        assert_eq!(rule["Policy"], "accept");
+        assert_eq!(rule["Priority"], 1);
     }
 }

@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, Copy, Download, Info, Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronDown, Copy, Download, Globe, Info, Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { HelpTooltip } from "../../shared/HelpTooltip";
 import { platformErrorMessage } from "../../platform/api";
+import { ipLocationClient } from "../../platform/clients/ip-location";
+import { IpLocation } from "./IpLocation";
 
 export type RuleDraft = { protocol: string; ports: string; source: string; description: string; policy: string; priority: number };
 export type SecurityRule = RuleDraft & { key: string; direction: string; sourceGroup?: string; updatedAt?: string; readOnly?: boolean; raw: Record<string, unknown> };
@@ -132,7 +134,7 @@ function RuleFieldPicker({ id, label, value, placeholder, disabled, onChange, ch
   </div>;
 }
 
-function RuleEditor({ initial, copying, editing, adapter, busy, error, onClose, onSave }: { initial?: SecurityRule; copying: boolean; editing: boolean; adapter: SecurityAdapter; busy: boolean; error: string; onClose: () => void; onSave: (drafts: RuleDraft[]) => Promise<void> }) {
+function RuleEditor({ initial, copying, editing, adapter, busy, error, egressIpv4, egressIpv6, egressLoading, onRefreshEgress, onClose, onSave }: { initial?: SecurityRule; copying: boolean; editing: boolean; adapter: SecurityAdapter; busy: boolean; error: string; egressIpv4: string; egressIpv6: string; egressLoading: boolean; onRefreshEgress: () => void; onClose: () => void; onSave: (drafts: RuleDraft[]) => Promise<void> }) {
   const [draft, setDraft] = useState<RuleDraft>(initial ? { ...initial, ports: editorPorts(initial), policy: editing || adapter.createDeny ? initial.policy : "accept", priority: editing || adapter.references ? initial.priority : 1 } : blankDraft());
   const [sources, setSources] = useState([{ family: initial?.source.startsWith("sg-") ? "安全组" : initial?.source.startsWith("pl-") ? "前缀列表" : initial?.source.includes(":") ? "IPv6" : "IPv4", address: initial?.source || "0.0.0.0/0" }]);
   const [validation, setValidation] = useState("");
@@ -168,7 +170,29 @@ function RuleEditor({ initial, copying, editing, adapter, busy, error, onClose, 
       <div className="security-editor-row"><span className="security-field-label is-required"><label htmlFor="security-rule-priority">优先级</label><HelpTooltip label="优先级说明">{adapter.priorityHint || <>取值 1～100，数字越小优先级越高。修改时保留原优先级；{adapter.references ? "新增与复制均可设置优先级。" : "当前新增接口由云接口配置优先级。"}</>}</HelpTooltip></span>{priorityEditable ? <input id="security-rule-priority" aria-label="优先级" type="number" min={1} max={100} value={draft.priority} disabled={busy || (editing && adapter.descriptionOnlyEdit)} onChange={event => patch({ priority: Number(event.target.value) })} /> : <div className="security-fixed-value"><span>—</span><small>{adapter.priorityHint ? "该云无优先级" : editing ? "该规则不支持调整" : "新增时由云接口配置"}</small></div>}</div>
       <div className="security-editor-row"><span className="security-field-label is-required"><span>策略</span><HelpTooltip label="策略说明">{adapter.policyHint || <>允许表示放行匹配流量，拒绝表示阻止匹配流量。{editing && adapter.editPolicy || adapter.createDeny ? "当前接口支持允许与拒绝策略。" : "当前云接口尚未接入拒绝策略。"}</>}</HelpTooltip></span>{canDeny ? <div className="security-segments" role="group" aria-label="策略"><button type="button" className={draft.policy === "accept" ? "active" : ""} aria-pressed={draft.policy === "accept"} disabled={busy || (editing && adapter.descriptionOnlyEdit)} onClick={() => patch({ policy: "accept" })}>允许</button><button type="button" className={draft.policy === "drop" ? "active" : ""} aria-pressed={draft.policy === "drop"} disabled={busy || (editing && adapter.descriptionOnlyEdit)} title="拒绝匹配流量" onClick={() => patch({ policy: "drop" })}>拒绝</button></div> : <div className="security-fixed-value"><span className="security-fixed-allow">允许</span><small>该云接口仅支持允许策略</small></div>}</div>
       <div className="security-editor-row"><span className="security-field-label is-required"><span>协议类型</span><HelpTooltip label="协议类型说明">TCP、UDP 用于按端口控制访问；ICMP 用于网络探测。ALL 表示该云支持的全部协议。灰色协议表示当前接口尚未接入。</HelpTooltip></span><div className="security-segments security-protocols" role="group" aria-label="协议类型">{["tcp", "udp", "icmp", "all", "icmpv6", "gre"].map(protocol => <button type="button" key={protocol} className={draft.protocol === protocol ? "active" : ""} disabled={busy || (editing && adapter.descriptionOnlyEdit) || !adapter.protocols.includes(protocol)} aria-pressed={draft.protocol === protocol} onClick={() => patch({ protocol })}>{protocol === "icmpv6" ? "ICMPv6" : protocol.toUpperCase()}</button>)}</div></div>
-      <div className="security-editor-row security-editor-sources"><span className="security-field-label is-required"><span>源地址</span><HelpTooltip label="源地址说明">每行分别选择 IPv4 或 IPv6 并填写 CIDR。0.0.0.0/0 表示任意 IPv4 来源，::/0 表示任意 IPv6 来源。类型须与地址匹配。{adapter.references ? "也可选择安全组或前缀列表，填写引用 ID。" : adapter.groupReferences ? "也可选择安全组，填写 sg- 开头的引用 ID。" : ""}</HelpTooltip></span><div className="security-source-list">{sources.map((source, index) => <div className="security-source-entry" key={index}><select aria-label={`源地址类型 ${index + 1}`} value={source.family} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={event => setSources(current => current.map((value, n) => n === index ? { family: event.target.value, address: "" } : value))}><option>IPv4</option><option disabled={!adapter.ipv6}>IPv6</option>{adapter.references ? <><option>安全组</option><option>前缀列表</option></> : adapter.groupReferences ? <option>安全组</option> : null}</select><RuleFieldPicker label={`源地址 ${index + 1}`} value={source.address} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} placeholder={source.family === "安全组" ? "请输入 sg- 开头的安全组 ID" : source.family === "前缀列表" ? "请输入 pl- 开头的前缀列表 ID" : source.family === "IPv6" ? "例如：2001:db8::/64" : "例如：10.0.0.0/24"} onChange={address => setSources(current => current.map((value, n) => n === index ? { ...value, address } : value))}>{["IPv4", "IPv6"].includes(source.family) ? <label><input type="checkbox" checked={source.address === (source.family === "IPv6" ? "::/0" : "0.0.0.0/0")} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={() => setSources(current => current.map((value, n) => n === index ? { ...value, address: source.family === "IPv6" ? "::/0" : "0.0.0.0/0" } : value))} />{source.family === "IPv6" ? "::/0" : "0.0.0.0/0"}（任何位置）</label> : <span className="security-reference-hint">填写同一 VPC 内的引用 ID</span>}</RuleFieldPicker><button type="button" className="security-source-remove" aria-label={`删除源地址 ${index + 1}`} disabled={busy || sources.length === 1 || Boolean(editing && adapter.descriptionOnlyEdit)} onClick={() => setSources(current => current.filter((_, n) => n !== index))}><Trash2 size={15} /></button></div>)}<button type="button" className="security-text-button" disabled={busy || editing || sources.length >= 10} onClick={() => setSources(current => [...current, { family: "IPv4", address: "" }])}><Plus size={14} />添加源地址</button></div></div>
+      <div className="security-editor-row security-editor-sources"><span className="security-field-label is-required"><span>源地址</span><HelpTooltip label="源地址说明">每行分别选择 IPv4 或 IPv6 并填写 CIDR。0.0.0.0/0 表示任意 IPv4 来源，::/0 表示任意 IPv6 来源。类型须与地址匹配。{adapter.references ? "也可选择安全组或前缀列表，填写引用 ID。" : adapter.groupReferences ? "也可选择安全组，填写 sg- 开头的引用 ID。" : ""}</HelpTooltip></span><div className="security-source-list">{sources.map((source, index) => <div className="security-source-entry" key={index}><select aria-label={`源地址类型 ${index + 1}`} value={source.family} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={event => setSources(current => current.map((value, n) => n === index ? { family: event.target.value, address: "" } : value))}><option>IPv4</option><option disabled={!adapter.ipv6}>IPv6</option>{adapter.references ? <><option>安全组</option><option>前缀列表</option></> : adapter.groupReferences ? <option>安全组</option> : null}</select><RuleFieldPicker label={`源地址 ${index + 1}`} value={source.address} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} placeholder={source.family === "安全组" ? "请输入 sg- 开头的安全组 ID" : source.family === "前缀列表" ? "请输入 pl- 开头的前缀列表 ID" : source.family === "IPv6" ? "例如：2001:db8::/64" : "例如：10.0.0.0/24"} onChange={address => setSources(current => current.map((value, n) => n === index ? { ...value, address } : value))}>{["IPv4", "IPv6"].includes(source.family) ? <>
+          <label><input type="checkbox" checked={source.address === (source.family === "IPv6" ? "::/0" : "0.0.0.0/0")} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={() => setSources(current => current.map((value, n) => n === index ? { ...value, address: source.family === "IPv6" ? "::/0" : "0.0.0.0/0" } : value))} />{source.family === "IPv6" ? "::/0" : "0.0.0.0/0"}（任何位置）</label>
+          {(() => {
+            const egressIp = source.family === "IPv6" ? egressIpv6 : egressIpv4;
+            const egressCidr = egressIp ? `${egressIp}${source.family === "IPv6" ? "/128" : "/32"}` : "";
+            const egressSubnet = (() => {
+              if (!egressIp) return "";
+              if (source.family === "IPv6") {
+                const parts = egressIp.split(":").filter(Boolean);
+                return parts.length >= 4 ? `${parts.slice(0, 4).join(":")}::/64` : "";
+              }
+              const octets = egressIp.split(".");
+              return octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.0/24` : "";
+            })();
+            if (egressCidr) {
+              return <>
+                <label><input type="checkbox" checked={source.address === egressCidr} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={() => setSources(current => current.map((value, n) => n === index ? { ...value, address: egressCidr } : value))} />{egressCidr}（当前出口 IP）</label>
+                {egressSubnet ? <label><input type="checkbox" checked={source.address === egressSubnet} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={() => setSources(current => current.map((value, n) => n === index ? { ...value, address: egressSubnet } : value))} />{egressSubnet}（当前出口{source.family === "IPv6" ? " /64 网段" : " C 段"}）</label> : null}
+              </>;
+            }
+            return <button type="button" className="security-egress-pick-btn" disabled={egressLoading || busy || Boolean(editing && adapter.descriptionOnlyEdit)} onClick={onRefreshEgress}>{egressLoading ? "正在获取当前出口 IP…" : `获取当前出口 ${source.family}`}</button>;
+          })()}
+        </> : <span className="security-reference-hint">填写同一 VPC 内的引用 ID</span>}</RuleFieldPicker><button type="button" className="security-source-remove" aria-label={`删除源地址 ${index + 1}`} disabled={busy || sources.length === 1 || Boolean(editing && adapter.descriptionOnlyEdit)} onClick={() => setSources(current => current.filter((_, n) => n !== index))}><Trash2 size={15} /></button></div>)}<button type="button" className="security-text-button" disabled={busy || editing || sources.length >= 10} onClick={() => setSources(current => [...current, { family: "IPv4", address: "" }])}><Plus size={14} />添加源地址</button></div></div>
       <div className="security-editor-row"><span className="security-field-label is-required"><label htmlFor="security-editor-ports">端口范围</label><HelpTooltip label="端口范围说明">可填写单端口（80）或范围（20-24），多个用逗号分隔。TCP/UDP 全端口为 1-65535；ALL、ICMP、GRE 等协议不按端口限制。</HelpTooltip></span><RuleFieldPicker id="security-editor-ports" label="端口范围" value={noPorts ? "ALL" : draft.ports} disabled={busy || noPorts || Boolean(editing && adapter.descriptionOnlyEdit)} placeholder="例如：80 或 20-24，多个用逗号分隔" onChange={ports => patch({ ports })}>{[...presets, { short: "全部端口", port: "1-65535" }].map(preset => <label key={preset.port}><input type="checkbox" checked={draft.ports.split(/[,，]/).map(value => value.trim()).includes(preset.port)} disabled={busy || Boolean(editing && adapter.descriptionOnlyEdit)} onChange={() => choosePort(preset.port)} />{preset.short}（{preset.port}）</label>)}</RuleFieldPicker></div>
       <div className="security-editor-row"><span className="security-field-label"><label htmlFor="security-rule-description">描述</label><HelpTooltip label="描述说明">可选，用于说明规则用途，最多 80 个字符。请勿填写密码或密钥。</HelpTooltip></span><textarea autoComplete="off" id="security-rule-description" aria-label="描述" value={draft.description} disabled={busy} maxLength={80} rows={3} placeholder="请输入规则用途（可选）" onChange={event => patch({ description: event.target.value })} /></div>
       <details className="security-capability-details"><summary>接口兼容说明</summary><p>{editing ? "保存前检查原规则是否已变化。IPv6/ICMPv6 修改采用替换方式，规则可能短暂变化，失败时尝试恢复原规则。" : adapter.createDeny ? "支持允许与拒绝、IPv4/IPv6、安全组和前缀列表引用。五元组扩展规则暂保留只读。" : `当前新增接口使用允许策略${adapter.references ? "，可设置优先级" : "，优先级由云接口配置"}。${adapter.groupReferences && !adapter.references ? "支持安全组引用来源；" : ""}灰色协议尚未接入，复杂规则保留只读。`}</p></details>
@@ -188,10 +212,35 @@ export function SecurityGroupManager({ adapter, resourceKey, onClose, onConfirm,
   const [selected, setSelected] = useState<string[]>([]);
   const [editor, setEditor] = useState<{ initial?: SecurityRule; editing?: boolean } | null>(null);
   const [imported, setImported] = useState<RuleDraft[] | null>(null);
+  const [inlineDescEdit, setInlineDescEdit] = useState<{ key: string; value: string } | null>(null);
+  const [egressIpv4, setEgressIpv4] = useState("");
+  const [egressIpv6, setEgressIpv6] = useState("");
+  const [egressLoading, setEgressLoading] = useState(false);
+  const [egressError, setEgressError] = useState("");
   const request = useRef(0);
   // 本次会话新建过的规则，之后每次刷新都继续置顶，避免点刷新后又跳回中间。
   const created = useRef<RuleDraft[]>([]);
   const importInput = useRef<HTMLInputElement>(null);
+  const probeEgress = useCallback(async () => {
+    setEgressLoading(true);
+    setEgressError("");
+    try {
+      const report = await ipLocationClient.probeEgress();
+      const valid = (report.results || []).filter(item => item.ok && item.ip?.trim());
+      const domestic = valid.filter(item => item.region === "domestic");
+      const ordered = [...domestic, ...valid.filter(item => item.region !== "domestic")];
+      const v4 = ordered.find(item => item.ip && !item.ip.includes(":"))?.ip?.trim() || "";
+      const v6 = ordered.find(item => item.ip && item.ip.includes(":"))?.ip?.trim() || "";
+      setEgressIpv4(v4);
+      setEgressIpv6(v6);
+      if (!v4 && !v6) setEgressError("未获取到出口 IP");
+    } catch (reason) {
+      setEgressError(platformErrorMessage(reason, "获取出口 IP 失败"));
+    } finally {
+      setEgressLoading(false);
+    }
+  }, []);
+  useEffect(() => { void probeEgress(); }, [probeEgress]);
   async function reload(group?: string, pin?: RuleDraft[], previous?: SecurityRule[]) {
     if (pin?.length) created.current = [...created.current, ...pin];
     const run = ++request.current; setLoading(true); setError("");
@@ -205,7 +254,35 @@ export function SecurityGroupManager({ adapter, resourceKey, onClose, onConfirm,
   useEffect(() => { void reload(); return () => { request.current++; }; }, [resourceKey]);
   const rows = snapshot.rules.filter(rule => rule.direction === direction && String(searchField === "source" ? rule.source || rule.sourceGroup : searchField === "ports" ? displayPorts(rule.ports) : rule[searchField as keyof RuleDraft] ?? "").toLowerCase().includes(search.trim().toLowerCase()));
   const canRemove = (rule: SecurityRule) => direction === "ingress" && !rule.readOnly;
+  const canEditRule = (rule: SecurityRule) =>
+    direction === "ingress" && Boolean(adapter.update) && !rule.readOnly && (!adapter.canEdit || adapter.canEdit(rule));
   const canCreate = adapter.canCreate ? adapter.canCreate(snapshot) : true;
+  async function saveInlineDescription(rule: SecurityRule, nextValue: string) {
+    const trimmed = nextValue.trim();
+    setInlineDescEdit(null);
+    if (busy || !adapter.update || !canEditRule(rule) || trimmed === (rule.description || "").trim()) return;
+    setBusy(true); setError("");
+    try {
+      const updated: RuleDraft = {
+        protocol: rule.protocol,
+        ports: editorPorts(rule),
+        source: rule.source,
+        description: trimmed,
+        policy: rule.policy,
+        priority: rule.priority,
+      };
+      await adapter.update(rule, updated, snapshot);
+      setSnapshot(current => ({
+        ...current,
+        rules: current.rules.map(item => item.key === rule.key ? { ...item, description: trimmed } : item),
+      }));
+      onNotice("已更新规则描述");
+    } catch (reason) {
+      setError(platformErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function saveEdit(drafts: RuleDraft[]) {
     if (busy || !editor?.initial || !adapter.update || drafts.length !== 1) return;
     const original = editor.initial;
@@ -288,15 +365,49 @@ export function SecurityGroupManager({ adapter, resourceKey, onClose, onConfirm,
   }
   return <>
     <SharedDialog sizeStorageKey="security-group-manager" title="安全组" eyebrow={adapter.label} className="security-group-manager" onClose={onClose} closeDisabled={busy} footer={<><span className="security-manager-total">共 {rows.length} 条{selected.length > 0 ? `，已选 ${selected.length} 条` : ""}</span><button type="button" className="secondary" onClick={onClose} disabled={busy}>关闭</button></>}>
-      <div className="security-manager-group"><label>安全组<select aria-label="安全组" value={snapshot.selected} disabled={busy || loading || snapshot.groups.length < 2} onChange={event => void reload(event.target.value)}>{snapshot.groups.map(group => <option key={group.id} value={group.id}>{group.name}（{group.id}）</option>)}</select></label><span>{snapshot.groups.find(group => group.id === snapshot.selected)?.description || adapter.scope}</span></div>
+      <div className="security-manager-group">
+        <div className="security-manager-group-main">
+          <label>安全组<select aria-label="安全组" value={snapshot.selected} disabled={busy || loading || snapshot.groups.length < 2} onChange={event => void reload(event.target.value)}>{snapshot.groups.map(group => <option key={group.id} value={group.id}>{group.name}（{group.id}）</option>)}</select></label>
+          <span>{snapshot.groups.find(group => group.id === snapshot.selected)?.description || adapter.scope}</span>
+        </div>
+        <div className="security-egress-bar">
+          <span className="security-egress-label"><Globe size={13} aria-hidden="true" />当前出口 IP：</span>
+          {egressLoading && !egressIpv4 && !egressIpv6 ? (
+            <span className="security-egress-status">获取中…</span>
+          ) : egressIpv4 || egressIpv6 ? (
+            <>
+              <button
+                type="button"
+                className="security-egress-ip-btn"
+                title="点击复制当前出口 IP"
+                onClick={() => {
+                  const ip = egressIpv4 || egressIpv6;
+                  void navigator.clipboard.writeText(ip).then(() => onNotice(`已复制当前出口 IP：${ip}`)).catch(() => onNotice("复制失败"));
+                }}
+              >
+                <code>{egressIpv4 || egressIpv6}</code>
+                <Copy size={12} aria-hidden="true" />
+              </button>
+              <button type="button" className="security-egress-refresh" title="重新获取当前出口 IP" aria-label="重新获取当前出口 IP" disabled={egressLoading} onClick={() => void probeEgress()}>
+                <RefreshCw size={12} className={egressLoading ? "spin" : ""} aria-hidden="true" />
+              </button>
+              <IpLocation ip={egressIpv4 || egressIpv6} />
+            </>
+          ) : (
+            <button type="button" className="security-text-button" disabled={egressLoading} onClick={() => void probeEgress()}>
+              {egressError ? "重新获取出口 IP" : "获取出口 IP"}
+            </button>
+          )}
+        </div>
+      </div>
       <div className="security-direction-tabs" role="tablist" aria-label="规则方向">{[["ingress", "入方向规则"], ["egress", "出方向规则"]].map(([value, label]) => <button type="button" key={value} role="tab" disabled={busy} aria-selected={direction === value} onClick={() => { setDirection(value); setSelected([]); }}>{label}</button>)}</div>
       <div className="security-manager-toolbar"><div className="security-manager-tools"><button type="button" className="primary" disabled={busy || loading || !snapshot.selected || direction !== "ingress" || !canCreate} onClick={() => { setError(""); setEditor({}); }}><Plus size={14} />添加规则</button><button type="button" className="secondary" disabled={busy || loading || !snapshot.selected || direction !== "ingress" || !canCreate} onClick={() => importInput.current?.click()}><Upload size={14} />导入</button><input ref={importInput} type="file" accept=".json,application/json" hidden onChange={event => void importRules(event.target.files?.[0])} /><button type="button" className="secondary" disabled={busy || !rows.length} onClick={exportRules}><Download size={14} />导出</button>{selected.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => void remove(rows.filter(rule => selected.includes(rule.key) && canRemove(rule)))}><Trash2 size={14} />删除所选</button>}</div><div className="security-manager-filter"><select aria-label="筛选字段" value={searchField} onChange={event => setSearchField(event.target.value)}><option value="protocol">协议类型</option><option value="ports">端口范围</option><option value="source">源地址</option><option value="description">描述</option></select><label className="security-manager-search"><Search size={14} /><input aria-label="搜索安全组规则" placeholder="请输入" value={search} onChange={event => setSearch(event.target.value)} /></label><button type="button" className="security-icon-button" aria-label="刷新规则" disabled={loading || busy} onClick={() => void reload(snapshot.selected)}><RefreshCw size={15} /></button></div></div>
       {direction === "egress" && <p className="security-manager-note">当前接口尚未接入出方向写操作，仅展示接口已返回的出方向规则。</p>}
       {error && <p role="alert" className="security-manager-error">{error}</p>}
-      <div className="security-rules-table-wrap"><table className="security-rules-table"><thead><tr><th><input type="checkbox" aria-label="选择全部可删除规则" disabled={busy || !rows.some(canRemove)} checked={rows.some(canRemove) && rows.filter(canRemove).every(rule => selected.includes(rule.key))} onChange={event => setSelected(event.target.checked ? rows.filter(canRemove).map(rule => rule.key) : [])} /></th><th>优先级</th><th>策略</th><th>协议类型</th><th>端口范围</th><th>{direction === "ingress" ? "源地址" : "目的地址"}</th><th>描述</th><th>修改时间</th><th>操作</th></tr></thead><tbody>{loading ? <tr><td colSpan={9} className="security-table-empty">正在读取安全组规则…</td></tr> : rows.length ? rows.map(rule => <tr key={rule.key}><td><input type="checkbox" aria-label={`选择规则 ${rule.protocol.toUpperCase()} ${displayPorts(rule.ports)} ${rule.source || rule.sourceGroup}`} disabled={busy || !canRemove(rule)} checked={selected.includes(rule.key)} onChange={event => setSelected(current => event.target.checked ? [...current, rule.key] : current.filter(key => key !== rule.key))} /></td><td>{rule.raw.Priority == null ? "—" : rule.priority}</td><td><span className={`security-policy ${rule.policy === "accept" ? "allow" : "deny"}`}>{rule.policy === "accept" ? "允许" : "拒绝"}</span></td><td>{rule.protocol.toUpperCase()}</td><td>{displayPorts(rule.ports)}</td><td className="security-rule-source">{rule.source || rule.sourceGroup || "—"}{rule.sourceGroup && <small>{rule.sourceGroup.startsWith("pl-") ? "前缀引用" : "组引用"}</small>}</td><td className="security-rule-description" title={rule.description}>{rule.description || "—"}</td><td>{rule.updatedAt || "—"}</td><td><div className="security-rule-actions"><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !adapter.update || rule.readOnly || (adapter.canEdit && !adapter.canEdit(rule))} title={adapter.update ? "按规则 ID 修改，五元组扩展规则仍为只读" : "当前云接口尚未接入原位修改"} onClick={() => { setError(""); setEditor({ initial: rule, editing: true }); }}>修改</button><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !rule.source || rule.readOnly || (rule.policy !== "accept" && !adapter.createDeny) || !adapter.protocols.includes(rule.protocol)} title={rule.policy !== "accept" && !adapter.createDeny ? "当前新增接口无法复制拒绝规则" : rule.readOnly ? "复杂规则不能按简化表单复制" : "复制为新规则"} onClick={() => { setError(""); setEditor({ initial: rule }); }}><Copy size={12} />复制</button><button type="button" className="security-text-button" disabled={busy || !canRemove(rule)} title={rule.readOnly ? "五元组扩展规则暂为只读" : "删除规则"} onClick={() => void remove([rule])}>删除</button></div></td></tr>) : <tr><td colSpan={9} className="security-table-empty">{error ? "规则未读取成功，请查看错误并重试" : direction === "egress" ? "接口未返回出方向规则" : search ? "没有匹配的规则" : "暂无入方向规则"}</td></tr>}</tbody></table></div>
+      <div className="security-rules-table-wrap"><table className="security-rules-table"><thead><tr><th><input type="checkbox" aria-label="选择全部可删除规则" disabled={busy || !rows.some(canRemove)} checked={rows.some(canRemove) && rows.filter(canRemove).every(rule => selected.includes(rule.key))} onChange={event => setSelected(event.target.checked ? rows.filter(canRemove).map(rule => rule.key) : [])} /></th><th>优先级</th><th>策略</th><th>协议类型</th><th>端口范围</th><th>{direction === "ingress" ? "源地址" : "目的地址"}</th><th>描述</th><th>修改时间</th><th>操作</th></tr></thead><tbody>{loading ? <tr><td colSpan={9} className="security-table-empty">正在读取安全组规则…</td></tr> : rows.length ? rows.map(rule => <tr key={rule.key}><td><input type="checkbox" aria-label={`选择规则 ${rule.protocol.toUpperCase()} ${displayPorts(rule.ports)} ${rule.source || rule.sourceGroup}`} disabled={busy || !canRemove(rule)} checked={selected.includes(rule.key)} onChange={event => setSelected(current => event.target.checked ? [...current, rule.key] : current.filter(key => key !== rule.key))} /></td><td>{rule.raw.Priority == null ? "—" : rule.priority}</td><td><span className={`security-policy ${rule.policy === "accept" ? "allow" : "deny"}`}>{rule.policy === "accept" ? "允许" : "拒绝"}</span></td><td>{rule.protocol.toUpperCase()}</td><td>{displayPorts(rule.ports)}</td><td className="security-rule-source">{rule.source || rule.sourceGroup || "—"}{rule.sourceGroup && <small>{rule.sourceGroup.startsWith("pl-") ? "前缀引用" : "组引用"}</small>}</td><td className={`security-rule-description${canEditRule(rule) ? " is-editable" : ""}`} title={canEditRule(rule) ? `${rule.description || "无描述"}（双击修改描述）` : rule.description} onDoubleClick={() => { if (!busy && canEditRule(rule)) setInlineDescEdit({ key: rule.key, value: rule.description || "" }); }}>{inlineDescEdit?.key === rule.key ? <input className="security-inline-desc-input" aria-label="修改规则描述" autoFocus value={inlineDescEdit.value} disabled={busy} onChange={event => setInlineDescEdit({ key: rule.key, value: event.target.value })} onBlur={() => void saveInlineDescription(rule, inlineDescEdit.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void saveInlineDescription(rule, inlineDescEdit.value); } else if (event.key === "Escape") { event.preventDefault(); setInlineDescEdit(null); } }} /> : (rule.description || "—")}</td><td>{rule.updatedAt || "—"}</td><td><div className="security-rule-actions"><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !adapter.update || rule.readOnly || (adapter.canEdit && !adapter.canEdit(rule))} title={adapter.update ? "按规则 ID 修改，五元组扩展规则仍为只读" : "当前云接口尚未接入原位修改"} onClick={() => { setError(""); setEditor({ initial: rule, editing: true }); }}>修改</button><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !rule.source || rule.readOnly || (rule.policy !== "accept" && !adapter.createDeny) || !adapter.protocols.includes(rule.protocol)} title={rule.policy !== "accept" && !adapter.createDeny ? "当前新增接口无法复制拒绝规则" : rule.readOnly ? "复杂规则不能按简化表单复制" : "复制为新规则"} onClick={() => { setError(""); setEditor({ initial: rule }); }}><Copy size={12} />复制</button><button type="button" className="security-text-button" disabled={busy || !canRemove(rule)} title={rule.readOnly ? "五元组扩展规则暂为只读" : "删除规则"} onClick={() => void remove([rule])}>删除</button></div></td></tr>) : <tr><td colSpan={9} className="security-table-empty">{error ? "规则未读取成功，请查看错误并重试" : direction === "egress" ? "接口未返回出方向规则" : search ? "没有匹配的规则" : "暂无入方向规则"}</td></tr>}</tbody></table></div>
       <details className="security-capability-details"><summary>操作范围与兼容说明</summary><p>{adapter.scope} 新增支持的策略以表单可选项为准；不支持的协议不可选择。修改时间未返回时显示“—”，{adapter.update ? "支持 CIDR 与引用来源修改；IPv6 使用替换与失败恢复。" : "原位修改尚未接入。"}复制会新建规则，删除需要再次确认。</p></details>
     </SharedDialog>
-    {editor && <RuleEditor initial={editor.initial} copying={Boolean(editor.initial) && !editor.editing} editing={Boolean(editor.editing)} adapter={adapter} busy={busy} error={error} onClose={() => setEditor(null)} onSave={editor.editing ? saveEdit : save} />}
+    {editor && <RuleEditor initial={editor.initial} copying={Boolean(editor.initial) && !editor.editing} editing={Boolean(editor.editing)} adapter={adapter} busy={busy} error={error} egressIpv4={egressIpv4} egressIpv6={egressIpv6} egressLoading={egressLoading} onRefreshEgress={() => void probeEgress()} onClose={() => setEditor(null)} onSave={editor.editing ? saveEdit : save} />}
     {imported && <SharedDialog title="导入安全组规则" className="security-rule-import" onClose={() => setImported(null)} closeDisabled={busy} footer={<><button type="button" className="primary" disabled={busy} onClick={() => void save(imported)}>确认导入 {imported.length} 条规则</button><button type="button" className="secondary" disabled={busy} onClick={() => setImported(null)}>取消</button></>}><p>文件校验通过，将添加以下入方向规则。提交前会再次确认。</p><div className="security-import-preview">{imported.map((rule, index) => <div key={index}>{rule.protocol.toUpperCase()} · {displayPorts(rule.ports)} · {rule.source} · {rule.description || "无描述"}</div>)}</div>{error && <p role="alert" className="security-manager-error">{error}</p>}</SharedDialog>}
   </>;
 }

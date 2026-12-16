@@ -253,15 +253,13 @@ where
 
 #[tauri::command]
 pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| "无法初始化出口探测客户端")?;
+    Ok(probe_egress_ips_for_scope("both").await?)
+}
 
-    let (baota, ipip_net, cip_cc, bilibili, tencent, netease, ip_me, ippure, ping0, ipinfo, cloudflare, ipify, icanhazip) = tokio::join!(
+async fn probe_domestic_egress_ips(client: &reqwest::Client) -> Vec<EgressProbeItem> {
+    let (baota, ipip_net, cip_cc, bilibili, tencent, netease) = tokio::join!(
         // 1. 宝塔 IP 库 (国内)
-        run_probe_post(&client, "baota", "宝塔 IP 库", "domestic", "https://t.bt.cn/api/v3/ip-lookup", json!({ "target": "1" }), |text| {
+        run_probe_post(client, "baota", "宝塔 IP 库", "domestic", "https://t.bt.cn/api/v3/ip-lookup", json!({ "target": "1" }), |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let ip: IpAddr = v.get("target").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
             let loc = v.get("location");
@@ -277,14 +275,14 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             Ok((ip, loc_str, isp, asn))
         }),
         // 2. IPIP.NET (国内)
-        run_probe(&client, "ipip-net", "IPIP.NET", "domestic", "https://myip.ipip.net/", Some("curl/8.5.0"), |text| {
+        run_probe(client, "ipip-net", "IPIP.NET", "domestic", "https://myip.ipip.net/", Some("curl/8.5.0"), |text| {
             let (prefix, loc) = text.trim().split_once("来自于：").ok_or("返回格式无效")?;
             let raw_ip = prefix.strip_prefix("当前 IP：").ok_or("返回格式无效")?.trim();
             let ip: IpAddr = raw_ip.parse().map_err(|_| "IP 格式无效")?;
             Ok((ip, clean_text(loc, 160), None, None))
         }),
-        // 2. CIP.cc (国内)
-        run_probe(&client, "cip-cc", "CIP.cc", "domestic", "https://cip.cc/", Some("curl/8.5.0"), |text| {
+        // 3. CIP.cc (国内)
+        run_probe(client, "cip-cc", "CIP.cc", "domestic", "https://cip.cc/", Some("curl/8.5.0"), |text| {
             let mut ip_opt = None;
             let mut addr_opt = None;
             let mut isp_opt = None;
@@ -304,8 +302,8 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let ip = ip_opt.ok_or("未解析到 IP")?;
             Ok((ip, addr_opt, isp_opt, None))
         }),
-        // 3. Bilibili (国内)
-        run_probe(&client, "bilibili", "B站 IP 接口", "domestic", "https://api.live.bilibili.com/xlive/web-room/v1/index/getIpInfo", None, |text| {
+        // 4. Bilibili (国内)
+        run_probe(client, "bilibili", "B站 IP 接口", "domestic", "https://api.live.bilibili.com/xlive/web-room/v1/index/getIpInfo", None, |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let data = v.get("data").ok_or("缺少 data 字段")?;
             let ip: IpAddr = data.get("addr").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
@@ -317,8 +315,8 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let isp = data.get("isp").and_then(|x| x.as_str()).and_then(|s| clean_text(s, 80));
             Ok((ip, loc, isp, None))
         }),
-        // 4. 腾讯新闻 (国内)
-        run_probe(&client, "tencent", "腾讯 IP 接口", "domestic", "https://r.inews.qq.com/api/ip2city", None, |text| {
+        // 5. 腾讯新闻 (国内)
+        run_probe(client, "tencent", "腾讯 IP 接口", "domestic", "https://r.inews.qq.com/api/ip2city", None, |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let ip: IpAddr = v.get("ip").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
             let loc_parts = ["country", "province", "city"]
@@ -329,8 +327,8 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let isp = v.get("isp").and_then(|x| x.as_str()).and_then(|s| clean_text(s, 80));
             Ok((ip, loc, isp, None))
         }),
-        // 5. 网易 126 (国内)
-        run_probe(&client, "netease", "网易 IP 接口", "domestic", "https://ipservice.ws.126.net/locate/api/getLocByIp", None, |text| {
+        // 6. 网易 126 (国内)
+        run_probe(client, "netease", "网易 IP 接口", "domestic", "https://ipservice.ws.126.net/locate/api/getLocByIp", None, |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let data = v.get("result").ok_or("缺少 result 字段")?;
             let ip: IpAddr = data.get("ip").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
@@ -342,13 +340,19 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let isp = data.get("company").and_then(|x| x.as_str()).and_then(|s| clean_text(s, 80));
             Ok((ip, loc, isp, None))
         }),
-        // 4. IP.me (国外)
-        run_probe(&client, "ip-me", "IP.me", "overseas", "https://ip.me/", Some("curl/8.5.0"), |text| {
+    );
+    vec![baota, ipip_net, cip_cc, bilibili, tencent, netease]
+}
+
+async fn probe_overseas_egress_ips(client: &reqwest::Client) -> Vec<EgressProbeItem> {
+    let (ip_me, ippure, ping0, ipinfo, cloudflare, ipify, icanhazip) = tokio::join!(
+        // 1. IP.me (国外)
+        run_probe(client, "ip-me", "IP.me", "overseas", "https://ip.me/", Some("curl/8.5.0"), |text| {
             let ip: IpAddr = text.trim().parse().map_err(|_| "IP 格式无效")?;
             Ok((ip, None, None, None))
         }),
-        // 5. IPPure (国外)
-        run_probe(&client, "ippure", "IPPure", "overseas", "https://my.ippure.com/v1/info", None, |text| {
+        // 2. IPPure (国外)
+        run_probe(client, "ippure", "IPPure", "overseas", "https://my.ippure.com/v1/info", None, |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let ip: IpAddr = v.get("ip").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
             let loc_parts = ["country", "region", "city"]
@@ -379,8 +383,8 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let extra = (!tags.is_empty()).then(|| tags.join(" · "));
             Ok((ip, loc, isp, extra))
         }),
-        // 6. Ping0.cc (国外)
-        run_probe(&client, "ping0", "Ping0.cc", "overseas", "https://ping0.cc/geo", Some("curl/8.5.0"), |text| {
+        // 3. Ping0.cc (国外)
+        run_probe(client, "ping0", "Ping0.cc", "overseas", "https://ping0.cc/geo", Some("curl/8.5.0"), |text| {
             let lines = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>();
             let ip: IpAddr = lines.first().ok_or("缺少 IP")?.parse().map_err(|_| "IP 格式无效")?;
             let loc = lines.get(1).and_then(|s| clean_text(s, 160));
@@ -394,8 +398,8 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             };
             Ok((ip, loc, isp, None))
         }),
-        // 7. IPinfo.io (国外)
-        run_probe(&client, "ipinfo", "IPinfo.io", "overseas", "https://ipinfo.io/json", None, |text| {
+        // 4. IPinfo.io (国外)
+        run_probe(client, "ipinfo", "IPinfo.io", "overseas", "https://ipinfo.io/json", None, |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let ip: IpAddr = v.get("ip").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
             let loc_parts = ["country", "region", "city"]
@@ -406,8 +410,8 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let isp = v.get("org").and_then(|x| x.as_str()).and_then(|s| clean_text(s, 120));
             Ok((ip, loc, isp, None))
         }),
-        // 8. Cloudflare Trace (国外)
-        run_probe(&client, "cloudflare", "Cloudflare", "overseas", "https://cloudflare.com/cdn-cgi/trace", None, |text| {
+        // 5. Cloudflare Trace (国外)
+        run_probe(client, "cloudflare", "Cloudflare", "overseas", "https://cloudflare.com/cdn-cgi/trace", None, |text| {
             let mut ip_opt = None;
             let mut loc_opt = None;
             let mut colo_opt = None;
@@ -426,25 +430,46 @@ pub(crate) async fn probe_egress_ips() -> PlatformResult<EgressProbeReport> {
             let extra = colo_opt.map(|c| format!("接入节点 {}", c));
             Ok((ip, loc_opt, Some("Cloudflare Edge".to_string()), extra))
         }),
-        // 9. ipify (国外)
-        run_probe(&client, "ipify", "ipify", "overseas", "https://api.ipify.org?format=json", None, |text| {
+        // 6. ipify (国外)
+        run_probe(client, "ipify", "ipify", "overseas", "https://api.ipify.org?format=json", None, |text| {
             let v: Value = serde_json::from_str(text).map_err(|_| "JSON 格式无效")?;
             let ip: IpAddr = v.get("ip").and_then(|x| x.as_str()).ok_or("缺少 IP")?.trim().parse().map_err(|_| "IP 格式无效")?;
             Ok((ip, None, None, None))
         }),
-        // 10. icanhazip (国外)
-        run_probe(&client, "icanhazip", "icanhazip", "overseas", "https://icanhazip.com/", Some("curl/8.5.0"), |text| {
+        // 7. icanhazip (国外)
+        run_probe(client, "icanhazip", "icanhazip", "overseas", "https://icanhazip.com/", Some("curl/8.5.0"), |text| {
             let ip: IpAddr = text.trim().parse().map_err(|_| "IP 格式无效")?;
             Ok((ip, None, None, None))
         }),
     );
+    vec![ip_me, ippure, ping0, ipinfo, cloudflare, ipify, icanhazip]
+}
+
+/// 根据监测范围（`domestic`、`overseas`、`both`）执行并发出口 IP 探测。
+pub(crate) async fn probe_egress_ips_for_scope(scope: &str) -> Result<EgressProbeReport, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "无法初始化出口探测客户端".to_string())?;
+
+    let results = match scope {
+        "domestic" => probe_domestic_egress_ips(&client).await,
+        "overseas" => probe_overseas_egress_ips(&client).await,
+        _ => {
+            let (mut domestic, overseas) = tokio::join!(
+                probe_domestic_egress_ips(&client),
+                probe_overseas_egress_ips(&client),
+            );
+            domestic.extend(overseas);
+            domestic
+        }
+    };
 
     Ok(EgressProbeReport {
         checked_at: chrono::Utc::now().timestamp_millis(),
         local_ip: local_interface_ip(),
-        results: vec![
-            baota, ipip_net, cip_cc, bilibili, tencent, netease, ip_me, ippure, ping0, ipinfo, cloudflare, ipify, icanhazip,
-        ],
+        results,
     })
 }
 

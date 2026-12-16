@@ -10,10 +10,24 @@ use aes::{
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use hmac::{Hmac, Mac};
 use md5::{Digest as _, Md5};
+use rsa::{
+    pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey},
+    pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey, LineEnding},
+    pss::{SigningKey as PssSigningKey, VerifyingKey as PssVerifyingKey},
+    pkcs1v15::{SigningKey as Pkcs1v15SigningKey, VerifyingKey as Pkcs1v15VerifyingKey},
+    signature::{RandomizedSigner, SignatureEncoding, Verifier},
+    Oaep, Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use std::{
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::{sync::Semaphore, task::JoinSet};
 use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -27,6 +41,19 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS dev_toolbox_aes_keys (
     iv_encoding TEXT NOT NULL DEFAULT 'hex',
     iv_ciphertext TEXT NOT NULL DEFAULT '',
     output_format TEXT NOT NULL DEFAULT 'hex_upper',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_toolbox_rsa_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    remark TEXT NOT NULL,
+    key_bits INTEGER NOT NULL DEFAULT 2048,
+    encryption_padding TEXT NOT NULL DEFAULT 'pkcs1v15',
+    signature_scheme TEXT NOT NULL DEFAULT 'pkcs1v15-sha256',
+    output_format TEXT NOT NULL DEFAULT 'base64',
+    public_key_pem TEXT NOT NULL DEFAULT '',
+    private_key_ciphertext TEXT NOT NULL DEFAULT '',
     is_default INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
@@ -838,6 +865,648 @@ pub(crate) fn dev_toolbox_hash_digest(
     })
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolboxRsaKeySummary {
+    pub id: i64,
+    pub remark: String,
+    pub key_bits: i64,
+    pub encryption_padding: String,
+    pub signature_scheme: String,
+    pub output_format: String,
+    pub public_key_pem: String,
+    pub has_public_key: bool,
+    pub has_private_key: bool,
+    pub private_key_preview: String,
+    pub is_default: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolboxRsaKeySecret {
+    pub public_key_pem: String,
+    pub private_key_pem: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolboxRsaKeyInput {
+    pub id: Option<i64>,
+    pub remark: String,
+    pub key_bits: i64,
+    pub encryption_padding: String,
+    pub signature_scheme: String,
+    pub output_format: String,
+    pub public_key_pem: Option<String>,
+    pub private_key_pem: Option<String>,
+    pub clear_private_key: Option<bool>,
+    pub is_default: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolboxRsaKeypairResult {
+    pub public_key_pem: String,
+    pub private_key_pem: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolboxRsaVerifyResult {
+    pub valid: bool,
+    pub message: String,
+}
+
+fn normalize_rsa_key_bits(bits: i64) -> PlatformResult<usize> {
+    match bits {
+        1024 | 2048 | 3072 | 4096 => Ok(bits as usize),
+        _ => Err("RSA 密钥位数仅支持 1024 / 2048 / 3072 / 4096".into()),
+    }
+}
+
+fn normalize_rsa_encryption_padding(padding: &str) -> PlatformResult<&'static str> {
+    match padding.trim() {
+        "pkcs1v15" => Ok("pkcs1v15"),
+        "oaep-sha1" => Ok("oaep-sha1"),
+        "oaep-sha256" => Ok("oaep-sha256"),
+        _ => Err("不支持的 RSA 加密填充模式".into()),
+    }
+}
+
+fn normalize_rsa_signature_scheme(scheme: &str) -> PlatformResult<&'static str> {
+    match scheme.trim() {
+        "pkcs1v15-sha256" => Ok("pkcs1v15-sha256"),
+        "pkcs1v15-sha1" => Ok("pkcs1v15-sha1"),
+        "pkcs1v15-sha512" => Ok("pkcs1v15-sha512"),
+        "pss-sha256" => Ok("pss-sha256"),
+        _ => Err("不支持的 RSA 签名算法".into()),
+    }
+}
+
+fn normalize_rsa_output_format(format: &str) -> PlatformResult<&'static str> {
+    match format.trim() {
+        "base64" => Ok("base64"),
+        "hex_upper" => Ok("hex_upper"),
+        "hex_lower" => Ok("hex_lower"),
+        _ => Err("不支持的输出格式".into()),
+    }
+}
+
+fn parse_rsa_public_key_pem(pem: &str) -> PlatformResult<RsaPublicKey> {
+    let trimmed = pem.trim();
+    if trimmed.is_empty() {
+        return Err("请先在当前规则中配置公钥 PEM".into());
+    }
+    Ok(RsaPublicKey::from_public_key_pem(trimmed)
+        .or_else(|_| RsaPublicKey::from_pkcs1_pem(trimmed))
+        .map_err(|e| format!("公钥 PEM 解析失败: {e}"))?)
+}
+
+fn parse_rsa_private_key_pem(pem: &str) -> PlatformResult<RsaPrivateKey> {
+    let trimmed = pem.trim();
+    if trimmed.is_empty() {
+        return Err("请先在当前规则中配置私钥 PEM".into());
+    }
+    Ok(RsaPrivateKey::from_pkcs8_pem(trimmed)
+        .or_else(|_| RsaPrivateKey::from_pkcs1_pem(trimmed))
+        .map_err(|e| format!("私钥 PEM 解析失败: {e}"))?)
+}
+
+fn mask_pem_preview(pem: &str) -> String {
+    let trimmed = pem.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let single_line: String = trimmed
+        .lines()
+        .filter(|l| !l.starts_with("-----"))
+        .collect::<Vec<_>>()
+        .join("");
+    let chars: Vec<char> = single_line.chars().collect();
+    if chars.len() <= 12 {
+        return "***已配置***".to_string();
+    }
+    let head: String = chars.iter().take(6).collect();
+    let tail: String = chars.iter().skip(chars.len() - 6).collect();
+    format!("{head}…{tail}")
+}
+
+fn query_rsa_key_summary(conn: &Connection, id: i64) -> PlatformResult<DevToolboxRsaKeySummary> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, remark, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, updated_at
+             FROM dev_toolbox_rsa_keys WHERE id = ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let item = stmt
+        .query_row(params![id], |row| {
+            let public_key_pem: String = row.get(6)?;
+            let priv_cipher: String = row.get(7)?;
+            let priv_plain = if priv_cipher.is_empty() {
+                String::new()
+            } else {
+                decrypt_secret(&priv_cipher).unwrap_or_default()
+            };
+            Ok(DevToolboxRsaKeySummary {
+                id: row.get(0)?,
+                remark: row.get(1)?,
+                key_bits: row.get(2)?,
+                encryption_padding: row.get(3)?,
+                signature_scheme: row.get(4)?,
+                output_format: row.get(5)?,
+                has_public_key: !public_key_pem.trim().is_empty(),
+                public_key_pem,
+                has_private_key: !priv_cipher.is_empty(),
+                private_key_preview: mask_pem_preview(&priv_plain),
+                is_default: row.get::<_, i64>(8)? != 0,
+                updated_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(item)
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_keys_list() -> PlatformResult<Vec<DevToolboxRsaKeySummary>> {
+    let conn = open_db()?;
+    ensure_schema(&conn)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, remark, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, updated_at
+             FROM dev_toolbox_rsa_keys
+             ORDER BY is_default DESC, updated_at DESC, id DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            let public_key_pem: String = row.get(6)?;
+            let priv_cipher: String = row.get(7)?;
+            let priv_plain = if priv_cipher.is_empty() {
+                String::new()
+            } else {
+                decrypt_secret(&priv_cipher).unwrap_or_default()
+            };
+            Ok(DevToolboxRsaKeySummary {
+                id: row.get(0)?,
+                remark: row.get(1)?,
+                key_bits: row.get(2)?,
+                encryption_padding: row.get(3)?,
+                signature_scheme: row.get(4)?,
+                output_format: row.get(5)?,
+                has_public_key: !public_key_pem.trim().is_empty(),
+                public_key_pem,
+                has_private_key: !priv_cipher.is_empty(),
+                private_key_preview: mask_pem_preview(&priv_plain),
+                is_default: row.get::<_, i64>(8)? != 0,
+                updated_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut list = Vec::new();
+    for item in rows {
+        list.push(item.map_err(|e| e.to_string())?);
+    }
+    Ok(list)
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_key_reveal(id: i64) -> PlatformResult<DevToolboxRsaKeySecret> {
+    let conn = open_db()?;
+    ensure_schema(&conn)?;
+    let (public_key_pem, priv_cipher): (String, String) = conn
+        .query_row(
+            "SELECT public_key_pem, private_key_ciphertext FROM dev_toolbox_rsa_keys WHERE id = ?1",
+            params![id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "未找到指定的 RSA 规则".to_string())?;
+    let private_key_pem = if priv_cipher.is_empty() {
+        String::new()
+    } else {
+        decrypt_secret(&priv_cipher)?
+    };
+    Ok(DevToolboxRsaKeySecret {
+        public_key_pem,
+        private_key_pem,
+    })
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_generate_keypair(
+    key_bits: i64,
+) -> PlatformResult<DevToolboxRsaKeypairResult> {
+    let bits = normalize_rsa_key_bits(key_bits)?;
+    let mut rng = rand::thread_rng();
+    let private_key =
+        RsaPrivateKey::new(&mut rng, bits).map_err(|e| format!("生成 RSA 密钥对失败: {e}"))?;
+    let public_key = RsaPublicKey::from(&private_key);
+    let private_key_pem = private_key
+        .to_pkcs8_pem(LineEnding::LF)
+        .map_err(|e| format!("导出私钥 PEM 失败: {e}"))?
+        .to_string();
+    let public_key_pem = public_key
+        .to_public_key_pem(LineEnding::LF)
+        .map_err(|e| format!("导出公钥 PEM 失败: {e}"))?;
+    Ok(DevToolboxRsaKeypairResult {
+        public_key_pem,
+        private_key_pem,
+    })
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_key_save(
+    input: DevToolboxRsaKeyInput,
+) -> PlatformResult<DevToolboxRsaKeySummary> {
+    let remark = input.remark.trim();
+    if remark.is_empty() {
+        return Err("请填写规则备注".into());
+    }
+    let key_bits = normalize_rsa_key_bits(input.key_bits)? as i64;
+    let encryption_padding = normalize_rsa_encryption_padding(&input.encryption_padding)?;
+    let signature_scheme = normalize_rsa_signature_scheme(&input.signature_scheme)?;
+    let output_format = normalize_rsa_output_format(&input.output_format)?;
+
+    let public_key_pem = input.public_key_pem.unwrap_or_default().trim().to_string();
+    if !public_key_pem.is_empty() {
+        parse_rsa_public_key_pem(&public_key_pem)?;
+    }
+
+    let mut conn = open_db()?;
+    ensure_schema(&conn)?;
+
+    let existing_priv_cipher: Option<String> = if let Some(id) = input.id {
+        Some(
+            conn.query_row(
+                "SELECT private_key_ciphertext FROM dev_toolbox_rsa_keys WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "未找到指定的 RSA 规则".to_string())?,
+        )
+    } else {
+        None
+    };
+
+    let priv_cipher = if input.clear_private_key.unwrap_or(false) {
+        String::new()
+    } else if let Some(priv_pem) = input.private_key_pem {
+        let trimmed = priv_pem.trim();
+        if trimmed.is_empty() {
+            existing_priv_cipher.unwrap_or_default()
+        } else {
+            parse_rsa_private_key_pem(trimmed)?;
+            encrypt_secret(trimmed)?
+        }
+    } else {
+        existing_priv_cipher.unwrap_or_default()
+    };
+
+    if public_key_pem.is_empty() && priv_cipher.is_empty() {
+        return Err("公钥和私钥不能同时为空，请至少配置一项或生成新密钥对".into());
+    }
+
+    let now = chrono::Utc::now().timestamp();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM dev_toolbox_rsa_keys", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let set_default = input.is_default.unwrap_or(false) || (input.id.is_none() && count == 0);
+
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    if set_default {
+        tx.execute("UPDATE dev_toolbox_rsa_keys SET is_default = 0", [])
+            .map_err(|e| e.to_string())?;
+    }
+
+    let saved_id = if let Some(id) = input.id {
+        tx.execute(
+            "UPDATE dev_toolbox_rsa_keys
+             SET remark = ?1, key_bits = ?2, encryption_padding = ?3, signature_scheme = ?4, output_format = ?5,
+                 public_key_pem = ?6, private_key_ciphertext = ?7, is_default = CASE WHEN ?8 = 1 THEN 1 ELSE is_default END, updated_at = ?9
+             WHERE id = ?10",
+            params![
+                remark,
+                key_bits,
+                encryption_padding,
+                signature_scheme,
+                output_format,
+                public_key_pem,
+                priv_cipher,
+                if set_default { 1 } else { 0 },
+                now,
+                id
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        id
+    } else {
+        tx.execute(
+            "INSERT INTO dev_toolbox_rsa_keys (remark, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                remark,
+                key_bits,
+                encryption_padding,
+                signature_scheme,
+                output_format,
+                public_key_pem,
+                priv_cipher,
+                if set_default { 1 } else { 0 },
+                now,
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.last_insert_rowid()
+    };
+
+    tx.commit().map_err(|e| e.to_string())?;
+    query_rsa_key_summary(&conn, saved_id)
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_key_delete(id: i64) -> PlatformResult<()> {
+    let conn = open_db()?;
+    ensure_schema(&conn)?;
+    let was_default: i64 = conn
+        .query_row(
+            "SELECT is_default FROM dev_toolbox_rsa_keys WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "未找到指定的 RSA 规则".to_string())?;
+    conn.execute("DELETE FROM dev_toolbox_rsa_keys WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    if was_default != 0 {
+        let _ = conn.execute(
+            "UPDATE dev_toolbox_rsa_keys SET is_default = 1 WHERE id = (SELECT id FROM dev_toolbox_rsa_keys ORDER BY updated_at DESC, id DESC LIMIT 1)",
+            [],
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_key_set_default(id: i64) -> PlatformResult<()> {
+    let mut conn = open_db()?;
+    ensure_schema(&conn)?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute("UPDATE dev_toolbox_rsa_keys SET is_default = 0", [])
+        .map_err(|e| e.to_string())?;
+    let changed = tx
+        .execute("UPDATE dev_toolbox_rsa_keys SET is_default = 1 WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err("未找到指定的 RSA 规则".into());
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn rsa_encrypt_bytes(pub_key: &RsaPublicKey, padding: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut rng = rand::thread_rng();
+    match padding {
+        "pkcs1v15" => pub_key
+            .encrypt(&mut rng, Pkcs1v15Encrypt, data)
+            .map_err(|e| format!("RSA 公钥加密失败: {e}")),
+        "oaep-sha1" => pub_key
+            .encrypt(&mut rng, Oaep::new::<Sha1>(), data)
+            .map_err(|e| format!("RSA OAEP-SHA1 加密失败: {e}")),
+        "oaep-sha256" => pub_key
+            .encrypt(&mut rng, Oaep::new::<Sha256>(), data)
+            .map_err(|e| format!("RSA OAEP-SHA256 加密失败: {e}")),
+        _ => Err("不支持的 RSA 加密填充模式".into()),
+    }
+}
+
+fn rsa_decrypt_bytes(priv_key: &RsaPrivateKey, padding: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    match padding {
+        "pkcs1v15" => priv_key
+            .decrypt(Pkcs1v15Encrypt, data)
+            .map_err(|e| format!("RSA 私钥解密失败: {e}")),
+        "oaep-sha1" => priv_key
+            .decrypt(Oaep::new::<Sha1>(), data)
+            .map_err(|e| format!("RSA OAEP-SHA1 解密失败: {e}")),
+        "oaep-sha256" => priv_key
+            .decrypt(Oaep::new::<Sha256>(), data)
+            .map_err(|e| format!("RSA OAEP-SHA256 解密失败: {e}")),
+        _ => Err("不支持的 RSA 加密填充模式".into()),
+    }
+}
+
+fn rsa_sign_bytes(priv_key: &RsaPrivateKey, scheme: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut rng = rand::thread_rng();
+    match scheme {
+        "pkcs1v15-sha256" => {
+            let signing_key = Pkcs1v15SigningKey::<Sha256>::new(priv_key.clone());
+            Ok(signing_key.sign_with_rng(&mut rng, data).to_vec())
+        }
+        "pkcs1v15-sha1" => {
+            let signing_key = Pkcs1v15SigningKey::<Sha1>::new_unprefixed(priv_key.clone());
+            Ok(signing_key.sign_with_rng(&mut rng, data).to_vec())
+        }
+        "pkcs1v15-sha512" => {
+            let signing_key = Pkcs1v15SigningKey::<Sha512>::new(priv_key.clone());
+            Ok(signing_key.sign_with_rng(&mut rng, data).to_vec())
+        }
+        "pss-sha256" => {
+            let signing_key = PssSigningKey::<Sha256>::new(priv_key.clone());
+            Ok(signing_key.sign_with_rng(&mut rng, data).to_vec())
+        }
+        _ => Err("不支持的 RSA 签名算法".into()),
+    }
+}
+
+fn rsa_verify_bytes(
+    pub_key: &RsaPublicKey,
+    scheme: &str,
+    data: &[u8],
+    sig_bytes: &[u8],
+) -> Result<bool, String> {
+    match scheme {
+        "pkcs1v15-sha256" => {
+            let verifying_key = Pkcs1v15VerifyingKey::<Sha256>::new(pub_key.clone());
+            let Ok(sig) = rsa::pkcs1v15::Signature::try_from(sig_bytes) else {
+                return Ok(false);
+            };
+            Ok(verifying_key.verify(data, &sig).is_ok())
+        }
+        "pkcs1v15-sha1" => {
+            let verifying_key = Pkcs1v15VerifyingKey::<Sha1>::new_unprefixed(pub_key.clone());
+            let Ok(sig) = rsa::pkcs1v15::Signature::try_from(sig_bytes) else {
+                return Ok(false);
+            };
+            Ok(verifying_key.verify(data, &sig).is_ok())
+        }
+        "pkcs1v15-sha512" => {
+            let verifying_key = Pkcs1v15VerifyingKey::<Sha512>::new(pub_key.clone());
+            let Ok(sig) = rsa::pkcs1v15::Signature::try_from(sig_bytes) else {
+                return Ok(false);
+            };
+            Ok(verifying_key.verify(data, &sig).is_ok())
+        }
+        "pss-sha256" => {
+            let verifying_key = PssVerifyingKey::<Sha256>::new(pub_key.clone());
+            let Ok(sig) = rsa::pss::Signature::try_from(sig_bytes) else {
+                return Ok(false);
+            };
+            Ok(verifying_key.verify(data, &sig).is_ok())
+        }
+        _ => Err("不支持的 RSA 签名算法".into()),
+    }
+}
+
+fn load_rsa_rule_row(
+    conn: &Connection,
+    key_id: i64,
+) -> PlatformResult<(String, String, String, String, String)> {
+    Ok(conn.query_row(
+        "SELECT encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext
+         FROM dev_toolbox_rsa_keys WHERE id = ?1",
+        params![key_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )
+    .optional()
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "未找到指定的 RSA 规则".to_string())?)
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_transform(
+    key_id: i64,
+    mode: String,
+    input: String,
+    batch_lines: Option<bool>,
+) -> PlatformResult<DevToolboxAesTransformResult> {
+    let conn = open_db()?;
+    ensure_schema(&conn)?;
+    let (padding, scheme, output_format, pub_pem, priv_cipher) = load_rsa_rule_row(&conn, key_id)?;
+
+    let batch = batch_lines.unwrap_or(false);
+    let mode = mode.trim();
+    if !matches!(mode, "encrypt" | "decrypt" | "sign") {
+        return Err("不支持的 RSA 操作模式".into());
+    }
+
+    let pub_key = if mode == "encrypt" {
+        Some(parse_rsa_public_key_pem(&pub_pem)?)
+    } else {
+        None
+    };
+    let priv_key = if mode == "decrypt" || mode == "sign" {
+        if priv_cipher.is_empty() {
+            return Err("当前规则未配置私钥 PEM".into());
+        }
+        let priv_pem = decrypt_secret(&priv_cipher)?;
+        Some(parse_rsa_private_key_pem(&priv_pem)?)
+    } else {
+        None
+    };
+
+    let process_one = |item: &str| -> Result<String, String> {
+        match mode {
+            "encrypt" => {
+                let bytes = rsa_encrypt_bytes(pub_key.as_ref().unwrap(), &padding, item.as_bytes())?;
+                Ok(encode_ciphertext(&bytes, &output_format))
+            }
+            "decrypt" => {
+                let cipher_bytes = decode_ciphertext(item, &output_format)?;
+                let plain = rsa_decrypt_bytes(priv_key.as_ref().unwrap(), &padding, &cipher_bytes)?;
+                String::from_utf8(plain).map_err(|_| "解密结果不是有效的 UTF-8 文本".to_string())
+            }
+            "sign" => {
+                let sig = rsa_sign_bytes(priv_key.as_ref().unwrap(), &scheme, item.as_bytes())?;
+                Ok(encode_ciphertext(&sig, &output_format))
+            }
+            _ => unreachable!(),
+        }
+    };
+
+    if !batch {
+        let output = process_one(&input)?;
+        return Ok(DevToolboxAesTransformResult {
+            output: output.clone(),
+            format: output_format,
+            lines: vec![DevToolboxTransformLine {
+                line: 1,
+                input,
+                output,
+                error: None,
+            }],
+        });
+    }
+
+    let mut lines = Vec::new();
+    let mut joined = Vec::new();
+    for (idx, raw_line) in input.lines().enumerate() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            lines.push(DevToolboxTransformLine {
+                line: idx + 1,
+                input: raw_line.to_string(),
+                output: String::new(),
+                error: None,
+            });
+            joined.push(String::new());
+            continue;
+        }
+        match process_one(trimmed) {
+            Ok(out) => {
+                joined.push(out.clone());
+                lines.push(DevToolboxTransformLine {
+                    line: idx + 1,
+                    input: raw_line.to_string(),
+                    output: out,
+                    error: None,
+                });
+            }
+            Err(err) => {
+                joined.push(format!("[错误] {err}"));
+                lines.push(DevToolboxTransformLine {
+                    line: idx + 1,
+                    input: raw_line.to_string(),
+                    output: String::new(),
+                    error: Some(err),
+                });
+            }
+        }
+    }
+
+    Ok(DevToolboxAesTransformResult {
+        output: joined.join("\n"),
+        format: output_format,
+        lines,
+    })
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_verify(
+    key_id: i64,
+    input: String,
+    signature: String,
+) -> PlatformResult<DevToolboxRsaVerifyResult> {
+    let conn = open_db()?;
+    ensure_schema(&conn)?;
+    let (_padding, scheme, output_format, pub_pem, _priv_cipher) = load_rsa_rule_row(&conn, key_id)?;
+    let pub_key = parse_rsa_public_key_pem(&pub_pem)?;
+    let sig_bytes = decode_ciphertext(signature.trim(), &output_format)?;
+    let valid = rsa_verify_bytes(&pub_key, &scheme, input.as_bytes(), &sig_bytes)?;
+    Ok(DevToolboxRsaVerifyResult {
+        valid,
+        message: if valid {
+            "验签通过：签名与原文匹配".to_string()
+        } else {
+            "验签失败：签名与原文不匹配或公钥/算法不一致".to_string()
+        },
+    })
+}
+
 #[tauri::command]
 pub(crate) fn dev_toolbox_export_plain_json_file(
     filename: String,
@@ -859,6 +1528,554 @@ pub(crate) fn dev_toolbox_export_plain_json_file(
     let path = dir.join(trimmed);
     std::fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+const PORT_SCAN_TIMEOUT_MS: u64 = 3000;
+const PORT_SCAN_MAX_PORTS: usize = 256;
+const PORT_SCAN_MAX_CONCURRENCY: usize = 32;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxPortScanItem {
+    pub port: u16,
+    pub status: String,
+    pub response_time_ms: Option<u64>,
+}
+
+fn validate_port_scan_host(raw: &str) -> Result<String, String> {
+    let host = raw.trim();
+    if host.is_empty() {
+        return Err("请输入目标主机（IP 或域名）".to_string());
+    }
+    if host.len() > 253 {
+        return Err("目标主机长度超出限制".to_string());
+    }
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_'))
+    {
+        return Err("目标主机只能是 IP 或域名".to_string());
+    }
+    Ok(host.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn dev_toolbox_port_scan(
+    host: String,
+    ports: Vec<u16>,
+) -> PlatformResult<Vec<DevToolboxPortScanItem>> {
+    let host = validate_port_scan_host(&host)?;
+    if ports.is_empty() {
+        return Err("请输入至少一个端口（1-65535）".to_string().into());
+    }
+    let mut unique_ports = ports;
+    unique_ports.sort_unstable();
+    unique_ports.dedup();
+    if unique_ports.len() > PORT_SCAN_MAX_PORTS {
+        return Err(format!("单次最多扫描 {PORT_SCAN_MAX_PORTS} 个端口").into());
+    }
+    if unique_ports.iter().any(|port| *port == 0) {
+        return Err("端口范围必须为 1-65535".to_string().into());
+    }
+
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+        .await
+        .map_err(|_| "无法解析目标主机，请检查 IP 或域名".to_string())?
+        .collect();
+    if addrs.is_empty() {
+        return Err("无法解析目标主机，请检查 IP 或域名".to_string().into());
+    }
+
+    let addrs = Arc::new(addrs);
+    let semaphore = Arc::new(Semaphore::new(PORT_SCAN_MAX_CONCURRENCY));
+    let mut tasks = JoinSet::new();
+    for port in unique_ports {
+        let addrs = Arc::clone(&addrs);
+        let semaphore = Arc::clone(&semaphore);
+        tasks.spawn(async move {
+            let _permit = semaphore.acquire_owned().await.ok();
+            let started = Instant::now();
+            let mut saw_closed = false;
+            for addr in addrs.iter() {
+                let target = SocketAddr::new(addr.ip(), port);
+                let attempt = tokio::time::timeout(
+                    Duration::from_millis(PORT_SCAN_TIMEOUT_MS),
+                    tokio::net::TcpStream::connect(target),
+                )
+                .await;
+                match attempt {
+                    Ok(Ok(_stream)) => {
+                        return DevToolboxPortScanItem {
+                            port,
+                            status: "open".to_string(),
+                            response_time_ms: Some(started.elapsed().as_millis() as u64),
+                        };
+                    }
+                    Ok(Err(error)) => {
+                        if error.kind() != std::io::ErrorKind::TimedOut {
+                            saw_closed = true;
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
+            DevToolboxPortScanItem {
+                port,
+                status: if saw_closed {
+                    "closed".to_string()
+                } else {
+                    "timeout".to_string()
+                },
+                response_time_ms: None,
+            }
+        });
+    }
+
+    let mut results = Vec::with_capacity(tasks.len());
+    while let Some(joined) = tasks.join_next().await {
+        results.push(joined.map_err(|_| "端口扫描任务执行失败".to_string())?);
+    }
+    results.sort_by_key(|item| item.port);
+    Ok(results)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxSiteLinkedAccount {
+    pub id: i64,
+    pub account_name: String,
+    pub cloud_type: String,
+    pub group_name: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxSitePanelMatch {
+    pub panel_id: i64,
+    pub panel_name: String,
+    pub panel_url: String,
+    pub group_name: Option<String>,
+    pub panel_status: String,
+    pub matched_site_name: Option<String>,
+    pub matched_domains: Vec<String>,
+    pub match_source: String,
+    pub linked_accounts: Vec<DevToolboxSiteLinkedAccount>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxSiteOwnership {
+    pub domain: String,
+    pub panels: Vec<DevToolboxSitePanelMatch>,
+    pub accounts: Vec<DevToolboxSiteLinkedAccount>,
+}
+
+fn normalize_site_domain(value: &str) -> String {
+    value
+        .trim()
+        .trim_start_matches("*.")
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn site_domain_matches(query: &str, candidate: &str) -> bool {
+    let query = normalize_site_domain(query);
+    let candidate = normalize_site_domain(candidate);
+    if query.is_empty() || candidate.is_empty() {
+        return false;
+    }
+    query == candidate
+        || query.ends_with(&format!(".{candidate}"))
+        || candidate.ends_with(&format!(".{query}"))
+}
+
+fn panel_url_host(panel_url: &str) -> String {
+    let rest = panel_url.split("://").nth(1).unwrap_or(panel_url);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = if authority.starts_with('[') {
+        authority[1..].split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    host.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+fn db_table_exists(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [name],
+        |row| row.get::<_, bool>(0),
+    )
+    .unwrap_or(false)
+}
+
+fn linked_account_row(account: DevToolboxSiteLinkedAccount) -> DevToolboxSiteLinkedAccount {
+    account
+}
+
+fn panel_account(
+    conn: &Connection,
+    account_id: i64,
+) -> Option<DevToolboxSiteLinkedAccount> {
+    if !db_table_exists(conn, "cloud_accounts") {
+        return None;
+    }
+    conn.query_row(
+        "SELECT id,account_name,cloud_type,group_name FROM cloud_accounts WHERE id=?1 AND deleted_at IS NULL",
+        [account_id],
+        |row| {
+            Ok(linked_account_row(DevToolboxSiteLinkedAccount {
+                id: row.get(0)?,
+                account_name: row.get(1)?,
+                cloud_type: row.get(2)?,
+                group_name: row.get(3)?,
+                source: "panel".to_string(),
+            }))
+        },
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+fn managed_host_accounts(
+    conn: &Connection,
+    host: &str,
+    source_asset_key: Option<&str>,
+) -> Vec<DevToolboxSiteLinkedAccount> {
+    if !db_table_exists(conn, "managed_hosts") || !db_table_exists(conn, "cloud_accounts") {
+        return Vec::new();
+    }
+    let mut accounts = Vec::new();
+    if let Some(asset_key) = source_asset_key.map(str::trim).filter(|value| !value.is_empty()) {
+        let query = "SELECT DISTINCT a.id,a.account_name,a.cloud_type,a.group_name FROM managed_hosts h JOIN cloud_accounts a ON a.id=h.source_account_id WHERE h.deleted_at IS NULL AND a.deleted_at IS NULL AND h.source_asset_key=?1 ORDER BY a.id LIMIT 3";
+        if let Ok(mut statement) = conn.prepare(query) {
+            if let Ok(rows) = statement.query_map([asset_key], |row| {
+                Ok(linked_account_row(DevToolboxSiteLinkedAccount {
+                    id: row.get(0)?,
+                    account_name: row.get(1)?,
+                    cloud_type: row.get(2)?,
+                    group_name: row.get(3)?,
+                    source: "managedHost".to_string(),
+                }))
+            }) {
+                accounts.extend(rows.flatten());
+            }
+        }
+    }
+    if accounts.is_empty() && !host.is_empty() {
+        let query = "SELECT DISTINCT a.id,a.account_name,a.cloud_type,a.group_name FROM managed_hosts h JOIN cloud_accounts a ON a.id=h.source_account_id WHERE h.deleted_at IS NULL AND a.deleted_at IS NULL AND lower(h.host)=?1 ORDER BY a.id LIMIT 3";
+        if let Ok(mut statement) = conn.prepare(query) {
+            if let Ok(rows) = statement.query_map([host], |row| {
+                Ok(linked_account_row(DevToolboxSiteLinkedAccount {
+                    id: row.get(0)?,
+                    account_name: row.get(1)?,
+                    cloud_type: row.get(2)?,
+                    group_name: row.get(3)?,
+                    source: "managedHost".to_string(),
+                }))
+            }) {
+                accounts.extend(rows.flatten());
+            }
+        }
+    }
+    accounts
+}
+
+fn domain_asset_accounts(
+    conn: &Connection,
+    domain: &str,
+) -> Vec<DevToolboxSiteLinkedAccount> {
+    if !db_table_exists(conn, "cloud_assets") || !db_table_exists(conn, "cloud_accounts") {
+        return Vec::new();
+    }
+    let query = "WITH assets AS (
+            SELECT c.asset_key, a.id AS account_id, a.account_name, a.cloud_type, a.group_name,
+                   CASE WHEN json_valid(c.payload_json) THEN c.payload_json ELSE '{}' END AS data
+            FROM cloud_assets c JOIN cloud_accounts a ON a.id=c.account_id
+            WHERE a.deleted_at IS NULL
+        ), names AS (
+            SELECT account_id, account_name, cloud_type, group_name, asset_key,
+                   coalesce(nullif(json_extract(data,'$.DomainName'),''), nullif(json_extract(data,'$.SiteName'),''),
+                            nullif(json_extract(data,'$.ZoneName'),''), nullif(json_extract(data,'$.domain'),''),
+                            nullif(json_extract(data,'$.name'),''), nullif(json_extract(data,'$.Name'),''), asset_key) AS label
+            FROM assets
+        ), domains AS (
+            SELECT *, rtrim(lower(label), '.') AS host FROM names
+        )
+        SELECT DISTINCT account_id, account_name, cloud_type, group_name FROM domains
+        WHERE length(host)>0 AND (host=?1
+            OR substr(host, -length(?1)-1)='.' || ?1
+            OR substr(?1, -length(host)-1)='.' || host)
+        ORDER BY account_name LIMIT 10";
+    let Ok(mut statement) = conn.prepare(query) else {
+        return Vec::new();
+    };
+    let Ok(rows) = statement.query_map([domain], |row| {
+        Ok(linked_account_row(DevToolboxSiteLinkedAccount {
+            id: row.get(0)?,
+            account_name: row.get(1)?,
+            cloud_type: row.get(2)?,
+            group_name: row.get(3)?,
+            source: "domainAsset".to_string(),
+        }))
+    }) else {
+        return Vec::new();
+    };
+    rows.flatten().collect()
+}
+
+#[derive(Default)]
+struct PanelOwnershipAccumulator {
+    panel_id: i64,
+    panel_name: String,
+    panel_url: String,
+    group_name: Option<String>,
+    panel_status: String,
+    source_account_id: Option<i64>,
+    source_asset_key: Option<String>,
+    matched_site_name: Option<String>,
+    matched_domains: Vec<String>,
+    matched_by_site: bool,
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_lookup_site_ownership(
+    domain: String,
+    resolved_ips: Option<Vec<String>>,
+) -> PlatformResult<DevToolboxSiteOwnership> {
+    let domain = normalize_site_domain(&domain);
+    if domain.is_empty() || domain.len() > 253 {
+        return Err("域名格式无效".to_string().into());
+    }
+    let resolved_ips: Vec<String> = resolved_ips
+        .unwrap_or_default()
+        .into_iter()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty() && value.len() <= 64)
+        .take(32)
+        .collect();
+    let conn = open_db()?;
+
+    let mut panels: Vec<DevToolboxSitePanelMatch> = Vec::new();
+    if db_table_exists(&conn, "panel_connections") {
+        let has_links = db_table_exists(&conn, "certificate_source_links");
+        let query = if has_links {
+            "SELECT p.id,p.name,p.panel_url,p.group_name,p.status,p.source_account_id,p.source_asset_key,l.site_name,l.site_domains_json FROM panel_connections p LEFT JOIN certificate_source_links l ON l.panel_id=p.id WHERE p.deleted_at IS NULL ORDER BY p.sort_order ASC,p.name COLLATE NOCASE,l.id"
+        } else {
+            "SELECT p.id,p.name,p.panel_url,p.group_name,p.status,p.source_account_id,p.source_asset_key,NULL,NULL FROM panel_connections p WHERE p.deleted_at IS NULL ORDER BY p.sort_order ASC,p.name COLLATE NOCASE"
+        };
+        let mut accumulators: Vec<PanelOwnershipAccumulator> = Vec::new();
+        if let Ok(mut statement) = conn.prepare(query) {
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                ))
+            });
+            if let Ok(rows) = rows {
+                for row in rows.flatten() {
+                    let (id, name, url, group_name, status, source_account_id, source_asset_key, site_name, site_domains_json) = row;
+                    let index = match accumulators.iter().position(|item| item.panel_id == id) {
+                        Some(index) => index,
+                        None => {
+                            accumulators.push(PanelOwnershipAccumulator {
+                                panel_id: id,
+                                panel_name: name,
+                                panel_url: url,
+                                group_name,
+                                panel_status: status,
+                                source_account_id,
+                                source_asset_key,
+                                ..Default::default()
+                            });
+                            accumulators.len() - 1
+                        }
+                    };
+                    let entry = &mut accumulators[index];
+                    if site_name
+                        .as_deref()
+                        .is_some_and(|candidate| site_domain_matches(&domain, candidate))
+                    {
+                        if !entry.matched_by_site {
+                            entry.matched_site_name = site_name.clone();
+                            entry.matched_by_site = true;
+                        }
+                    }
+                    if let Some(json) = site_domains_json {
+                        if let Ok(domains) = serde_json::from_str::<Vec<String>>(&json) {
+                            for candidate in domains {
+                                if site_domain_matches(&domain, &candidate) {
+                                    let normalized = normalize_site_domain(&candidate);
+                                    if !normalized.is_empty() && !entry.matched_domains.contains(&normalized) {
+                                        entry.matched_domains.push(normalized);
+                                    }
+                                    entry.matched_by_site = true;
+                                    if entry.matched_site_name.is_none() {
+                                        entry.matched_site_name = Some(site_name.clone().unwrap_or_default());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for accumulator in accumulators {
+            let host = panel_url_host(&accumulator.panel_url);
+            let host_match = !host.is_empty()
+                && (host == domain
+                    || host.ends_with(&format!(".{domain}"))
+                    || resolved_ips.iter().any(|ip| ip == &host));
+            if !accumulator.matched_by_site && !host_match {
+                continue;
+            }
+            let mut linked_accounts = Vec::new();
+            if let Some(account_id) = accumulator.source_account_id {
+                if let Some(account) = panel_account(&conn, account_id) {
+                    linked_accounts.push(account);
+                }
+            }
+            if linked_accounts.is_empty() {
+                linked_accounts.extend(managed_host_accounts(
+                    &conn,
+                    &host,
+                    accumulator.source_asset_key.as_deref(),
+                ));
+            }
+            panels.push(DevToolboxSitePanelMatch {
+                panel_id: accumulator.panel_id,
+                panel_name: accumulator.panel_name,
+                panel_url: accumulator.panel_url,
+                group_name: accumulator.group_name,
+                panel_status: accumulator.panel_status,
+                matched_site_name: accumulator.matched_site_name.filter(|value| !value.trim().is_empty()),
+                matched_domains: accumulator.matched_domains,
+                match_source: if accumulator.matched_by_site { "siteDomain" } else { "panelHost" }.to_string(),
+                linked_accounts,
+            });
+            if panels.len() >= 20 {
+                break;
+            }
+        }
+    }
+
+    let mut accounts: Vec<DevToolboxSiteLinkedAccount> = Vec::new();
+    let mut seen_accounts = std::collections::HashSet::new();
+    for panel in &panels {
+        for account in &panel.linked_accounts {
+            if seen_accounts.insert(account.id) {
+                accounts.push(account.clone());
+            }
+        }
+    }
+    for account in domain_asset_accounts(&conn, &domain) {
+        if seen_accounts.insert(account.id) {
+            accounts.push(account);
+        }
+    }
+    accounts.truncate(20);
+
+    Ok(DevToolboxSiteOwnership { domain, panels, accounts })
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxPepperArgon2HashResult {
+    pub mixed_hex: String,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxPepperArgon2VerifyResult {
+    pub valid: bool,
+    pub mixed_hex: String,
+    pub detail: String,
+}
+
+fn compute_pepper_hmac_sha256_hex(
+    card_no: &str,
+    password: &str,
+    pepper: &str,
+    separator: &str,
+) -> Result<String, String> {
+    if pepper.is_empty() {
+        return Err("Pepper 密钥不能为空".to_string());
+    }
+    let payload = format!("{}{}{}", card_no, separator, password);
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(pepper.as_bytes())
+        .map_err(|e| format!("初始化 HMAC-SHA256 失败: {e}"))?;
+    mac.update(payload.as_bytes());
+    Ok(hex::encode(mac.finalize().into_bytes()))
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_pepper_argon2_hash(
+    card_no: String,
+    password: String,
+    pepper: String,
+    separator: Option<String>,
+) -> PlatformResult<DevToolboxPepperArgon2HashResult> {
+    use argon2::{
+        password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
+        Argon2,
+    };
+
+    let sep = separator.unwrap_or_else(|| "|".to_string());
+    let mixed_hex = compute_pepper_hmac_sha256_hex(&card_no, &password, &pepper, &sep)?;
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = Argon2::default()
+        .hash_password(mixed_hex.as_bytes(), &salt)
+        .map_err(|e| format!("Argon2id 哈希生成失败: {e}"))?
+        .to_string();
+
+    Ok(DevToolboxPepperArgon2HashResult { mixed_hex, hash })
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_pepper_argon2_verify(
+    card_no: String,
+    password: String,
+    pepper: String,
+    hash: String,
+    separator: Option<String>,
+) -> PlatformResult<DevToolboxPepperArgon2VerifyResult> {
+    use argon2::{
+        password_hash::{PasswordHash, PasswordVerifier},
+        Argon2,
+    };
+
+    let trimmed_hash = hash.trim();
+    if trimmed_hash.is_empty() {
+        return Err("待验证的 Argon2id 哈希不能为空".to_string().into());
+    }
+    let sep = separator.unwrap_or_else(|| "|".to_string());
+    let mixed_hex = compute_pepper_hmac_sha256_hex(&card_no, &password, &pepper, &sep)?;
+    let parsed_hash =
+        PasswordHash::new(trimmed_hash).map_err(|e| format!("Argon2id 哈希格式无效: {e}"))?;
+    let valid = Argon2::default()
+        .verify_password(mixed_hex.as_bytes(), &parsed_hash)
+        .is_ok();
+    let detail = if valid {
+        "验证通过：输入与目标 Argon2id 哈希匹配".to_string()
+    } else {
+        "验证失败：卡号、密码、Pepper 或哈希不匹配".to_string()
+    };
+
+    Ok(DevToolboxPepperArgon2VerifyResult {
+        valid,
+        mixed_hex,
+        detail,
+    })
 }
 
 #[cfg(test)]

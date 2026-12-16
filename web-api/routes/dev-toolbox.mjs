@@ -1,5 +1,98 @@
 import crypto from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { Socket, isIP } from "node:net";
 import { readBody, send, sendError } from "../core/http.mjs";
+import { database } from "../core/database.mjs";
+
+const PORT_SCAN_TIMEOUT_MS = 3000;
+const PORT_SCAN_MAX_PORTS = 256;
+const PORT_SCAN_CONCURRENCY = 32;
+
+function normalizeScanHost(raw) {
+  const host = String(raw || "").trim();
+  if (!host) throw new Error("请输入目标主机（IP 或域名）");
+  if (host.length > 253 || !/^[A-Za-z0-9._:\-\[\]]+$/.test(host)) {
+    throw new Error("目标主机只能是 IP 或域名");
+  }
+  return host;
+}
+
+function normalizeScanPorts(rawPorts) {
+  if (!Array.isArray(rawPorts)) throw new Error("端口列表格式无效");
+  const ports = [...new Set(
+    rawPorts
+      .map(port => Number(port))
+      .filter(port => Number.isInteger(port) && port >= 1 && port <= 65535),
+  )].sort((a, b) => a - b);
+  if (ports.length === 0) throw new Error("请输入至少一个有效端口（1-65535）");
+  if (ports.length > PORT_SCAN_MAX_PORTS) throw new Error(`单次最多扫描 ${PORT_SCAN_MAX_PORTS} 个端口`);
+  return ports;
+}
+
+async function resolveScanAddresses(host) {
+  const family = isIP(host);
+  if (family) return [{ address: host, family }];
+  let rows;
+  try {
+    rows = await lookup(host, { all: true });
+  } catch {
+    throw new Error("无法解析目标主机，请检查 IP 或域名");
+  }
+  if (!rows.length) throw new Error("无法解析目标主机，请检查 IP 或域名");
+  return rows.map(row => ({ address: row.address, family: row.family }));
+}
+
+function probeTcpPort(address, family, port) {
+  return new Promise(resolve => {
+    const started = Date.now();
+    const socket = new Socket();
+    let settled = false;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(PORT_SCAN_TIMEOUT_MS);
+    socket.once("connect", () => finish({ status: "open", responseTimeMs: Date.now() - started }));
+    socket.once("timeout", () => finish({ status: "timeout", responseTimeMs: null }));
+    socket.once("error", error => {
+      const code = error && error.code;
+      finish({
+        status: code === "ETIMEDOUT" || code === "ESOCKETTIMEDOUT" ? "timeout" : "closed",
+        responseTimeMs: null,
+      });
+    });
+    socket.connect({ host: address, port, family });
+  });
+}
+
+async function probeSinglePort(addresses, port) {
+  let sawClosed = false;
+  for (const { address, family } of addresses) {
+    const result = await probeTcpPort(address, family, port);
+    if (result.status === "open") return { port, ...result };
+    if (result.status === "closed") sawClosed = true;
+  }
+  return { port, status: sawClosed ? "closed" : "timeout", responseTimeMs: null };
+}
+
+async function scanHostPorts(host, rawPorts) {
+  const normalizedHost = normalizeScanHost(host);
+  const ports = normalizeScanPorts(rawPorts);
+  const addresses = await resolveScanAddresses(normalizedHost);
+  const results = new Array(ports.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < ports.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await probeSinglePort(addresses, ports[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PORT_SCAN_CONCURRENCY, ports.length) }, worker));
+  return results;
+}
 
 // 浏览器预览专用隔离存储（不触碰原生加密数据库）
 const previewKeys = [];
@@ -98,22 +191,232 @@ function slice16(hex) {
   return hex.length >= 24 ? hex.slice(8, 24) : hex;
 }
 
+function normalizeSiteDomain(value) {
+  return String(value || "").trim().replace(/^\*\./, "").replace(/\.+$/, "").toLowerCase();
+}
+
+function siteDomainMatches(query, candidate) {
+  if (!query || !candidate) return false;
+  return query === candidate || query.endsWith(`.${candidate}`) || candidate.endsWith(`.${query}`);
+}
+
+function panelUrlHost(panelUrl) {
+  const rest = String(panelUrl || "").split("://").slice(-1)[0];
+  const authority = rest.split(/[/?#]/)[0] || "";
+  const host = authority.startsWith("[") ? authority.slice(1).split("]")[0] : authority.split(":")[0];
+  return host.trim().replace(/\.+$/, "").toLowerCase();
+}
+
+function tableExists(db, name) {
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+  } catch {
+    return false;
+  }
+}
+
+function linkedAccountFromRow(row, source) {
+  return {
+    id: Number(row.id),
+    accountName: String(row.account_name || ""),
+    cloudType: String(row.cloud_type || ""),
+    groupName: row.group_name ? String(row.group_name) : null,
+    source,
+  };
+}
+
+function lookupSiteOwnership(rawDomain, rawIps) {
+  const domain = normalizeSiteDomain(rawDomain);
+  if (!domain || domain.length > 253 || !/^[a-z0-9._-]+$/.test(domain)) {
+    throw new Error("域名格式无效");
+  }
+  const ips = [...new Set(
+    (Array.isArray(rawIps) ? rawIps : [])
+      .map(value => String(value || "").trim().toLowerCase())
+      .filter(value => value && value.length <= 64),
+  )].slice(0, 32);
+  const db = database();
+  const hasAccounts = tableExists(db, "cloud_accounts");
+  const hasHosts = tableExists(db, "managed_hosts");
+  const accountById = id => {
+    if (!hasAccounts) return null;
+    try {
+      const row = db.prepare("SELECT id,account_name,cloud_type,group_name FROM cloud_accounts WHERE id=? AND deleted_at IS NULL").get(Number(id));
+      return row ? linkedAccountFromRow(row, "panel") : null;
+    } catch {
+      return null;
+    }
+  };
+  const managedHostAccounts = (host, assetKey) => {
+    if (!hasHosts || !hasAccounts) return [];
+    const accounts = [];
+    if (assetKey && String(assetKey).trim()) {
+      try {
+        accounts.push(...db.prepare("SELECT DISTINCT a.id,a.account_name,a.cloud_type,a.group_name FROM managed_hosts h JOIN cloud_accounts a ON a.id=h.source_account_id WHERE h.deleted_at IS NULL AND a.deleted_at IS NULL AND h.source_asset_key=? ORDER BY a.id LIMIT 3").all(String(assetKey).trim()).map(row => linkedAccountFromRow(row, "managedHost")));
+      } catch { /* 旧库可能缺少关联列 */ }
+    }
+    if (accounts.length === 0 && host) {
+      try {
+        accounts.push(...db.prepare("SELECT DISTINCT a.id,a.account_name,a.cloud_type,a.group_name FROM managed_hosts h JOIN cloud_accounts a ON a.id=h.source_account_id WHERE h.deleted_at IS NULL AND a.deleted_at IS NULL AND lower(h.host)=? ORDER BY a.id LIMIT 3").all(host).map(row => linkedAccountFromRow(row, "managedHost")));
+      } catch { /* 旧库可能缺少关联列 */ }
+    }
+    return accounts;
+  };
+
+  const panels = [];
+  if (tableExists(db, "panel_connections")) {
+    const hasLinks = tableExists(db, "certificate_source_links");
+    let rows = [];
+    try {
+      rows = hasLinks
+        ? db.prepare(`SELECT p.id,p.name,p.panel_url,p.group_name,p.status,p.source_account_id,p.source_asset_key,
+            l.site_name,l.site_domains_json
+          FROM panel_connections p
+          LEFT JOIN certificate_source_links l ON l.panel_id=p.id
+          WHERE p.deleted_at IS NULL
+          ORDER BY p.sort_order ASC,p.name COLLATE NOCASE,l.id`).all()
+        : db.prepare(`SELECT p.id,p.name,p.panel_url,p.group_name,p.status,p.source_account_id,p.source_asset_key,
+            NULL AS site_name,NULL AS site_domains_json
+          FROM panel_connections p
+          WHERE p.deleted_at IS NULL
+          ORDER BY p.sort_order ASC,p.name COLLATE NOCASE`).all();
+    } catch { /* 旧库结构不完整时返回空结果 */ }
+    const map = new Map();
+    for (const row of rows) {
+      const id = Number(row.id);
+      let entry = map.get(id);
+      if (!entry) {
+        entry = {
+          panelId: id,
+          panelName: String(row.name || ""),
+          panelUrl: String(row.panel_url || ""),
+          groupName: row.group_name ? String(row.group_name) : null,
+          panelStatus: String(row.status || "unknown"),
+          sourceAccountId: row.source_account_id == null ? null : Number(row.source_account_id),
+          sourceAssetKey: row.source_asset_key == null ? null : String(row.source_asset_key),
+          matchedSiteName: null,
+          matchedDomains: [],
+          matchedBySite: false,
+        };
+        map.set(id, entry);
+      }
+      const siteName = row.site_name == null ? "" : String(row.site_name);
+      if (siteName && siteDomainMatches(domain, normalizeSiteDomain(siteName)) && !entry.matchedBySite) {
+        entry.matchedSiteName = siteName;
+        entry.matchedBySite = true;
+      }
+      if (row.site_domains_json) {
+        let candidates = [];
+        try {
+          const parsed = JSON.parse(String(row.site_domains_json));
+          if (Array.isArray(parsed)) candidates = parsed.map(value => String(value));
+        } catch { /* 忽略损坏的站点域名缓存 */ }
+        for (const candidate of candidates) {
+          if (!siteDomainMatches(domain, normalizeSiteDomain(candidate))) continue;
+          const normalized = normalizeSiteDomain(candidate);
+          if (normalized && !entry.matchedDomains.includes(normalized)) entry.matchedDomains.push(normalized);
+          entry.matchedBySite = true;
+          if (!entry.matchedSiteName) entry.matchedSiteName = siteName || null;
+        }
+      }
+    }
+    for (const entry of map.values()) {
+      const host = panelUrlHost(entry.panelUrl);
+      const hostMatch = Boolean(host) && (host === domain || host.endsWith(`.${domain}`) || ips.includes(host));
+      if (!entry.matchedBySite && !hostMatch) continue;
+      let linkedAccounts = [];
+      if (entry.sourceAccountId != null) {
+        const account = accountById(entry.sourceAccountId);
+        if (account) linkedAccounts = [account];
+      }
+      if (linkedAccounts.length === 0) {
+        linkedAccounts = managedHostAccounts(host, entry.sourceAssetKey);
+      }
+      panels.push({
+        panelId: entry.panelId,
+        panelName: entry.panelName,
+        panelUrl: entry.panelUrl,
+        groupName: entry.groupName,
+        panelStatus: entry.panelStatus,
+        matchedSiteName: entry.matchedSiteName,
+        matchedDomains: entry.matchedDomains,
+        matchSource: entry.matchedBySite ? "siteDomain" : "panelHost",
+        linkedAccounts,
+      });
+      if (panels.length >= 20) break;
+    }
+  }
+
+  let accountRows = [];
+  if (tableExists(db, "cloud_assets") && hasAccounts) {
+    try {
+      accountRows = db.prepare(`WITH assets AS (
+          SELECT c.asset_key, a.id AS account_id, a.account_name, a.cloud_type, a.group_name,
+                 CASE WHEN json_valid(c.payload_json) THEN c.payload_json ELSE '{}' END AS data
+          FROM cloud_assets c JOIN cloud_accounts a ON a.id=c.account_id
+          WHERE a.deleted_at IS NULL
+        ), names AS (
+          SELECT account_id, account_name, cloud_type, group_name, asset_key,
+                 coalesce(nullif(json_extract(data,'$.DomainName'),''), nullif(json_extract(data,'$.SiteName'),''),
+                          nullif(json_extract(data,'$.ZoneName'),''), nullif(json_extract(data,'$.domain'),''),
+                          nullif(json_extract(data,'$.name'),''), nullif(json_extract(data,'$.Name'),''), asset_key) AS label
+          FROM assets
+        ), domains AS (
+          SELECT *, rtrim(lower(label), '.') AS host FROM names
+        )
+        SELECT DISTINCT account_id AS id, account_name, cloud_type, group_name FROM domains
+        WHERE length(host)>0 AND (host=?
+          OR substr(host, -length(?)-1)='.' || ?
+          OR substr(?, -length(host)-1)='.' || host)
+        ORDER BY account_name LIMIT 10`).all(domain, domain, domain, domain);
+    } catch { /* 资产缓存不可用时忽略 */ }
+  }
+
+  const accounts = [];
+  const seen = new Set();
+  for (const panel of panels) {
+    for (const account of panel.linkedAccounts) {
+      if (seen.has(account.id)) continue;
+      seen.add(account.id);
+      accounts.push(account);
+    }
+  }
+  for (const row of accountRows) {
+    const account = linkedAccountFromRow(row, "domainAsset");
+    if (seen.has(account.id)) continue;
+    seen.add(account.id);
+    accounts.push(account);
+  }
+  return { domain, panels, accounts: accounts.slice(0, 20) };
+}
+
+async function readJsonBody(req) {
+  const raw = await readBody(req);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    throw Object.assign(new Error("请求数据格式无效"), { statusCode: 400 });
+  }
+}
+
 export async function handleDevToolboxRoutes(req, res, url) {
   if (url.pathname === "/api/dev-toolbox-aes-keys" && req.method === "GET") {
     send(res, 200, listSummaries());
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-aes-keys-reveal" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const hit = previewKeys.find(item => item.id === Number(body?.id));
-    if (!hit) { sendError(res, 404, "未找到对应的秘钥配置"); return true; }
+    if (!hit) { sendError(res, 404, "dev-toolbox", "未找到对应的秘钥配置"); return true; }
     send(res, 200, { key: hit.key, iv: hit.iv });
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-aes-keys" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const remark = String(body?.remark || "").trim();
-    if (!remark) { sendError(res, 400, "请填写秘钥备注名称"); return true; }
+    if (!remark) { sendError(res, 400, "dev-toolbox", "请填写秘钥备注名称"); return true; }
     const algorithm = String(body?.algorithm || "aes-128-cbc");
     const keyEncoding = String(body?.keyEncoding || "hex");
     const ivEncoding = String(body?.ivEncoding || "hex");
@@ -125,7 +428,7 @@ export async function handleDevToolboxRoutes(req, res, url) {
       decodeMaterial(rawKey, keyEncoding, expectedLen(algorithm), "秘钥 Key");
       decodeIv(rawIv, ivEncoding);
     } catch (error) {
-      sendError(res, 400, error.message);
+      sendError(res, 400, "dev-toolbox", error.message);
       return true;
     }
     const makeDefault = Boolean(body?.isDefault) || (!existing && previewKeys.length === 0);
@@ -146,26 +449,26 @@ export async function handleDevToolboxRoutes(req, res, url) {
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-aes-keys-delete" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const index = previewKeys.findIndex(item => item.id === Number(body?.id));
-    if (index < 0) { sendError(res, 404, "未找到要删除的秘钥配置"); return true; }
+    if (index < 0) { sendError(res, 404, "dev-toolbox", "未找到要删除的秘钥配置"); return true; }
     const [removed] = previewKeys.splice(index, 1);
     if (removed.isDefault && previewKeys.length > 0) previewKeys[0].isDefault = true;
     send(res, 200, listSummaries());
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-aes-keys-default" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const hit = previewKeys.find(item => item.id === Number(body?.id));
-    if (!hit) { sendError(res, 404, "未找到对应的秘钥配置"); return true; }
+    if (!hit) { sendError(res, 404, "dev-toolbox", "未找到对应的秘钥配置"); return true; }
     previewKeys.forEach(item => { item.isDefault = item.id === hit.id; });
     send(res, 200, listSummaries());
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-aes-transform" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const hit = previewKeys.find(item => item.id === Number(body?.keyId));
-    if (!hit) { sendError(res, 404, "所选秘钥不存在"); return true; }
+    if (!hit) { sendError(res, 404, "dev-toolbox", "所选秘钥不存在"); return true; }
     const format = String(body?.formatOverride || hit.outputFormat || "hex_upper");
     const mode = String(body?.mode || "encrypt");
     const input = String(body?.input || "");
@@ -193,12 +496,12 @@ export async function handleDevToolboxRoutes(req, res, url) {
     try {
       send(res, 200, { output: transformSingle(hit, mode, input, format), format, lines: [] });
     } catch (error) {
-      sendError(res, 400, error.message);
+      sendError(res, 400, "dev-toolbox", error.message);
     }
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-hash-digest" && req.method === "POST") {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const algorithm = String(body?.algorithm || "md5");
     const input = String(body?.input || "");
     const salt = String(body?.salt || "");
@@ -229,6 +532,25 @@ export async function handleDevToolboxRoutes(req, res, url) {
     send(res, 200, {
       lower, upper: lower.toUpperCase(), lower16, upper16: lower16.toUpperCase(), lines: [],
     });
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-port-scan" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    try {
+      const results = await scanHostPorts(body?.host, body?.ports);
+      send(res, 200, results);
+    } catch (error) {
+      sendError(res, 400, "dev-toolbox", error?.message || "端口扫描失败");
+    }
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-site-ownership" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    try {
+      send(res, 200, lookupSiteOwnership(body?.domain, body?.resolvedIps));
+    } catch (error) {
+      sendError(res, 400, "dev-toolbox", error?.message || "查询宝塔面板归属失败");
+    }
     return true;
   }
   return false;

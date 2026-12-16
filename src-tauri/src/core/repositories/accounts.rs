@@ -39,7 +39,7 @@ fn row_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<CloudAccount> {
 
 pub fn list(conn: &Connection, keyword: &str) -> Result<Vec<CloudAccount>, String> {
     let pattern = format!("%{keyword}%");
-    let mut statement = conn.prepare("SELECT id,account_name,cloud_type,group_name,access_key_id,credential_meta,region_id,sort_order,enabled,remark,created_at,updated_at FROM cloud_accounts WHERE ?1='' OR account_name LIKE ?2 OR access_key_id LIKE ?2 OR COALESCE(group_name,'') LIKE ?2 ORDER BY sort_order ASC, updated_at DESC").map_err(|error| error.to_string())?;
+    let mut statement = conn.prepare("SELECT id,account_name,cloud_type,group_name,access_key_id,credential_meta,region_id,sort_order,enabled,remark,created_at,updated_at FROM cloud_accounts WHERE deleted_at IS NULL AND (?1='' OR account_name LIKE ?2 OR access_key_id LIKE ?2 OR COALESCE(group_name,'') LIKE ?2) ORDER BY sort_order ASC, updated_at DESC").map_err(|error| error.to_string())?;
     let rows = statement.query_map(params![keyword, pattern], row_account).map_err(|error| error.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
 }

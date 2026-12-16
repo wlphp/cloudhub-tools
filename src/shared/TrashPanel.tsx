@@ -26,7 +26,7 @@ export function useTrashGroups(): { snapshot: TrashSnapshot | null; loading: boo
 export type TrashPanelState = { busy: boolean; error: string; actions: TrashActions; setScrubDays: (days: number) => Promise<void>; scrubNow: () => Promise<void> };
 
 /** Recycle bin actions shared by the settings entry and per-feature entries. */
-export function useTrashActions(reload: () => Promise<void>, onDone?: () => void): TrashPanelState {
+export function useTrashActions(reload: () => Promise<void>, onDone?: (kindId: string, count: number) => void): TrashPanelState {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -54,7 +54,7 @@ export function useTrashActions(reload: () => Promise<void>, onDone?: () => void
     actions: {
       restore: async (kind, ids) => { if (!await run(() => trashClient.restore(kind, ids), "恢复失败")) throw new Error("恢复失败，请重试"); },
       purge: async (kind, ids) => { if (!await run(() => trashClient.purge(kind, ids), "彻底删除失败")) throw new Error("彻底删除失败，请重试"); },
-      onRestored: () => onDone?.(),
+      onRestored: (kindId, count) => onDone?.(kindId, count),
     },
   };
 }

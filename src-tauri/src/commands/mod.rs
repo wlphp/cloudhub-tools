@@ -7,6 +7,7 @@ pub mod cloud_drive;
 pub mod mail;
 pub mod speed_test;
 pub mod ip_location;
+pub mod egress_monitor;
 pub mod icp;
 #[cfg(desktop)]
 pub mod claude_workbench;

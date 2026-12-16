@@ -114,6 +114,7 @@ pub(crate) async fn list_instance_disks(id: i64, region_id: String, instance_id:
     if account_cloud_type(id)? == "volcengine" { return cloud::volc::servers::instance_disks(id, &region_id, &instance_id).await.map_err(Into::into); }
     if account_cloud_type(id)? == "oracle" { return cloud::oracle::instance_disks(id, &region_id, &instance_id, compartment_ocid.as_deref().unwrap_or("")).await.map_err(Into::into); }
     if account_cloud_type(id)? == "tencent" { return cloud::tencent::instance_disks(id, &region_id, &instance_id).await.map_err(Into::into); }
+    if account_cloud_type(id)? == "ctyun" { return cloud::ctyun::instance_disks(id, &region_id, &instance_id).await.map_err(Into::into); }
     cloud::aliyun::instance_disks(id, &region_id, &instance_id).await.map_err(Into::into)
 }
 
@@ -184,6 +185,31 @@ pub(crate) async fn revoke_oracle_security_group_rule(id: i64, region_id: String
 }
 
 #[tauri::command]
+pub(crate) async fn ctyun_instance_action(id: i64, region_id: String, instance_id: String, action: String, force_stop: bool) -> PlatformResult<Value> {
+    cloud::ctyun::instance_action(id, &region_id, &instance_id, &action, force_stop).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub(crate) async fn list_ctyun_security_groups(id: i64, region_id: String, instance_id: String, security_group_id: Option<String>) -> PlatformResult<Value> {
+    cloud::ctyun::list_security_groups(id, &region_id, &instance_id, security_group_id).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub(crate) async fn authorize_ctyun_security_group_rule(id: i64, region_id: String, security_group_id: String, ip_protocol: String, port_range: String, source_cidr_ip: String, description: Option<String>, policy: Option<String>, priority: Option<i32>) -> PlatformResult<String> {
+    cloud::ctyun::authorize_security_group_rule(id, &region_id, &security_group_id, ip_protocol, port_range, source_cidr_ip, description, policy, priority).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub(crate) async fn modify_ctyun_security_group_rule(id: i64, region_id: String, security_group_id: String, security_group_rule_id: String, ip_protocol: String, port_range: String, source_cidr_ip: String, description: Option<String>, policy: String, priority: i32) -> PlatformResult<String> {
+    cloud::ctyun::modify_security_group_rule(id, &region_id, &security_group_id, &security_group_rule_id, ip_protocol, port_range, source_cidr_ip, description, policy, priority).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub(crate) async fn revoke_ctyun_security_group_rule(id: i64, region_id: String, security_group_id: String, security_group_rule_id: String) -> PlatformResult<String> {
+    cloud::ctyun::revoke_security_group_rule(id, &region_id, &security_group_id, &security_group_rule_id).await.map_err(Into::into)
+}
+
+#[tauri::command]
 pub(crate) async fn modify_baidu_security_group_rule(id: i64, region_id: String, security_group_id: String, security_group_rule_id: String, original: Value, updated: Value, sg_version: Option<i64>) -> PlatformResult<String> { cloud::baidu::modify_security_group_rule(id, &region_id, &security_group_id, &security_group_rule_id, original, updated, sg_version).await.map_err(Into::into) }
 
 #[tauri::command]
@@ -230,7 +256,11 @@ pub(crate) async fn rename_server(id: i64, region_id: String, instance_id: Strin
     if region_id.trim().is_empty() || instance_id.trim().is_empty() { return Err("缺少服务器地域或实例 ID".into()); }
     if instance_name.is_empty() { return Err("服务器名称不能为空".into()); }
     if instance_name.as_bytes().len() > 128 { return Err("服务器名称不能超过 128 个字节".into()); }
-    let request_id = if account_cloud_type(id)? == "tencent" { cloud::tencent::rename_instance(id, &region_id, &instance_id, &instance_name).await? } else { cloud::aliyun::rename_instance(id, &region_id, &instance_id, &instance_name).await? };
+    let request_id = match account_cloud_type(id)?.as_str() {
+        "tencent" => cloud::tencent::rename_instance(id, &region_id, &instance_id, &instance_name).await?,
+        "ctyun" => cloud::ctyun::rename_instance(id, &region_id, &instance_id, &instance_name).await?,
+        _ => cloud::aliyun::rename_instance(id, &region_id, &instance_id, &instance_name).await?,
+    };
     update_cached_server_name(id, &instance_id, &instance_name)?;
     Ok(request_id)
 }

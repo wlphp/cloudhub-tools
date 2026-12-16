@@ -18,6 +18,10 @@
     "member_logout",
     "query_ip_location",
     "probe_egress_ips",
+    "egress_monitor_snapshot",
+    "egress_monitor_update",
+    "egress_monitor_probe_now",
+    "egress_monitor_clear",
     "probe_ip_channels",
     "open_external_url",
     "list_ip_locations",
@@ -81,6 +85,8 @@
     "dev_toolbox_aes_key_set_default",
     "dev_toolbox_aes_transform",
     "dev_toolbox_hash_digest",
+    "dev_toolbox_port_scan",
+    "dev_toolbox_lookup_site_ownership",
     "fetch_sync_transfer",
     "get_flow_job_log",
     "get_flow_job_run_log",
@@ -475,7 +481,11 @@
             "probe_ip_channels",
             "open_external_url",
             "list_ip_locations",
-            "delete_ip_location"
+            "delete_ip_location",
+            "egress_monitor_snapshot",
+            "egress_monitor_update",
+            "egress_monitor_probe_now",
+            "egress_monitor_clear"
           ],
           "preview": [
             {
@@ -489,6 +499,22 @@
             {
               "method": "POST",
               "path": "/api/ip-location"
+            },
+            {
+              "method": "GET",
+              "path": "/api/ip-location-monitor"
+            },
+            {
+              "method": "POST",
+              "path": "/api/ip-location-monitor"
+            },
+            {
+              "method": "DELETE",
+              "path": "/api/ip-location-monitor"
+            },
+            {
+              "method": "POST",
+              "path": "/api/ip-location-monitor-probe"
             }
           ]
         },
@@ -1779,7 +1805,9 @@
             "dev_toolbox_aes_key_delete",
             "dev_toolbox_aes_key_set_default",
             "dev_toolbox_aes_transform",
-            "dev_toolbox_hash_digest"
+            "dev_toolbox_hash_digest",
+            "dev_toolbox_port_scan",
+            "dev_toolbox_lookup_site_ownership"
           ],
           "preview": [
             { "method": "GET", "path": "/api/dev-toolbox-aes-keys" },
@@ -1788,7 +1816,9 @@
             { "method": "POST", "path": "/api/dev-toolbox-aes-keys-delete" },
             { "method": "POST", "path": "/api/dev-toolbox-aes-keys-default" },
             { "method": "POST", "path": "/api/dev-toolbox-aes-transform" },
-            { "method": "POST", "path": "/api/dev-toolbox-hash-digest" }
+            { "method": "POST", "path": "/api/dev-toolbox-hash-digest" },
+            { "method": "POST", "path": "/api/dev-toolbox-port-scan" },
+            { "method": "POST", "path": "/api/dev-toolbox-site-ownership" }
           ]
         }
       ]

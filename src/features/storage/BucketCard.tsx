@@ -1,6 +1,6 @@
 import { MoreMenu } from "../../shared/MoreMenu";
 import { SharedDialog } from "../../shared/SharedDialog";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, CheckSquare, Copy, Database, Download, Ellipsis, Eye, File, Folder, Home, Link2, Pencil, RefreshCw, Save, Search, Square, Upload, X } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -83,6 +83,11 @@ export function BucketCard({
   const [textEditorSaving, setTextEditorSaving] = useState(false);
   const [textEditorError, setTextEditorError] = useState("");
   const [textEditorNotice, setTextEditorNotice] = useState("");
+  const textEditorGutterRef = useRef<HTMLPreElement | null>(null);
+  const textEditorLineNumbers = useMemo(() => {
+    const count = Math.max(1, textEditorValue.split("\n").length);
+    return Array.from({ length: count }, (_, i) => i + 1).join("\n");
+  }, [textEditorValue]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [cnameDialog, setCnameDialog] = useState(false);
   const [cnameValue, setCnameValue] = useState("");
@@ -101,7 +106,46 @@ export function BucketCard({
   const isReadOnlyBucketProvider = ["volcengine", "huawei", "baidu", "ucloud", "qiniu", "aws", "azure", "gcp", "jdcloud", "qingcloud", "ksyun"].includes(account.cloud_type);
   const endpoint = String(item.ExtranetEndpoint || (bucketName && location ? (isTencent ? `${bucketName}.cos.${location}.myqcloud.com` : isVolcengine ? `${bucketName}.tos-${location}.volces.com` : isCtyun || isHuawei || isBaidu ? "-" : `${bucketName}.${location}.aliyuncs.com`) : "-"));
   const intranetEndpoint = String(item.IntranetEndpoint || (bucketName && location && !isTencent && !isVolcengine && !isCtyun && !isHuawei && !isBaidu ? `${bucketName}.${location}-internal.aliyuncs.com` : "-"));
-  const storageClassNames: Record<string, string> = { Standard: "标准存储", IA: "低频访问", Archive: "归档存储", ColdArchive: "冷归档存储", DeepColdArchive: "深度冷归档" };
+  const ctyunRegionNames: Record<string, string> = {
+  "b6bb383e876c11ea8a5e0242ac110002": "北京5",
+  "bb9fdb42056f11eda1610242ac110002": "华东1",
+  "200000001852": "华北2",
+  "200000002530": "华南2",
+  "200000002368": "西南1",
+  "200000002927": "西南2",
+  "200000001790": "上海9",
+  "200000003330": "上海15",
+  "a17034a4794111eaaa590242ac110002": "上海7",
+  "a10d954c70f411eab3650242ac110002": "重庆2",
+  "2cdd393e876f11ea98880242ac110002": "四川2",
+  "07323cf87fa811ea977e0242ac110002": "拉萨3",
+  "9859b8964d5d11eaba270242ac110002": "九江2",
+  "6019b5007a0b11eab5db0242ac110002": "内蒙6",
+  "dc3aceb4412211ecb8e70242ac110002": "西安5",
+  "200000001851": "西安7",
+  "45d9efdad66f11ec9aab0242ac110002": "安徽4",
+  "705213b6876e11eaa5740242ac110002": "海南2",
+  "415089caaea711eab0790242ac110002": "云南2",
+  "995b39bae63811ec8c4b0242ac110002": "广东5",
+  "21c52b2a876e11ea9f6a0242ac110002": "杭州2",
+  "200000003329": "杭州7",
+  "52c69bbc042411ec8dac0242ac110002": "南京5",
+  "200000001703": "山东20",
+  "200000001704": "广西5",
+  "200000001781": "湖北41",
+  "200000002401": "长沙42",
+  "200000002527": "南昌5",
+  "200000002374": "香港2",
+  "200000002689": "太原4",
+  "200000003335": "沈阳8",
+  "200000003327": "芜湖4",
+  "200000002586": "郑州5",
+  "200000003664": "庆阳2",
+  "200000003573": "呼和浩特3",
+  "200000004098": "乌鲁木齐7",
+};
+
+const storageClassNames: Record<string, string> = { Standard: "标准存储", IA: "低频访问", Archive: "归档存储", ColdArchive: "冷归档存储", DeepColdArchive: "深度冷归档" };
   async function fetchDetail() {
     try {
       return await storageClient.detail(account.id, bucketName, location);
@@ -417,7 +461,7 @@ export function BucketCard({
     } catch (reason) { setError(`在线查看失败：${platformErrorMessage(reason)}`); }
   }
   async function editTextObject(object: OssObject & { name: string }) {
-    if (!supportsSignedObjectUrl || !runningInTauri) { setObjectTransferMessage("在线编辑目前仅支持桌面客户端的阿里云 OSS"); return; }
+    if (!supportsObjectTransfer || !runningInTauri) { setObjectTransferMessage("在线编辑目前仅支持桌面客户端的阿里云 OSS 与天翼云 ZOS"); return; }
     if (!isEditableTextObject(object.name)) return;
     if (Number(object.Size) > 2 * 1024 * 1024) { setObjectTransferMessage("在线编辑仅支持 2 MiB 以内的文本文件，请先下载编辑后再上传"); return; }
     setTextEditorObject(object);
@@ -442,7 +486,7 @@ export function BucketCard({
     try {
       await storageClient.writeText(account.id, bucketName, location, textEditorObject.Key, textEditorValue);
       setTextEditorOriginal(textEditorValue);
-      setTextEditorNotice("已保存到 OSS");
+      setTextEditorNotice(isCtyun ? "已保存到 ZOS" : "已保存到 OSS");
       void loadObjects("files", objectPrefix);
     } catch (reason) { setTextEditorError(`保存失败：${platformErrorMessage(reason)}`); }
     finally { setTextEditorSaving(false); }
@@ -504,9 +548,9 @@ export function BucketCard({
         {notice && <div className="bucket-notice">{notice}</div>}
       </div>
       <div className="bucket-overview">
-        <div>
+        <div title={isCtyun && location ? `地域 ID：${location}` : undefined}>
           <span>地域：</span>
-          {displayValue(item.Location)}
+          {isCtyun ? (ctyunRegionNames[location] || displayValue(item.Location)) : displayValue(item.Location)}
         </div>
         <div>
           <span>存储类型：</span>
@@ -528,11 +572,65 @@ export function BucketCard({
       </div>
       <details className="bucket-connection-details">
         <summary>域名与创建信息</summary>
-        <div className="bucket-info">
-          <div><span>外网域名</span><code>{endpoint}</code></div>
-          <div><span>内网域名</span><code>{intranetEndpoint}</code></div>
-          <div><span>创建时间</span><time>{formatCloudDate(item.CreationDate)}</time></div>
-        </div>
+        {isCtyun ? (() => {
+          const raw = (item._raw && typeof item._raw === "object" ? item._raw : {}) as Record<string, unknown>;
+          const endpointHost = endpoint.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+          const bucketPublicUrl = bucketName && endpointHost && endpointHost !== "-" ? `https://${bucketName}.${endpointHost}` : "-";
+          const intranetIpv4 = String(
+            (intranetEndpoint && intranetEndpoint !== "-" ? intranetEndpoint : "") ||
+              raw.intranetEndpoint ||
+              raw.internalEndpoint ||
+              raw.ipv4Endpoint ||
+              "-",
+          );
+          const intranetIpv6 = String(
+            item.IntranetIpv6Endpoint ||
+              raw.intranetIpv6Endpoint ||
+              raw.ipv6Endpoint ||
+              raw.internalIpv6Endpoint ||
+              "-",
+          );
+          const copyText = (label: string, value: string) => {
+            if (!value || value === "-") return;
+            void navigator.clipboard.writeText(value).then(() => setNotice(`已复制${label}：${value}`)).catch(() => setNotice("复制失败"));
+          };
+          const rows = [
+            { label: "终端节点 (Endpoint)", value: endpoint },
+            { label: "Bucket 外网访问", value: bucketPublicUrl },
+            { label: "同资源池内网访问 (IPv4)", value: intranetIpv4 },
+            { label: "同资源池内网访问 (IPv6)", value: intranetIpv6 },
+          ].filter((row) => row.value && row.value !== "-");
+          return (
+            <div className="bucket-info">
+              {rows.map((row) => (
+                <div key={row.label}>
+                  <span>{row.label}</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <code>{row.value}</code>
+                    {row.value && row.value !== "-" ? (
+                      <button
+                        type="button"
+                        className="bucket-cname-copy"
+                        title={`复制${row.label}`}
+                        aria-label={`复制${row.label}`}
+                        onClick={() => copyText(row.label, row.value)}
+                      >
+                        <Copy size={12} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+              ))}
+              <div><span>创建时间</span><time>{formatCloudDate(item.CreationDate)}</time></div>
+            </div>
+          );
+        })() : (
+          <div className="bucket-info">
+            <div><span>外网域名</span><code>{endpoint}</code></div>
+            <div><span>内网域名</span><code>{intranetEndpoint}</code></div>
+            <div><span>创建时间</span><time>{formatCloudDate(item.CreationDate)}</time></div>
+          </div>
+        )}
       </details>
       <div className="bucket-actions">
       {(!isReadOnlyBucketProvider || isCtyun) && <>
@@ -561,7 +659,46 @@ export function BucketCard({
       </div>
       {error && <div className="bucket-inline-error">{error}</div>}
       {objectDialog && (
-        <SharedDialog sizeStorageKey={`storage:${account.cloud_type}:${objectDialog}`} title={textEditorObject ? "在线编辑" : objectDialog === "files" ? "文件列表" : "容量统计"} eyebrow={bucketName} className="resource-modal oss-object-dialog" backdropClassName="resource-modal-backdrop" closeLabel="关闭文件列表" closeDisabled={textEditorSaving} preserveSize={objectDialog === "files"} onClose={() => void closeObjectDialog()}>
+        <SharedDialog
+          sizeStorageKey={`storage:${account.cloud_type}:${objectDialog}`}
+          title={textEditorObject ? "在线编辑" : objectDialog === "files" ? "文件列表" : "容量统计"}
+          eyebrow={bucketName}
+          className="resource-modal oss-object-dialog"
+          backdropClassName="resource-modal-backdrop"
+          closeLabel="关闭文件列表"
+          closeDisabled={textEditorSaving}
+          preserveSize={objectDialog === "files"}
+          onClose={() => void closeObjectDialog()}
+          footer={
+            textEditorObject ? (
+              <div className="oss-text-editor-footer">
+                <span className="oss-text-editor-hint">
+                  保存会直接覆盖云端对象 · 快捷键：Ctrl/⌘ + S
+                </span>
+                <div className="oss-text-editor-footer-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={textEditorSaving}
+                    onClick={() => void leaveTextEditor()}
+                  >
+                    <ArrowLeft size={14} aria-hidden="true" />
+                    返回文件列表
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={textEditorLoading || textEditorSaving || textEditorValue === textEditorOriginal}
+                    onClick={() => void saveTextObject()}
+                  >
+                    <Save size={14} aria-hidden="true" />
+                    {textEditorSaving ? "保存中…" : "保存"}
+                  </button>
+                </div>
+              </div>
+            ) : undefined
+          }
+        >
             {error && <div className="error-list">{error}</div>}
             {objectDialog === "stat" ? (
               <div className="oss-stat-grid">
@@ -574,15 +711,36 @@ export function BucketCard({
             ) : textEditorObject ? (
               <section className="oss-text-editor" aria-label={`编辑 ${textEditorObject.name}`}>
                 <div className="oss-text-editor-toolbar">
-                  <button className="oss-browser-command" disabled={textEditorSaving} onClick={() => void leaveTextEditor()}><ArrowLeft size={15} />返回文件列表</button>
-                  <strong title={textEditorObject.Key}>{textEditorObject.name}</strong>
+                  <strong title={textEditorObject.Key}>{textEditorObject.Key || textEditorObject.name}</strong>
                   <span>{textEditorValue.length.toLocaleString()} 字符 · UTF-8 · 最大 2 MiB</span>
-                  <button className="oss-browser-command oss-upload-command" disabled={textEditorLoading || textEditorSaving || textEditorValue === textEditorOriginal} onClick={() => void saveTextObject()}><Save size={15} />{textEditorSaving ? "保存中…" : "保存"}</button>
                 </div>
                 {textEditorError && <div className="error-list" role="alert">{textEditorError}</div>}
                 {textEditorNotice && <div className="oss-transfer-status" role="status" aria-live="polite">{textEditorNotice}</div>}
-                {textEditorLoading ? <div className="detail-empty"><RefreshCw className="spin" size={17} />正在读取文件内容…</div> : <textarea className="oss-text-editor-input" aria-label="文件内容" spellCheck={false} value={textEditorValue} onChange={(event) => { setTextEditorValue(event.target.value); setTextEditorNotice(""); }} />}
-                <p className="oss-text-editor-hint">保存会直接覆盖云端对象；建议先确认当前文件不被其他人同时修改。快捷键：Ctrl/⌘ + S</p>
+                {textEditorLoading ? (
+                  <div className="detail-empty"><RefreshCw className="spin" size={17} />正在读取文件内容…</div>
+                ) : (
+                  <div className="oss-text-editor-surface">
+                    <pre ref={textEditorGutterRef} className="oss-text-editor-gutter" aria-hidden="true">
+                      {textEditorLineNumbers}
+                    </pre>
+                    <textarea
+                      className="oss-text-editor-input"
+                      aria-label="文件内容"
+                      spellCheck={false}
+                      wrap="off"
+                      value={textEditorValue}
+                      onScroll={(event) => {
+                        if (textEditorGutterRef.current) {
+                          textEditorGutterRef.current.scrollTop = event.currentTarget.scrollTop;
+                        }
+                      }}
+                      onChange={(event) => {
+                        setTextEditorValue(event.target.value);
+                        setTextEditorNotice("");
+                      }}
+                    />
+                  </div>
+                )}
               </section>
             ) : (
               <div className="oss-browser">
@@ -619,7 +777,7 @@ export function BucketCard({
                         <button className="oss-file-command oss-file-download" disabled={!supportsObjectTransfer || Boolean(objectTransfer)} title={supportsObjectTransfer ? `下载 ${object.name} 并指定保存位置` : "当前云厂商暂不支持对象下载"} onClick={() => void downloadObject(object)}>{objectTransfer?.kind === "download" && objectTransfer.key === object.Key ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}下载</button>
                         {isViewableObject(object.name) && <button className="oss-file-command" disabled={!supportsSignedObjectUrl || Boolean(objectTransfer)} title={`在线查看 ${object.name}`} onClick={() => void viewObject(object)}><Eye size={14} aria-hidden="true" />查看</button>}
                         <MoreMenu label="更多" triggerIcon={<Ellipsis size={14} aria-hidden="true" />} triggerClassName="oss-file-command" triggerTitle={`更多操作：${object.name}`} triggerAriaLabel={`更多操作：${object.name}`} items={[
-                          ...(isEditableTextObject(object.name) ? [{ id: "edit", label: "在线编辑", icon: <Pencil size={14} aria-hidden="true" />, disabled: !supportsSignedObjectUrl || !runningInTauri || Boolean(objectTransfer) || Number(object.Size) > 2 * 1024 * 1024, title: Number(object.Size) > 2 * 1024 * 1024 ? "文件超过 2 MiB，暂不支持在线编辑" : !runningInTauri ? "仅桌面客户端支持在线编辑" : "在线编辑文本文件", onSelect: () => void editTextObject(object) }] : []),
+                          ...(isEditableTextObject(object.name) ? [{ id: "edit", label: "在线编辑", icon: <Pencil size={14} aria-hidden="true" />, disabled: !supportsObjectTransfer || !runningInTauri || Boolean(objectTransfer) || Number(object.Size) > 2 * 1024 * 1024, title: Number(object.Size) > 2 * 1024 * 1024 ? "文件超过 2 MiB，暂不支持在线编辑" : !runningInTauri ? "仅桌面客户端支持在线编辑" : "在线编辑文本文件", onSelect: () => void editTextObject(object) }] : []),
                           { id: "copy-url", label: "复制临时链接", icon: <Link2 size={14} aria-hidden="true" />, disabled: !supportsSignedObjectUrl || Boolean(objectTransfer), onSelect: () => void copyObjectUrl(object) },
                         ]} />
                       </div></td>

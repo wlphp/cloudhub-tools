@@ -9,7 +9,10 @@ import {
   KeyRound,
   Lock,
   Plus,
+  QrCode,
+  Radar,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -38,9 +41,13 @@ import {
   type DevToolboxOutputFormat,
   type DevToolboxSaltMode,
 } from "../../platform/clients/devToolbox";
+import { DevToolboxRsaSection } from "./DevToolboxRsaSection";
+import { DevToolboxPepperArgon2Section } from "./DevToolboxPepperArgon2Section";
+import { DevToolboxQrSection } from "./DevToolboxQrSection";
+import { DevToolboxSiteCheckSection } from "./DevToolboxSiteCheckSection";
 import "./dev-toolbox.css";
 
-type ActiveTab = "aes" | "hash";
+type ActiveTab = "aes" | "hash" | "rsa" | "pepper" | "qr" | "site";
 
 const LAST_RULE_STORAGE_KEY = "cloudhub.dev-toolbox.last-rule-id";
 const AES_HISTORY_STORAGE_KEY = "cloudhub.dev-toolbox.aes-history";
@@ -1080,15 +1087,71 @@ export function DevToolboxPlugin() {
             <Hash size={15} aria-hidden="true" />
             <span>不可逆密码与摘要</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "rsa"}
+            className={`dev-toolbox-tab${activeTab === "rsa" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("rsa")}
+          >
+            <ShieldCheck size={15} aria-hidden="true" />
+            <span>RSA 加解密与签名</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "pepper"}
+            className={`dev-toolbox-tab${activeTab === "pepper" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("pepper")}
+          >
+            <Hash size={15} aria-hidden="true" />
+            <span>Pepper + Argon2id</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "qr"}
+            className={`dev-toolbox-tab${activeTab === "qr" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("qr")}
+          >
+            <QrCode size={15} aria-hidden="true" />
+            <span>二维码识别</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "site"}
+            className={`dev-toolbox-tab${activeTab === "site" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("site")}
+          >
+            <Radar size={15} aria-hidden="true" />
+            <span>网站检测</span>
+          </button>
         </div>
         <p className="dev-toolbox-subtitle">
           {activeTab === "aes"
             ? "选择已保存的规则即可直接加解密，默认自动延续上次使用的规则"
-            : "选择已保存的摘要规则即可一键计算，默认自动延续上次使用的规则"}
+            : activeTab === "hash"
+              ? "选择已保存的摘要规则即可一键计算，默认自动延续上次使用的规则"
+              : activeTab === "rsa"
+                ? "支持多对 RSA 密钥与位数/填充/签名规则，提供公钥加密、私钥解密、私钥签名与公钥验签"
+                : activeTab === "qr"
+                  ? "粘贴、拖拽或选择二维码图片，本地识别并复制其中的内容"
+                  : activeTab === "site"
+                    ? "本地端口扫描与阿里云域名检测，快速排查端口开放、DNS、备案与网站状态"
+                    : "支持 HMAC-SHA256 绑定卡号/密码/Pepper 后生成与验证 Argon2id 哈希（兼容 PHP password_hash）"}
         </p>
       </header>
 
-      {activeTab === "aes" ? (
+      {activeTab === "rsa" ? (
+        <DevToolboxRsaSection onToast={(notice) => setTransferNotice(notice.message)} />
+      ) : activeTab === "qr" ? (
+        <DevToolboxQrSection onToast={(notice) => setTransferNotice(notice.message)} />
+      ) : activeTab === "site" ? (
+        <DevToolboxSiteCheckSection />
+      ) : activeTab === "pepper" ? (
+        <DevToolboxPepperArgon2Section />
+      ) : activeTab === "aes" ? (
         <div className="dev-toolbox-panel dev-toolbox-work-panel">
           <div className="dev-toolbox-toolbar">
             <div className="dev-toolbox-field-inline">

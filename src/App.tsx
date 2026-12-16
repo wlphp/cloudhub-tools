@@ -203,6 +203,7 @@ import { FrpPanel } from "./features/frp/FrpPanel";
 import { CodexPanel } from "./features/codex/CodexPanel";
 import { ClaudeProvidersPlugin } from "./features/plugins/ClaudeProvidersPlugin";
 import { FavoriteServerDetails, ServerCard } from "./features/servers/ServerCards";
+import { AccountSecurityGroupsDialog } from "./features/servers/AccountSecurityGroupsDialog";
 import { IpLocation } from "./features/servers/IpLocation";
 import { locationAddress, locationRegion, startLocationBatch, useIpLocations } from "./features/servers/ip-location-store";
 import { PanelIpLocationProgress } from "./features/servers/PanelIpLocationProgress";
@@ -286,7 +287,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.177";
+const bundledVersion = "0.1.178";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -410,7 +411,14 @@ function App() {
   const trashGroups = useTrashGroups();
   const trashGroups_flat = trashGroups.snapshot?.groups ?? [];
   const trashTotal = trashGroups_flat.reduce((sum, group) => sum + group.items.length, 0);
-  const trashActions = useTrashActions(trashGroups.reload, () => setShowTrash(false));
+  const trashActions = useTrashActions(trashGroups.reload, (_kindId, count) => {
+    setShowTrash(false);
+    setStatus(`已从回收站恢复 ${count} 项数据`);
+    void load();
+    void loadLocalAssets();
+    void loadManagedHosts();
+    void loadPanelConnections();
+  });
   const exportSelection = useExportSelection();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountBalances, setAccountBalances] = useState<Record<number, AccountFinance>>({});
@@ -491,6 +499,16 @@ function App() {
   const [esaCertificateSite, setEsaCertificateSite] = useState<{ account: Account; siteId: number } | null>(null);
   const [esaSiteKeyword, setEsaSiteKeyword] = useState("");
   const [ossBucketKeyword, setOssBucketKeyword] = useState("");
+  const [serverKeyword, setServerKeyword] = useState("");
+  const [accountSecurityGroupsAccount, setAccountSecurityGroupsAccount] = useState<Account | null>(null);
+  const [accountSecurityGroupCounts, setAccountSecurityGroupCounts] = useState<Record<number, number>>(() => {
+    try {
+      const raw = window.localStorage.getItem("cloudhub.account-security-group-counts");
+      return raw ? (JSON.parse(raw) as Record<number, number>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [ossBucketDomains, setOssBucketDomains] = useState<Record<string, string[]>>({});
   const [section, setSection] = useState<"home" | "monitorAlerts" | "accounts" | "resources" | "certificates" | "authenticator" | "flow" | "frp" | "codex" | "claude" | "panels" | "servers" | "favorites" | "logs" | "api_logs" | "settings" | "plugins" | "notes">(() => {
     if (isDetachedTerminalWindow) return "servers";
@@ -510,6 +528,11 @@ function App() {
     const matched = applicationCatalog.find(item => item.section === section);
     if (matched) recordRecentApplication(matched.id);
   }, [section, storeApplicationId]);
+  useEffect(() => {
+    if (showTrash || (section === "settings" && settingsTab === "data")) {
+      void trashGroups.reload();
+    }
+  }, [showTrash, section, settingsTab, trashGroups.reload]);
   useEffect(() => { const open = () => { setStoreApplicationId("cloudhub.model-suppliers"); setSection("plugins"); }; window.addEventListener("cloudhub-ai-settings", open); return () => window.removeEventListener("cloudhub-ai-settings", open); }, []);
   const [petCertificateTarget,setPetCertificateTarget]=useState<{key:string;request:number}|null>(null);
   const [localAssets, setLocalAssets] = useState<LocalAsset[]>([]);
@@ -1512,7 +1535,7 @@ function App() {
   }
   async function deletePanelConnection(panel: PanelConnection) {
     if (!(await requestConfirm(`确认移除面板“${panel.name}”吗？本机保存的 API 密钥也会一并移除。移除后可在系统设置的回收站恢复。`))) return;
-    try { await remoteClient.deletePanel(panel.id); setPanelConnections((current) => current.filter((item) => item.id !== panel.id)); setSelectedPanelIds((current) => { const next = new Set(current); next.delete(panel.id); return next; }); setStatus("面板已移到回收站，可在系统设置的回收站恢复"); }
+    try { await remoteClient.deletePanel(panel.id); setPanelConnections((current) => current.filter((item) => item.id !== panel.id)); setSelectedPanelIds((current) => { const next = new Set(current); next.delete(panel.id); return next; }); void trashGroups.reload(); setStatus("面板已移到回收站，可在系统设置的回收站恢复"); }
     catch (error) { setStatus(`移除面板失败：${String(error)}`); }
   }
   function togglePanelSelection(id: number) {
@@ -1630,7 +1653,7 @@ function App() {
   }
   async function deleteManagedHost(host: ManagedHost) {
     if (!(await requestConfirm(`确认从服务器管理中移除“${host.name}”吗？本机保存的连接凭据也会一并移除。移除后可在系统设置的回收站恢复。`))) return;
-    try { await serversClient.removeManaged(host.id); setManagedHosts((current) => current.filter((item) => item.id !== host.id)); setStatus("服务器已移除"); }
+    try { await serversClient.removeManaged(host.id); setManagedHosts((current) => current.filter((item) => item.id !== host.id)); void trashGroups.reload(); setStatus("服务器已移除"); }
     catch (error) { setStatus(`移除服务器失败：${String(error)}`); }
   }
   function openManagedHostGroupMenu(group: string, x: number, y: number) {
@@ -1976,9 +1999,9 @@ function App() {
         await serversClient.providerAction("oracle", payload);
       } else if (account.cloud_type === "volcengine") {
         await serversClient.providerAction("volcengine", { id: account.id, regionId, instanceId, action: "reboot", forceStop });
-      } else if (account.cloud_type === "baidu") {
+      } else if (account.cloud_type === "baidu" || account.cloud_type === "ctyun") {
         const payload = { id: account.id, regionId, instanceId, action: "reboot", forceStop };
-        await serversClient.providerAction("baidu", payload);
+        await serversClient.providerAction(account.cloud_type, payload);
       } else if (account.cloud_type === "vultr") {
         const payload = { id: account.id, instanceId, action: "reboot" };
         await serversClient.providerAction("vultr", payload);
@@ -2009,9 +2032,9 @@ function App() {
         await serversClient.providerAction("oracle", payload);
       } else if (account.cloud_type === "volcengine") {
         await serversClient.providerAction("volcengine", { id: account.id, regionId, instanceId, action: "stop", forceStop: false });
-      } else if (account.cloud_type === "baidu") {
+      } else if (account.cloud_type === "baidu" || account.cloud_type === "ctyun") {
         const payload = { id: account.id, regionId, instanceId, action: "stop", forceStop: false };
-        await serversClient.providerAction("baidu", payload);
+        await serversClient.providerAction(account.cloud_type, payload);
       } else if (account.cloud_type === "vultr") {
         const payload = { id: account.id, instanceId, action: "stop" };
         await serversClient.providerAction("vultr", payload);
@@ -3165,8 +3188,9 @@ function App() {
     if (!(await requestConfirm("确定移除这个本地云账号吗？该账号下的资产、连接与证书会一并移除，可在系统设置的回收站恢复。"))) return;
     try {
       await accountsClient.remove(id);
-      setStatus("账号已删除");
+      setStatus("账号已移入回收站，可在系统设置的回收站恢复");
       await load();
+      void trashGroups.reload();
     } catch (error) {
       setStatus(String(error));
     }
@@ -3438,17 +3462,73 @@ function App() {
       </section>
     </div>
   );
+  const filteredServerRegions = useMemo(() => {
+    const keyword = serverKeyword.trim().toLowerCase();
+    if (!keyword) return serverRegions;
+    return serverRegions
+      .map(([regionId, region]) => {
+        const items = region.items.filter((item, index) => {
+          const instanceId = String(item.InstanceId || index);
+          const customName = active
+            ? assetDisplayNames[`${active.account.id}:ecs:${instanceId}`] || ""
+            : "";
+          const fields = [
+            customName,
+            item.InstanceName,
+            item.DisplayName,
+            item.displayName,
+            item.instanceName,
+            item.InstanceId,
+            item.PublicIpAddress,
+            item.PrivateIpAddress,
+            item.OSName,
+            item.InstanceType,
+            region.name,
+            regionId,
+          ];
+          return fields.some((value) =>
+            String(value ?? "")
+              .toLowerCase()
+              .includes(keyword),
+          );
+        });
+        return [regionId, { ...region, items }] as const;
+      })
+      .filter(([, region]) => region.items.length > 0);
+  }, [serverRegions, serverKeyword, active, assetDisplayNames]);
+  const filteredServerCount = useMemo(
+    () => filteredServerRegions.reduce((sum, [, region]) => sum + region.items.length, 0),
+    [filteredServerRegions],
+  );
   const serverPanel = (
     <div className="server-reference">
       <div className="server-toolbar">
         <span>{active?.source === "cache" ? `当前展示本地缓存${resources?.fetched_at ? `，更新于 ${formatAssetDate(resources.fetched_at)}` : ""}` : "当前展示实时拉取结果，已同步到本地缓存"}</span>
+        <label className="server-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            aria-label="搜索服务器名称、IP 或实例 ID"
+            value={serverKeyword}
+            onChange={(event) => setServerKeyword(event.target.value)}
+            placeholder="搜索名称 / IP / 实例 ID / 规格"
+          />
+          {serverKeyword && (
+            <button
+              type="button"
+              aria-label="清除搜索"
+              onClick={() => setServerKeyword("")}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </label>
       </div>
       <div className="server-summary">
         <span>
-          地区数量：<strong>{serverRegions.length}</strong>
+          地区数量：<strong>{filteredServerRegions.length}</strong>
         </span>
         <span>
-          服务器总数：<strong>{resources?.items.length || 0}</strong>
+          服务器总数：<strong>{serverKeyword.trim() ? `${filteredServerCount} / ${resources?.items.length || 0}` : (resources?.items.length || 0)}</strong>
         </span>
         <span className="running">
           运行中：
@@ -3471,13 +3551,19 @@ function App() {
           </strong>
         </span>
       </div>
-      {serverRegions.length === 0 ? (
+      {filteredServerRegions.length === 0 ? (
         <div className="server-empty">
           <Cloud size={42} />
-          <p>{active?.source === "cache" ? "本地缓存中暂无 ECS 服务器，请点击“实时拉取”获取最新数据" : "该账号下没有找到 ECS 服务器"}</p>
+          <p>
+            {serverKeyword.trim()
+              ? `未找到匹配「${serverKeyword.trim()}」的服务器`
+              : active?.source === "cache"
+                ? "本地缓存中暂无 ECS 服务器，请点击“实时拉取”获取最新数据"
+                : "该账号下没有找到 ECS 服务器"}
+          </p>
         </div>
       ) : (
-        serverRegions.map(([regionId, region]) => (
+        filteredServerRegions.map(([regionId, region]) => (
           <div className="region-section" key={regionId}>
             <div className="region-title">
               {region.name} ({regionId}) - {region.items.length}台
@@ -3952,9 +4038,8 @@ function App() {
                 </div>
                 <div title={publicEntry?.error || "来自公网 DNS 查询，与云账户托管区配置分开显示"}>
                   <span>公网 NS：</span>
-                  {dns || (publicEntry?.error ? "查询失败，未确认" : "查询中…")}
+                  {dns || (publicEntry?.error ? <b className="domain-ns-failed">查询失败，未确认</b> : "查询中…")}
                 </div>
-                {publicEntry?.error && <div className="error-list" role="alert">{publicEntry.error}</div>}
                 {Boolean(item.CreateTime) && (
                   <div>
                     <span>托管区添加时间：</span>
@@ -3968,7 +4053,20 @@ function App() {
                   </div>
                 )}
               </div>
-              {active?.account.cloud_type === "aliyun" && provider !== "阿里云 DNS" && <p className="security-tip">{publicEntry?.servers ? `公网 NS 识别为${provider}，下方仅管理阿里云内保留的解析配置，不代表公网生效记录。` : "公网 DNS 尚未确认，下方仅管理阿里云账户内的解析配置。"}</p>}
+              {publicEntry?.error ? (
+                <div className="domain-ns-warning" role="alert">
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <span>
+                    {publicEntry.error}
+                    {active?.account.cloud_type === "aliyun" ? "；下方仅管理阿里云账户内的解析配置。" : ""}
+                  </span>
+                </div>
+              ) : active?.account.cloud_type === "aliyun" && publicEntry?.servers && provider !== "阿里云 DNS" ? (
+                <p className="domain-ns-note">
+                  <Info size={14} aria-hidden="true" />
+                  <span>{`公网 NS 识别为${provider}，下方仅管理阿里云内保留的解析配置，不代表公网生效记录。`}</span>
+                </p>
+              ) : null}
               <div className="domain-actions">
                 <button type="button" className="layui-btn" onClick={publicDns.refresh}><RefreshCw size={14} />刷新公网 NS</button>
                 <button
@@ -4265,7 +4363,7 @@ function App() {
     if (asset.resource_type === "ecs" || asset.resource_type === "swas") {
       const key = assetFavoriteKey(asset);
       const linkedPanel = panelConnections.find((panel) => panel.source_account_id === account.id && panel.source_asset_key === asset.asset_key);
-      const canControl = ["aliyun", "tencent", "baidu", "oracle", "jdcloud", "vultr", "volcengine"].includes(account.cloud_type);
+      const canControl = ["aliyun", "tencent", "baidu", "oracle", "jdcloud", "vultr", "volcengine", "ctyun"].includes(account.cloud_type);
       return <div className="asset-action-buttons server-asset-actions">
         {canControl && <button className="asset-force-reboot-button" onClick={() => void rebootLocalAsset(asset, true)}>强制重启</button>}
         <span className={`asset-more-wrap${assetMoreKey === key ? " is-open" : ""}`} onClick={(event) => event.stopPropagation()}>
@@ -4745,6 +4843,15 @@ function App() {
                       </td>
                       <td className="account-resources-cell">
                         {supportsResourceSync(account) ? <div className="resource-actions account-resource-actions">
+                          {account.cloud_type === "ctyun" || account.cloud_type === "aliyun" ? <button
+                            type="button"
+                            className="blue"
+                            title={`打开${cloudProvider(account.cloud_type).label}安全组管理面板`}
+                            aria-label={`查看 ${account.account_name} 安全组`}
+                            onClick={() => setAccountSecurityGroupsAccount(account)}
+                          >
+                            安全组<em className="resource-count">{accountSecurityGroupCounts[account.id] ?? 0}</em>
+                          </button> : null}
                           {primaryResourceActions.map(({ resourceType, count }) => <button
                             key={resourceType}
                             type="button"
@@ -4832,7 +4939,7 @@ function App() {
           bodyClassName="domain-tool-body"
           eyebrow={domainTool.account.account_name}
           title={domainTool.kind === "dns" ? `【${domainTool.domain}】解析管理` : domainTool.kind === "logs" ? `【${domainTool.domain}】操作日志` : `【${domainTool.domain}】WHOIS`}
-          defaultExpanded
+          defaultExpanded={domainTool.kind !== "whois"}
           onClose={() => setDomainTool(null)}
           headerActions={
                   <button
@@ -5388,7 +5495,7 @@ function App() {
               const canReboot = Boolean(sourceAccount && sourceAsset && (sourceAsset.resource_type === "ecs" || sourceAsset.resource_type === "swas"));
               const canForceReboot = Boolean(sourceAccount && sourceAsset && (sourceAsset.resource_type === "swas"
                 ? sourceAccount.cloud_type === "aliyun" || sourceAccount.cloud_type === "tencent"
-                : ["aliyun", "tencent", "oracle", "volcengine", "baidu"].includes(sourceAccount.cloud_type)));
+                : ["aliyun", "tencent", "oracle", "volcengine", "baidu", "ctyun"].includes(sourceAccount.cloud_type)));
               const offline = panel.status === "offline";
               const cpu = offline ? { detail: "0%", percent: 0 } : panelCpuInfo(summary.cpu);
               const memory = offline ? { detail: "0%", percent: 0 } : panelMemoryInfo(summary.mem);
@@ -5598,13 +5705,13 @@ function App() {
           setManagedHostDialog(true);
         }} />)}</DialogPage>)}
         <DialogPage active={section === "notes"} pageId="notes" detachTitle={detachablePageTitles.notes}>{() => (<NotesPanel />)}</DialogPage>
-        {showTrash && <SharedDialog sizeStorageKey="app:trash" title="回收站" subtitle="删除的数据永久保留，可恢复或彻底删除" icon={<Trash2 size={20} aria-hidden="true" />} className="trash-dialog" bodyClassName="trash-dialog-body" onClose={() => setShowTrash(false)}>
-            {trashGroups.loading ? <p className="recycle-bin-empty">正在读取回收站…</p> : <RecycleBin kinds={trashGroups_flat.map((group) => ({ id: group.kind, label: group.label, items: group.items.map((item) => ({ id: String(item.id), title: item.title, deletedAt: item.deletedAt })) }))} actions={trashActions.actions} busy={trashActions.busy} onClose={() => setShowTrash(false)}
+        {showTrash && <SharedDialog sizeStorageKey="app:trash" title="回收站" subtitle="删除的数据永久保留，可恢复或彻底删除" icon={<Trash2 size={20} aria-hidden="true" />} className="trash-dialog" bodyClassName="trash-dialog-body" onClose={() => setShowTrash(false)} headerActions={<button type="button" className="secondary" disabled={trashGroups.loading || trashActions.busy} onClick={() => void trashGroups.reload()}><RefreshCw size={13} className={trashGroups.loading ? "spin" : undefined} aria-hidden="true" />刷新</button>} footer={<><span className="recycle-bin-footer-summary">共 {trashTotal} 项可恢复数据</span><button type="button" className="secondary" onClick={() => setShowTrash(false)}>关闭</button></>}>
+            {trashGroups.loading && !trashGroups.snapshot ? <p className="recycle-bin-empty">正在读取回收站…</p> : <RecycleBin hideHeader kinds={trashGroups_flat.map((group) => ({ id: group.kind, label: group.label, items: group.items.map((item) => ({ id: String(item.id), title: item.title, deletedAt: item.deletedAt })) }))} actions={trashActions.actions} busy={trashActions.busy}
               scrubDays={trashGroups.snapshot?.scrubDays}
               scrubbedNow={trashGroups.snapshot?.scrubbedNow}
               onScrubDaysChange={(days) => void trashActions.setScrubDays(days)}
               onScrubNow={() => void trashActions.scrubNow()} />}
-            {trashActions.error && <p className="notes-error" role="alert">{trashActions.error}</p>}
+            {(trashGroups.error || trashActions.error) && <p className="notes-error" role="alert">{trashGroups.error || trashActions.error}</p>}
         </SharedDialog>}
         {showMobileDownload && <SharedDialog sizeStorageKey="app:mobile-download" title={t("手机端 App")} subtitle={t("扫码或在手机上打开仓库，即可下载手机端安装包。")} icon={<Smartphone size={20} aria-hidden="true" />} className="mobile-download-dialog" onClose={() => setShowMobileDownload(false)}>
             <div className="mobile-download-grid">
@@ -5953,6 +6060,90 @@ function App() {
                 <p id="managed-group-order-help">数字越小越靠前，1 为最前；拖动分组仍可调整顺序。</p>
               </div>
       </SharedDialog>}
+      {accountSecurityGroupsAccount && (
+        <AccountSecurityGroupsDialog
+          account={accountSecurityGroupsAccount}
+          defaultRegions={accountSecurityGroupsAccount.cloud_type === "aliyun" ? [] : Array.from(
+            new Set(
+              localAssets
+                .filter(
+                  (asset) =>
+                    asset.account_id === accountSecurityGroupsAccount.id &&
+                    asset.resource_type === "ecs" &&
+                    Boolean(asset.region_id),
+                )
+                .map((asset) => asset.region_id)
+                .filter((region): region is string => Boolean(region)),
+            ),
+          )}
+          linkedInstancesByGroup={(() => {
+            const map: Record<string, string[]> = {};
+            const addIds = (sgIds: Set<string>, raw: unknown) => {
+              if (typeof raw === "string" && raw.trim()) sgIds.add(raw.trim());
+              else if (Array.isArray(raw)) {
+                for (const item of raw) addIds(sgIds, item);
+              } else if (raw && typeof raw === "object") {
+                const nested = (raw as Record<string, unknown>).SecurityGroupId;
+                if (nested !== undefined) addIds(sgIds, nested);
+              }
+            };
+            for (const asset of localAssets) {
+              if (asset.account_id !== accountSecurityGroupsAccount.id || asset.resource_type !== "ecs") continue;
+              const payload = (asset.payload || {}) as Record<string, unknown>;
+              const hostName = String(
+                assetDisplayNames[`${asset.account_id}:ecs:${asset.asset_key}`] ||
+                  payload.DisplayName ||
+                  payload.displayName ||
+                  payload.InstanceName ||
+                  payload.instanceName ||
+                  asset.asset_key,
+              );
+              const sgIds = new Set<string>();
+              addIds(sgIds, payload.SecurityGroupIds);
+              const netIfs = (payload.NetworkInterfaces as Record<string, unknown> | undefined)?.NetworkInterface;
+              const netIfList = Array.isArray(netIfs) ? netIfs : netIfs && typeof netIfs === "object" ? [netIfs] : [];
+              for (const iface of netIfList) {
+                if (iface && typeof iface === "object") {
+                  addIds(sgIds, (iface as Record<string, unknown>).SecurityGroupIds);
+                }
+              }
+              const secGroupList = Array.isArray(payload.secGroupList) ? payload.secGroupList : [];
+              for (const entry of secGroupList) {
+                if (entry && typeof entry === "object") {
+                  addIds(sgIds, (entry as Record<string, unknown>).securityGroupID);
+                }
+              }
+              const nics = Array.isArray(payload.networkCardList) ? payload.networkCardList : [];
+              for (const nic of nics) {
+                if (nic && typeof nic === "object") {
+                  addIds(sgIds, (nic as Record<string, unknown>).securityGroup);
+                }
+              }
+              for (const sgId of sgIds) {
+                if (!map[sgId]) map[sgId] = [];
+                if (!map[sgId].includes(hostName)) map[sgId].push(hostName);
+              }
+            }
+            return map;
+          })()}
+          onCountChange={(count) => {
+            const accountId = accountSecurityGroupsAccount.id;
+            setAccountSecurityGroupCounts((current) => {
+              if (current[accountId] === count) return current;
+              const next = { ...current, [accountId]: count };
+              try {
+                window.localStorage.setItem("cloudhub.account-security-group-counts", JSON.stringify(next));
+              } catch {
+                // 忽略本地存储写入失败
+              }
+              return next;
+            });
+          }}
+          onClose={() => setAccountSecurityGroupsAccount(null)}
+          onConfirm={requestConfirm}
+          onNotice={setStatus}
+        />
+      )}
       {confirmRequest && <ConfirmDialog message={confirmRequest.message} title={confirmRequest.title} confirmLabel={confirmRequest.confirmLabel} onResolve={resolveConfirm} />}
       {showSyncTransfer && <SyncTransferPanel mode="desktop" accounts={accounts} managedHosts={managedHosts} panels={panelConnections} onClose={() => setShowSyncTransfer(false)} onImported={() => { void load(); void loadLocalAssets(); void loadManagedHosts(); void loadPanelConnections(); }} />}
       {databaseImportPreview && <DataImportReview key={databaseImportPreview.token} preview={databaseImportPreview} busy={databaseImportBusy} onClose={() => void cancelDatabaseImport()} onConfirm={(tables, mode, forceRestore, includeTrash) => void confirmDatabaseImport(tables, mode, forceRestore, includeTrash)} />}

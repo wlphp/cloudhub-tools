@@ -75,23 +75,45 @@ pub fn scrub_expired(conn: &Connection, table: &str, cutoff: i64) -> Result<u64,
         return Ok(0);
     }
     // A database mid-migration may not have every table yet.
-    let exists: Option<String> = conn
-        .query_row("SELECT name FROM sqlite_master WHERE type='table' AND name=?1", [name], |row| row.get(0))
-        .ok();
-    if exists.is_none() {
+    let mut info_stmt = conn
+        .prepare(&format!("PRAGMA table_info({name})"))
+        .map_err(|error| error.to_string())?;
+    let table_cols: std::collections::HashMap<String, bool> = info_stmt
+        .query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, i64>(3)? != 0)))
+        .map_err(|error| error.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
+    if table_cols.is_empty() {
         return Ok(0);
     }
-    let assignments = columns
+    let usable: Vec<(&str, bool)> = columns
         .iter()
-        .map(|column| if name == "codex_accounts" && *column == "auth_ciphertext" { format!("{column}=''") } else { format!("{column}=NULL") })
+        .filter_map(|column| table_cols.get(*column).map(|notnull| (*column, *notnull)))
+        .collect();
+    if usable.is_empty() {
+        return Ok(0);
+    }
+    // NOT NULL columns (panel_connections.api_key_ciphertext, cloud_accounts.secret_ciphertext, etc.)
+    // must be cleared to '' rather than NULL to avoid constraint failures.
+    let assignments = usable
+        .iter()
+        .map(|(column, notnull)| if *notnull { format!("{column}=''") } else { format!("{column}=NULL") })
         .collect::<Vec<_>>()
         .join(",");
+    let guard = usable
+        .iter()
+        .map(|(column, notnull)| {
+            if *notnull {
+                format!("{column} IS NOT NULL AND {column}<>''")
+            } else {
+                format!("{column} IS NOT NULL")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ");
     let changed = conn
         .execute(
-            &format!(
-                "UPDATE {name} SET {assignments} WHERE deleted_at IS NOT NULL AND deleted_at < ?1 AND ({guard})",
-                guard = columns.iter().map(|column| if name == "codex_accounts" && *column == "auth_ciphertext" { format!("{column} IS NOT NULL AND {column}<>''") } else { format!("{column} IS NOT NULL") }).collect::<Vec<_>>().join(" OR ")
-            ),
+            &format!("UPDATE {name} SET {assignments} WHERE deleted_at IS NOT NULL AND deleted_at < ?1 AND ({guard})"),
             [cutoff],
         )
         .map_err(|error| error.to_string())?;
@@ -437,6 +459,34 @@ mod tests {
         // A live account keeps its secret no matter how old the cutoff is.
         assert_eq!(scrub_all_expired(&conn, i64::MAX).unwrap(), 0);
         assert_eq!(secret_of(&conn, "cloud_accounts", "1", "secret_ciphertext"), Some("secret-a".into()));
+    }
+
+    #[test]
+    fn scrubbing_clears_not_null_secret_columns_without_constraint_error() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE panel_connections(id INTEGER PRIMARY KEY, name TEXT NOT NULL, api_key_ciphertext TEXT NOT NULL, updated_at INTEGER, deleted_at INTEGER);
+             CREATE TABLE flow_connections(id INTEGER PRIMARY KEY, name TEXT NOT NULL, token_ciphertext TEXT NOT NULL, updated_at INTEGER, deleted_at INTEGER);
+             CREATE TABLE cloud_accounts(id INTEGER PRIMARY KEY, account_name TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, updated_at INTEGER, deleted_at INTEGER);
+             CREATE TABLE managed_hosts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, password_ciphertext TEXT NOT NULL, private_key_ciphertext TEXT, key_passphrase_ciphertext TEXT, updated_at INTEGER, deleted_at INTEGER);
+             CREATE TABLE authenticator_entries(id TEXT PRIMARY KEY, name TEXT NOT NULL, ciphertext TEXT NOT NULL, updated_at INTEGER, deleted_at INTEGER);",
+        )
+        .unwrap();
+        conn.execute("INSERT INTO panel_connections VALUES(1,'宝塔','panel-secret',10,100)", []).unwrap();
+        conn.execute("INSERT INTO flow_connections VALUES(1,'流水线','flow-secret',10,100)", []).unwrap();
+        conn.execute("INSERT INTO cloud_accounts VALUES(1,'阿里云','ak-secret',10,100)", []).unwrap();
+        conn.execute("INSERT INTO managed_hosts VALUES(1,'主机','pw','pk',NULL,10,100)", []).unwrap();
+        conn.execute("INSERT INTO authenticator_entries VALUES('k1','GitHub','totp-secret',10,100)", []).unwrap();
+
+        let cleared = scrub_all_expired(&conn, 200).unwrap();
+        assert_eq!(cleared, 5);
+        assert_eq!(secret_of(&conn, "panel_connections", "1", "api_key_ciphertext"), Some("".into()));
+        assert_eq!(secret_of(&conn, "flow_connections", "1", "token_ciphertext"), Some("".into()));
+        assert_eq!(secret_of(&conn, "cloud_accounts", "1", "secret_ciphertext"), Some("".into()));
+        assert_eq!(secret_of(&conn, "managed_hosts", "1", "password_ciphertext"), Some("".into()));
+        assert_eq!(secret_of(&conn, "managed_hosts", "1", "private_key_ciphertext"), None);
+        assert_eq!(secret_of(&conn, "authenticator_entries", "k1", "ciphertext"), Some("".into()));
+        assert_eq!(scrub_all_expired(&conn, 200).unwrap(), 0);
     }
 
     #[test]

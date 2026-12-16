@@ -169,14 +169,13 @@ body:has(.mobile-shell) .data-settings-error{color:var(--mobile-danger)!importan
 @media(max-width:600px){.data-settings-panel{padding:14px}.data-settings-scope summary{margin-left:0}.data-settings-transfer{margin-left:auto}}
 
 /* 全局回收站弹层：复用共享基座，仅补充宽屏与滚动布局 */
-.trash-dialog.modal-form-layout { width: min(860px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+.trash-dialog.modal-form-layout { width: min(880px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
 .trash-dialog-head > svg, .trash-dialog > .modal-head > svg { flex: 0 0 auto; color: var(--jb-accent); }
-.trash-dialog-body { padding: 0; }
+.trash-dialog-body { padding: 0; background: var(--jb-bg); }
 .trash-dialog-body .recycle-bin { max-height: none; }
-.trash-dialog-body .recycle-bin-group:last-of-type { border-bottom: 0; }
 @media (max-width: 760px) {
   .trash-dialog.modal-form-layout { width: calc(100vw - 24px); max-width: calc(100vw - 24px); }
-  .trash-dialog-body .recycle-bin-item time { display: none; }
+  .trash-dialog-body .recycle-bin-item-meta time { display: none; }
   .trash-dialog-body .recycle-bin-group-actions button { min-height: 40px; }
 }
 

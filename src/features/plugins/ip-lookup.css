@@ -1088,3 +1088,635 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ====== 页眉“实时监测”入口（挂在 #plugin-page-head-extra，紧邻返回软件商店） ====== */
+.ip-monitor-head-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.ip-monitor-head-latest {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 11.5px;
+  white-space: nowrap;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ip-monitor-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ip-monitor-head-btn.is-running {
+  border-color: rgba(66, 184, 131, 0.45);
+  background: rgba(66, 184, 131, 0.1);
+}
+
+.ip-monitor-head-meta {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ip-monitor-head-btn.is-running .ip-monitor-head-meta {
+  background: rgba(66, 184, 131, 0.18);
+  color: var(--jb-ok, #2ea86f);
+}
+
+.ip-monitor-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.ip-monitor-status-dot.running {
+  background: #2ea86f;
+  box-shadow: 0 0 0 3px rgba(46, 168, 111, 0.22);
+}
+
+.ip-monitor-status-dot.idle {
+  background: var(--jb-muted);
+  opacity: 0.65;
+}
+
+/* ====== 流量出口监测弹层（策略 / KPI / 折线图 / 分布 / 日志） ====== */
+.ip-monitor-dialog {
+  width: min(1040px, calc(100vw - 36px));
+}
+
+.ip-monitor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ip-monitor-strategy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface-2);
+}
+
+.ip-monitor-strategy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ip-monitor-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.ip-monitor-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--jb-muted);
+}
+
+.ip-monitor-field span {
+  white-space: nowrap;
+}
+
+.ip-monitor-field select {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.ip-monitor-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--jb-text);
+}
+
+.ip-monitor-err-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--jb-danger, #d9534f);
+}
+
+.ip-monitor-hint {
+  font-size: 12px;
+  color: var(--jb-muted);
+}
+
+.ip-monitor-hint summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.ip-monitor-hint p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.ip-monitor-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ip-monitor-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface);
+  min-width: 0;
+}
+
+.ip-monitor-kpi-label {
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+
+.ip-monitor-kpi-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--jb-text);
+}
+
+.ip-monitor-kpi-value code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ip-monitor-kpi-unit {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--jb-muted);
+}
+
+.ip-monitor-kpi-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(230, 162, 60, 0.16);
+  color: #c88318;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ip-monitor-kpi-badge.ok {
+  background: rgba(46, 168, 111, 0.14);
+  color: #2ea86f;
+}
+
+.ip-monitor-kpi-sub {
+  font-size: 11.5px;
+  color: var(--jb-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ip-monitor-copy-btn,
+.ip-monitor-inline-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: pointer;
+}
+
+.ip-monitor-copy-btn:hover,
+.ip-monitor-inline-copy:hover {
+  background: var(--jb-surface-2);
+  color: var(--jb-accent);
+}
+
+.ip-monitor-inline-copy code {
+  color: var(--jb-text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+}
+
+.ip-monitor-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.ip-monitor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface);
+  min-width: 0;
+}
+
+.ip-monitor-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ip-monitor-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--jb-text);
+}
+
+.ip-monitor-chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ip-monitor-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ip-monitor-chip.active {
+  border-color: var(--jb-accent);
+  color: var(--jb-accent);
+  background: rgba(255, 138, 61, 0.12);
+}
+
+.ip-monitor-chart-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ip-monitor-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ip-monitor-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+
+.ip-monitor-chart-readout strong {
+  color: var(--jb-text);
+  font-weight: 600;
+}
+
+.ip-monitor-readout-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ip-monitor-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 110px;
+  font-size: 12px;
+  color: var(--jb-muted);
+  text-align: center;
+}
+
+.ip-monitor-dist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ip-monitor-dist-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ip-monitor-dist-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.ip-monitor-dist-ip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--jb-text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ip-monitor-dist-ip:hover {
+  color: var(--jb-accent);
+}
+
+.ip-monitor-dist-loc {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--jb-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ip-monitor-dist-count {
+  flex: 0 0 auto;
+  color: var(--jb-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ip-monitor-dist-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--jb-surface-2);
+  overflow: hidden;
+}
+
+.ip-monitor-dist-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--jb-accent);
+}
+
+/* 搜索框遵守单一外框规范：内部输入不画独立边框与底色 */
+.ip-monitor-logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ip-monitor-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 180px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+}
+
+.ip-monitor-search:focus-within {
+  border-color: var(--jb-accent);
+}
+
+.ip-monitor-search input,
+.ip-monitor-search input:focus {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.ip-monitor-logs-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ip-monitor-logs-actions :is(.secondary, .danger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ip-monitor-table-wrap {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+}
+
+.ip-monitor-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ip-monitor-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 9px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--jb-muted);
+  background: var(--jb-surface-2);
+  border-bottom: 1px solid var(--jb-border);
+  white-space: nowrap;
+}
+
+.ip-monitor-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--jb-border);
+  vertical-align: top;
+}
+
+.ip-monitor-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.ip-monitor-table tr.is-changed td {
+  background: rgba(230, 162, 60, 0.07);
+}
+
+.ip-monitor-col-time,
+.ip-monitor-col-num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ip-monitor-cell-ip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ip-monitor-cell-sub {
+  font-size: 11px;
+  color: var(--jb-muted);
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ip-monitor-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ip-monitor-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+}
+
+.ip-monitor-pill.ok {
+  background: rgba(46, 168, 111, 0.14);
+  color: #2ea86f;
+}
+
+.ip-monitor-pill.partial {
+  background: rgba(230, 162, 60, 0.14);
+  color: #c88318;
+}
+
+.ip-monitor-pill.error {
+  background: rgba(217, 83, 79, 0.14);
+  color: #d9534f;
+}
+
+.ip-monitor-pill.changed {
+  background: rgba(230, 162, 60, 0.22);
+  color: #d48806;
+  font-weight: 600;
+}
+
+.ip-monitor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  font-size: 12px;
+}
+
+.ip-spin {
+  animation: ipMonitorSpin 0.9s linear infinite;
+}
+
+@keyframes ipMonitorSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 860px) {
+  .ip-monitor-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ip-monitor-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .ip-monitor-head-latest {
+    display: none;
+  }
+
+  .ip-monitor-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

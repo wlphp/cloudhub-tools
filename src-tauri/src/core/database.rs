@@ -3,11 +3,12 @@ use std::sync::Mutex;
 
 use super::paths::data_dir;
 
-const CURRENT_SCHEMA_VERSION: i64 = 61;
+const CURRENT_SCHEMA_VERSION: i64 = 62;
 pub const MAIL_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS mail_accounts(id TEXT PRIMARY KEY,config TEXT NOT NULL,secret_ciphertext TEXT NOT NULL);";
 
 // Local measurement summaries only; intentionally not part of cross-device sync.
 pub const NETWORK_SPEED_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS network_speed_history(id TEXT PRIMARY KEY,started_at INTEGER NOT NULL,json TEXT NOT NULL);";
+pub const EGRESS_MONITOR_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS egress_monitor_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,checked_at INTEGER NOT NULL,domestic_ip TEXT,domestic_location TEXT,domestic_isp TEXT,overseas_ip TEXT,overseas_location TEXT,overseas_isp TEXT,local_ip TEXT,ok_count INTEGER NOT NULL DEFAULT 0,total_count INTEGER NOT NULL DEFAULT 0,avg_latency_ms INTEGER,changed INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'ok',error TEXT); CREATE INDEX IF NOT EXISTS idx_egress_monitor_logs_time ON egress_monitor_logs(checked_at DESC);";
 // Account finance cache is local only; balances must not enter cross-device sync.
 pub const CLOUD_ACCOUNT_BALANCES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS cloud_account_balances(account_id INTEGER PRIMARY KEY,cloud_type TEXT NOT NULL,payload_json TEXT NOT NULL,fetched_at INTEGER NOT NULL,FOREIGN KEY(account_id) REFERENCES cloud_accounts(id) ON DELETE CASCADE);";
 // Local credential history is deliberately excluded from device synchronization.
@@ -519,6 +520,10 @@ fn migrate_connection_inner(conn: &mut Connection) -> Result<(), String> {
             create_sync_triggers(&transaction, "panel_connections", "panel_connection", &["name", "panel_url", "api_key_ciphertext", "sort_order", "allow_insecure_tls", "monitor_enabled", "group_name", "source_account_id", "source_asset_key", "remark"])?;
         }
         transaction.pragma_update(None, "user_version", 61).map_err(|_| "保存面板监控开关版本失败")?;
+    }
+    if version < 62 {
+        transaction.execute_batch(EGRESS_MONITOR_SCHEMA).map_err(|_| "创建出口 IP 监测日志表失败")?;
+        transaction.pragma_update(None, "user_version", 62).map_err(|_| "保存出口 IP 监测日志版本失败")?;
     }
     transaction.commit().map_err(|error| format!("提交 SQLite 迁移失败: {error}"))?;
 

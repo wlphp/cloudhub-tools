@@ -104,8 +104,9 @@ async function runNodeProbe(nodeId, name, region, url, userAgent, parser, fetchI
   }
 }
 
-export async function probeEgressIps() {
-  const results = await Promise.all([
+export async function probeEgressIps(scope = "both") {
+  const normalizedScope = scope === "domestic" || scope === "overseas" ? scope : "both";
+  const domesticProbes = () => [
     runNodeProbe(
       "baota",
       "宝塔 IP 库",
@@ -160,6 +161,8 @@ export async function probeEgressIps() {
       const location = [d.country, d.province, d.city].map((x) => cleanText(x, 60)).filter(Boolean).join(" · ") || undefined;
       return { ip: d.ip?.trim(), location, isp: cleanText(d.company, 80) };
     }),
+  ];
+  const overseasProbes = () => [
     runNodeProbe("ip-me", "IP.me", "overseas", "https://ip.me/", "curl/8.5.0", (text) => ({ ip: text.trim() })),
     runNodeProbe("ippure", "IPPure", "overseas", "https://my.ippure.com/v1/info", null, (text) => {
       const d = JSON.parse(text);
@@ -198,7 +201,13 @@ export async function probeEgressIps() {
     runNodeProbe("icanhazip", "icanhazip", "overseas", "https://icanhazip.com/", "curl/8.5.0", (text) => ({
       ip: text.trim(),
     })),
-  ]);
+  ];
+
+  const tasks = [
+    ...(normalizedScope === "overseas" ? [] : domesticProbes()),
+    ...(normalizedScope === "domestic" ? [] : overseasProbes()),
+  ];
+  const results = await Promise.all(tasks);
   return { checkedAt: Date.now(), localIp: localInterfaceIp(), results };
 }
 
@@ -361,7 +370,299 @@ export async function probeIpChannels(ip) {
   return { ip: target, checkedAt: Date.now(), results };
 }
 
+const MONITOR_CONFIG_KEY = "ip.egress_monitor.config";
+const MAX_MONITOR_LOGS = 2000;
+const monitorRuntime = {
+  config: null,
+  timer: null,
+  generation: 0,
+  running: false,
+  probing: false,
+  lastCheckedAt: null,
+  nextCheckAt: null,
+  lastError: null,
+  probeInFlight: null,
+};
+
+function normalizeMonitorConfig(input = {}) {
+  const rawSecs = Number(input.intervalSecs ?? 60);
+  const intervalSecs = Number.isFinite(rawSecs) ? Math.min(86_400, Math.max(10, Math.round(rawSecs))) : 60;
+  const scope = input.scope === "domestic" || input.scope === "overseas" ? input.scope : "both";
+  const recordMode = input.recordMode === "changes" ? "changes" : "all";
+  return {
+    enabled: Boolean(input.enabled),
+    intervalSecs,
+    scope,
+    recordMode,
+  };
+}
+
+function loadMonitorConfig(db = database()) {
+  if (monitorRuntime.config) return monitorRuntime.config;
+  const row = db.prepare("SELECT value FROM client_preferences WHERE key=?").get(MONITOR_CONFIG_KEY);
+  let parsed = {};
+  if (row?.value) {
+    try { parsed = JSON.parse(row.value); } catch { parsed = {}; }
+  }
+  monitorRuntime.config = normalizeMonitorConfig(parsed);
+  return monitorRuntime.config;
+}
+
+function saveMonitorConfig(config, db = database()) {
+  const normalized = normalizeMonitorConfig(config);
+  monitorRuntime.config = normalized;
+  db.prepare(
+    "INSERT INTO client_preferences(key, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+  ).run(MONITOR_CONFIG_KEY, JSON.stringify(normalized), Date.now());
+  return normalized;
+}
+
+function summarizeRegion(items) {
+  const counts = new Map();
+  const firstOrder = [];
+  for (const item of items) {
+    if (!item.ok || !item.ip) continue;
+    const ip = item.ip.trim();
+    if (!ip) continue;
+    if (!counts.has(ip)) firstOrder.push(ip);
+    counts.set(ip, (counts.get(ip) ?? 0) + 1);
+  }
+  let dominantIp = null;
+  let bestCount = -1;
+  for (const ip of firstOrder) {
+    const count = counts.get(ip) ?? 0;
+    if (count > bestCount) {
+      bestCount = count;
+      dominantIp = ip;
+    }
+  }
+  if (!dominantIp) return { ip: null, location: null, isp: null };
+  const matching = items.filter((item) => item.ok && item.ip?.trim() === dominantIp);
+  return {
+    ip: dominantIp,
+    location: matching.find((item) => item.location)?.location ?? null,
+    isp: matching.find((item) => item.isp)?.isp ?? null,
+  };
+}
+
+function summarizeMonitorReport(report) {
+  const results = report.results ?? [];
+  const domestic = summarizeRegion(results.filter((item) => item.region === "domestic"));
+  const overseas = summarizeRegion(results.filter((item) => item.region === "overseas"));
+  const okItems = results.filter((item) => item.ok);
+  const okCount = okItems.length;
+  const totalCount = results.length;
+  const latencyPool = okItems.length ? okItems : results;
+  const avgLatencyMs = latencyPool.length
+    ? Math.round(latencyPool.reduce((sum, item) => sum + (Number(item.latencyMs) || 0), 0) / latencyPool.length)
+    : null;
+  const status = okCount === 0 ? "error" : okCount === totalCount ? "ok" : "partial";
+  const error = status === "error"
+    ? (results.filter((item) => item.error).slice(0, 2).map((item) => `${item.name}: ${item.error}`).join("；") || "全部出口节点探测失败")
+    : null;
+  return {
+    checkedAt: report.checkedAt,
+    domestic,
+    overseas,
+    localIp: report.localIp ?? null,
+    okCount,
+    totalCount,
+    avgLatencyMs,
+    status,
+    error,
+  };
+}
+
+function mapMonitorRow(row) {
+  return {
+    id: row.id,
+    checkedAt: row.checked_at,
+    domesticIp: row.domestic_ip ?? null,
+    domesticLocation: row.domestic_location ?? null,
+    domesticIsp: row.domestic_isp ?? null,
+    overseasIp: row.overseas_ip ?? null,
+    overseasLocation: row.overseas_location ?? null,
+    overseasIsp: row.overseas_isp ?? null,
+    localIp: row.local_ip ?? null,
+    okCount: row.ok_count,
+    totalCount: row.total_count,
+    avgLatencyMs: row.avg_latency_ms ?? null,
+    changed: Boolean(row.changed),
+    status: row.status,
+    error: row.error ?? null,
+  };
+}
+
+function buildMonitorSnapshot(limit = 300, db = database()) {
+  const config = loadMonitorConfig(db);
+  const clamped = Math.min(1000, Math.max(10, Number(limit) || 300));
+  const totalLogs = db.prepare("SELECT COUNT(*) AS count FROM egress_monitor_logs").get()?.count ?? 0;
+  const rows = db.prepare(
+    `SELECT id, checked_at, domestic_ip, domestic_location, domestic_isp,
+            overseas_ip, overseas_location, overseas_isp, local_ip,
+            ok_count, total_count, avg_latency_ms, changed, status, error
+     FROM egress_monitor_logs ORDER BY checked_at DESC, id DESC LIMIT ?`,
+  ).all(clamped);
+  const logs = rows.map(mapMonitorRow);
+  return {
+    config,
+    running: monitorRuntime.running,
+    probing: monitorRuntime.probing,
+    lastCheckedAt: monitorRuntime.lastCheckedAt ?? logs[0]?.checkedAt ?? null,
+    nextCheckAt: monitorRuntime.nextCheckAt,
+    lastError: monitorRuntime.lastError,
+    logs,
+    totalLogs,
+  };
+}
+
+async function runMonitorProbeOnce(scope, recordMode, forceInsert = false) {
+  if (monitorRuntime.probeInFlight) return monitorRuntime.probeInFlight;
+  monitorRuntime.probing = true;
+  monitorRuntime.probeInFlight = (async () => {
+    try {
+      const report = await probeEgressIps(scope);
+      const summary = summarizeMonitorReport(report);
+      const db = database();
+      const prev = db.prepare(
+        "SELECT domestic_ip, overseas_ip FROM egress_monitor_logs ORDER BY checked_at DESC, id DESC LIMIT 1",
+      ).get();
+      const domesticChanged = Boolean(prev && scope !== "overseas" && summary.domestic.ip && prev.domestic_ip !== summary.domestic.ip);
+      const overseasChanged = Boolean(prev && scope !== "domestic" && summary.overseas.ip && prev.overseas_ip !== summary.overseas.ip);
+      const changed = domesticChanged || overseasChanged;
+      const hasAnyIp = Boolean(summary.domestic.ip || summary.overseas.ip);
+      const shouldInsert = forceInsert || recordMode !== "changes" || (!prev && hasAnyIp) || changed;
+      if (shouldInsert) {
+        db.prepare(
+          `INSERT INTO egress_monitor_logs(
+             checked_at, domestic_ip, domestic_location, domestic_isp,
+             overseas_ip, overseas_location, overseas_isp, local_ip,
+             ok_count, total_count, avg_latency_ms, changed, status, error
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          summary.checkedAt,
+          summary.domestic.ip,
+          summary.domestic.location,
+          summary.domestic.isp,
+          summary.overseas.ip,
+          summary.overseas.location,
+          summary.overseas.isp,
+          summary.localIp,
+          summary.okCount,
+          summary.totalCount,
+          summary.avgLatencyMs,
+          changed ? 1 : 0,
+          summary.status,
+          summary.error,
+        );
+        db.prepare(
+          "DELETE FROM egress_monitor_logs WHERE id NOT IN (SELECT id FROM egress_monitor_logs ORDER BY checked_at DESC, id DESC LIMIT ?)",
+        ).run(MAX_MONITOR_LOGS);
+      }
+      monitorRuntime.lastCheckedAt = summary.checkedAt;
+      monitorRuntime.lastError = summary.error;
+    } catch (error) {
+      monitorRuntime.lastError = error?.message ?? "出口探测失败";
+    } finally {
+      monitorRuntime.probing = false;
+      monitorRuntime.probeInFlight = null;
+    }
+  })();
+  return monitorRuntime.probeInFlight;
+}
+
+function restartMonitorTimer(config, runImmediately = false) {
+  if (monitorRuntime.timer) {
+    clearTimeout(monitorRuntime.timer);
+    monitorRuntime.timer = null;
+  }
+  monitorRuntime.generation += 1;
+  const generation = monitorRuntime.generation;
+  monitorRuntime.running = config.enabled;
+  if (!config.enabled) {
+    monitorRuntime.nextCheckAt = null;
+    return;
+  }
+  const scheduleNext = (delayMs) => {
+    monitorRuntime.nextCheckAt = Date.now() + delayMs;
+    monitorRuntime.timer = setTimeout(async () => {
+      if (monitorRuntime.generation !== generation || !monitorRuntime.running) return;
+      const cfg = loadMonitorConfig();
+      await runMonitorProbeOnce(cfg.scope, cfg.recordMode, false);
+      if (monitorRuntime.generation !== generation || !monitorRuntime.running) return;
+      scheduleNext(cfg.intervalSecs * 1000);
+    }, delayMs);
+    monitorRuntime.timer.unref?.();
+  };
+  if (runImmediately) {
+    monitorRuntime.nextCheckAt = Date.now();
+    void runMonitorProbeOnce(config.scope, config.recordMode, false).then(() => {
+      if (monitorRuntime.generation === generation && monitorRuntime.running) {
+        scheduleNext(config.intervalSecs * 1000);
+      }
+    });
+  } else {
+    scheduleNext(config.intervalSecs * 1000);
+  }
+}
+
 export async function handleIpLocationRoute(req, res, url) {
+  if (url.pathname === "/api/ip-location-monitor" && ["GET", "POST", "DELETE"].includes(req.method)) {
+    if (req.method === "GET") {
+      try {
+        const cfg = loadMonitorConfig();
+        if (cfg.enabled && !monitorRuntime.running) restartMonitorTimer(cfg, false);
+        const limit = Number(url.searchParams.get("limit") ?? 300);
+        send(res, 200, buildMonitorSnapshot(limit));
+      } catch {
+        sendError(res, 500, "storage", "读取出口监测状态失败");
+      }
+      return true;
+    }
+    if (req.method === "POST") {
+      let input;
+      try { input = JSON.parse(await readBody(req, 4096)); }
+      catch { sendError(res, 400, "validation", "监测策略格式无效"); return true; }
+      try {
+        const prev = loadMonitorConfig();
+        const next = saveMonitorConfig(input);
+        const immediate = next.enabled && (!prev.enabled || prev.scope !== next.scope);
+        restartMonitorTimer(next, immediate);
+        send(res, 200, buildMonitorSnapshot());
+      } catch {
+        sendError(res, 500, "storage", "保存出口监测策略失败");
+      }
+      return true;
+    }
+    if (req.method === "DELETE") {
+      try {
+        database().prepare("DELETE FROM egress_monitor_logs").run();
+        monitorRuntime.lastError = null;
+        send(res, 200, buildMonitorSnapshot());
+      } catch {
+        sendError(res, 500, "storage", "清空出口监测日志失败");
+      }
+      return true;
+    }
+    return false;
+  }
+  if (url.pathname === "/api/ip-location-monitor-probe" && req.method === "POST") {
+    let input = {};
+    try {
+      const raw = await readBody(req, 1024);
+      if (raw.trim()) input = JSON.parse(raw);
+    } catch {
+      sendError(res, 400, "validation", "请求参数格式无效");
+      return true;
+    }
+    const cfg = loadMonitorConfig();
+    const targetScope = input?.scope === "domestic" || input?.scope === "overseas" || input?.scope === "both"
+      ? input.scope
+      : cfg.scope;
+    await runMonitorProbeOnce(targetScope, cfg.recordMode, true);
+    send(res, 200, buildMonitorSnapshot());
+    return true;
+  }
   if (url.pathname === "/api/ip-location/egress" && req.method === "POST") {
     try { send(res, 200, await probeEgressIps()); }
     catch { sendError(res, 500, "network", "出口 IP 探测失败"); }

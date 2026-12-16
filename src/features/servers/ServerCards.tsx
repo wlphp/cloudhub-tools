@@ -85,9 +85,9 @@ export function ServerCard({
   const status = ["RUNNING", "ACTIVE", "ON"].includes(normalizedStatus) ? "Running" : ["STOPPED", "OFF", "INACTIVE"].includes(normalizedStatus) ? "Stopped" : rawStatus;
   const networkError = String(item._network_error || "");
   const networkAccessDenied = /Authorization failed|NotAuthorized|not authorized/i.test(networkError);
-  const supportsPowerControls = account.cloud_type === "aliyun" || account.cloud_type === "baidu" || account.cloud_type === "oracle" || account.cloud_type === "vultr" || account.cloud_type === "volcengine";
-  const supportsForceReboot = account.cloud_type === "volcengine" || account.cloud_type === "aliyun" || account.cloud_type === "baidu" || account.cloud_type === "oracle";
-  const canReadDisks = account.cloud_type === "volcengine" || account.cloud_type === "aliyun" || account.cloud_type === "tencent" || account.cloud_type === "oracle";
+  const supportsPowerControls = account.cloud_type === "aliyun" || account.cloud_type === "baidu" || account.cloud_type === "oracle" || account.cloud_type === "vultr" || account.cloud_type === "volcengine" || account.cloud_type === "ctyun";
+  const supportsForceReboot = account.cloud_type === "volcengine" || account.cloud_type === "aliyun" || account.cloud_type === "baidu" || account.cloud_type === "oracle" || account.cloud_type === "ctyun";
+  const canReadDisks = account.cloud_type === "volcengine" || account.cloud_type === "aliyun" || account.cloud_type === "tencent" || account.cloud_type === "oracle" || account.cloud_type === "ctyun";
   const fallbackDisks: Record<string, unknown>[] = account.cloud_type === "vultr" && item.Disk != null && item.Disk !== ""
     ? [{ DiskId: item.InstanceId, DiskName: "本地系统盘", Category: "local", Size: item.Disk, Status: item.PowerStatus || item.Status }]
     : account.cloud_type === "baidu" && Array.isArray(item.Disks) ? item.Disks as Record<string, unknown>[] : [];
@@ -122,14 +122,14 @@ export function ServerCard({
     };
   }, [account.id, canReadDisks, regionId, item.InstanceId]);
   async function refreshStatus() {
-    if (account.cloud_type !== "aliyun" && account.cloud_type !== "baidu") {
+    if (account.cloud_type !== "aliyun" && account.cloud_type !== "baidu" && account.cloud_type !== "ctyun") {
       onStatus();
       return;
     }
     try {
-      if (account.cloud_type === "baidu") {
+      if (account.cloud_type === "baidu" || account.cloud_type === "ctyun") {
         const payload = { id: account.id, regionId, instanceId: String(item.InstanceId || ""), action: "status", forceStop: false };
-        await serversClient.providerAction("baidu", payload);
+        await serversClient.providerAction(account.cloud_type, payload);
       } else {
         await serversClient.instanceStatus({
           id: account.id,
@@ -151,9 +151,9 @@ export function ServerCard({
     try {
       if (account.cloud_type === "volcengine") {
         await serversClient.providerAction("volcengine", { id: account.id, regionId, instanceId: String(item.InstanceId || ""), action, forceStop: false });
-      } else if (account.cloud_type === "baidu") {
+      } else if (account.cloud_type === "baidu" || account.cloud_type === "ctyun") {
         const payload = { id: account.id, regionId, instanceId: String(item.InstanceId || ""), action, forceStop: false };
-        await serversClient.providerAction("baidu", payload);
+        await serversClient.providerAction(account.cloud_type, payload);
       } else if (account.cloud_type === "vultr") {
         const payload = { id: account.id, instanceId: String(item.InstanceId || ""), action };
         await serversClient.providerAction("vultr", payload);
@@ -173,9 +173,9 @@ export function ServerCard({
     try {
       if (account.cloud_type === "volcengine") {
         await serversClient.providerAction("volcengine", { id: account.id, regionId, instanceId: String(item.InstanceId || ""), action: "reboot", forceStop: forceReboot });
-      } else if (account.cloud_type === "baidu") {
+      } else if (account.cloud_type === "baidu" || account.cloud_type === "ctyun") {
         const payload = { id: account.id, regionId, instanceId: String(item.InstanceId || ""), action: "reboot", forceStop: forceReboot };
-        await serversClient.providerAction("baidu", payload);
+        await serversClient.providerAction(account.cloud_type, payload);
       } else if (account.cloud_type === "vultr") {
         const payload = { id: account.id, instanceId: String(item.InstanceId || ""), action: "reboot" };
         await serversClient.providerAction("vultr", payload);
@@ -273,7 +273,7 @@ export function ServerCard({
           {item.AllowedBandwidth == null || item.AllowedBandwidth === "" ? "-" : `${displayValue(item.AllowedBandwidth)} GB`}
         </div> : account.cloud_type !== "oracle" && <div>
           <span>带宽：</span>
-          {["baidu", "volcengine"].includes(account.cloud_type) ? (item.InternetMaxBandwidthOut == null ? "未获取" : `${displayValue(item.InternetMaxBandwidthOut)} Mbps（公网出带宽）`) : <>{displayValue(item.InternetMaxBandwidthIn || 0)}M入 / {displayValue(item.InternetMaxBandwidthOut || 0)}M出</>}
+          {["baidu", "volcengine", "ctyun"].includes(account.cloud_type) ? (item.InternetMaxBandwidthOut == null ? (account.cloud_type === "ctyun" && !item.PublicIpAddress ? "无公网IP" : "未获取") : `${displayValue(item.InternetMaxBandwidthOut)} Mbps（公网出带宽）`) : <>{displayValue(item.InternetMaxBandwidthIn || 0)}M入 / {displayValue(item.InternetMaxBandwidthOut || 0)}M出</>}
         </div>}
         <div>
           <span>{account.cloud_type === "baidu" && !item.OSName ? "镜像：" : "操作系统："}</span>
@@ -281,7 +281,7 @@ export function ServerCard({
         </div>
         <div className="server-expiry-row">
           <span>{account.cloud_type === "oracle" || account.cloud_type === "vultr" ? "创建时间：" : "时间："}</span>
-          <div className="server-expiry-value">{account.cloud_type === "oracle" || account.cloud_type === "vultr" ? formatCloudDate(item.CreationTime) : <>{formatCloudDate(item.CreationTime)} ~ {["baidu", "volcengine"].includes(account.cloud_type) && !item.ExpiredTime && item.PaymentTiming === "Postpaid" ? "按量付费" : formatCloudDate(item.ExpiredTime)}{item.PaymentTiming !== "Postpaid" && remainingValidity(item.ExpiredTime) && <em className="server-expiry-remaining">{remainingValidity(item.ExpiredTime)}</em>}</>}</div>
+          <div className="server-expiry-value">{account.cloud_type === "oracle" || account.cloud_type === "vultr" ? formatCloudDate(item.CreationTime) : <>{formatCloudDate(item.CreationTime)} ~ {["baidu", "volcengine", "ctyun"].includes(account.cloud_type) && !item.ExpiredTime && item.PaymentTiming === "Postpaid" ? "按量付费" : formatCloudDate(item.ExpiredTime)}{item.PaymentTiming !== "Postpaid" && remainingValidity(item.ExpiredTime) && <em className="server-expiry-remaining">{remainingValidity(item.ExpiredTime)}</em>}</>}</div>
         </div>
         {account.cloud_type === "vultr" && <>
           <div><span>地域：</span>{displayValue(item.Region || regionId)}</div>
@@ -296,7 +296,7 @@ export function ServerCard({
           <div><span>DDoS 防护：</span>{item.DdosProtection === true ? "已开启" : item.DdosProtection === false ? "未开启" : displayValue(item.DdosProtection)}</div>
         </>}
       </div>
-      {account.cloud_type === "volcengine" && typeof item._bandwidth_error === "string" && <div role="status">{item._bandwidth_error}</div>}
+      {["volcengine", "ctyun"].includes(account.cloud_type) && typeof item._bandwidth_error === "string" && <div role="status">{item._bandwidth_error}</div>}
       {account.cloud_type === "baidu" && typeof item._detail_error === "string" && <div role="status">{item._detail_error}</div>}
       <div className="disk-info">
         {fallbackDisks.length ? (
@@ -327,7 +327,7 @@ export function ServerCard({
       <ServerActionBar
         onSshLogin={onSshLogin}
         onSecurityGroup={
-          ["aliyun", "tencent", "baidu", "volcengine", "oracle"].includes(account.cloud_type) && Boolean(regionId && item.InstanceId)
+          ["aliyun", "tencent", "baidu", "volcengine", "oracle", "ctyun"].includes(account.cloud_type) && Boolean(regionId && item.InstanceId)
             ? () => setSecurityGroupOpen(true)
             : account.cloud_type === "vultr" && Boolean(item.FirewallGroupId) ? () => setVultrFirewallOpen(true) : undefined
         }
@@ -370,7 +370,7 @@ export function FavoriteServerDetails({ asset, account, onCopyIp }: { asset: Loc
     : account.cloud_type === "aliyun" && asset.resource_type === "swas" ? aliyunSwasFields(sourcePayload) : sourcePayload;
   const instanceId = String(payload.InstanceId || asset.asset_key);
   const regionId = String(asset.region_id || payload._region_id || payload.RegionId || account.region_id || "");
-  const canReadDisks = asset.resource_type === "ecs" && ["aliyun", "tencent", "oracle"].includes(account.cloud_type) && Boolean(instanceId && regionId);
+  const canReadDisks = asset.resource_type === "ecs" && ["aliyun", "tencent", "oracle", "ctyun"].includes(account.cloud_type) && Boolean(instanceId && regionId);
   const ip = firstAddress(payload.PublicIpAddress || payload.PublicAddresses || payload.InternetIp || payload.PublicIp || payload.PrivateIpAddress);
   const cpu = Number(payload.Cpu ?? payload.CPU ?? payload.cpuCount ?? 0);
   const memoryInGb = Number(payload.MemoryInGB ?? payload.memoryInGB ?? payload.memoryCapacityInGB ?? 0);

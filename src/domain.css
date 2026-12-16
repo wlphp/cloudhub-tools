@@ -20,6 +20,11 @@
 .domain-type-tag{background:var(--jb-accent-soft);color:var(--jb-accent-strong);border:1px solid var(--jb-accent-soft)}.registrant-type{background:var(--jb-surface-2);color:var(--jb-accent-strong);border:1px solid var(--jb-surface-2)}
 .audit-succeed{background:#0a2e25;color:#50d5a0;border:1px solid #1a5e4a}.audit-auditing{background:#3a2a1a;color:#ffb86b;border:1px solid #6e4f30}.audit-nonaudit{background:var(--jb-surface-2);color:var(--jb-muted);border:1px solid var(--jb-surface-2)}
 .expire-warning{color:#ffb86b;font-weight:600}.expire-danger{color:#ff6b6b;font-weight:600}
+.domain-ns-failed{color:#ff8a8a;font-weight:500}
+.domain-ns-warning,.domain-ns-note{display:flex;align-items:flex-start;gap:7px;margin:10px 0 0;padding:7px 11px;border-radius:6px;font-size:12px;line-height:1.5}
+.domain-ns-warning>svg,.domain-ns-note>svg{flex:0 0 auto;margin-top:2px}
+.domain-ns-warning{border:1px solid #69343b;background:#2c181f;color:#ffb0a9}
+.domain-ns-note{border:1px solid var(--jb-border-strong);background:var(--jb-surface-2);color:var(--jb-muted)}
 .domain-empty{text-align:center;padding:80px 20px}.domain-empty p{margin-top:14px;color:var(--jb-muted)}
 
 /* 浅色主题：域名状态与到期徽章跟随变亮。 */
@@ -27,4 +32,6 @@ body.theme-light .ide-theme .dns-other{background:#fbe4e6;color:#b3424c;border-c
 body.theme-light .ide-theme .audit-succeed{background:#dcf2e9;color:#0d7a55;border-color:#9ed9cf}
 body.theme-light .ide-theme .audit-auditing{background:#fbf2da;color:#8a6a1c;border-color:#e0c375}
 body.theme-light .ide-theme .expire-warning{color:#8a6a1c}
-body.theme-light .ide-theme .expire-danger{color:#b3424c}
+body.theme-light .ide-theme .expire-danger,body.theme-light .domain-ns-failed{color:#b3424c}
+body.theme-light .domain-ns-warning{border-color:#f0c5c9;background:#fdf2f3;color:#b3424c}
+body.theme-light .domain-ns-note{border-color:#cdd7e2;background:#eef2f7;color:#4a5b6e}

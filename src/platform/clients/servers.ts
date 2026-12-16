@@ -1,7 +1,7 @@
 import type { ManagedHost, ManagedHostDraft } from "../../shared/types";
 import { invokeOrWeb, jsonRequest, nativeOnly, queryPath } from "./base";
 
-type CloudServerProvider = "aliyun" | "tencent" | "oracle" | "baidu" | "vultr" | "volcengine";
+type CloudServerProvider = "aliyun" | "tencent" | "oracle" | "baidu" | "vultr" | "volcengine" | "ctyun";
 export type InstanceAction = "start" | "stop" | "reboot";
 
 const lightFirewallFields = ["Protocol", "Port", "CidrBlock", "Ipv6CidrBlock", "Action", "FirewallRuleDescription"] as const;
@@ -49,6 +49,14 @@ const securityGroupContracts = {
     path: "/api/oracle-security-groups",
     rulesPath: "/api/oracle-security-group-rules",
   },
+  ctyun: {
+    list: "list_ctyun_security_groups",
+    authorize: "authorize_ctyun_security_group_rule",
+    revoke: "revoke_ctyun_security_group_rule",
+    modify: "modify_ctyun_security_group_rule",
+    path: "/api/ctyun-security-groups",
+    rulesPath: "/api/ctyun-security-group-rules",
+  },
 } as const;
 
 async function providerAction(provider: Exclude<CloudServerProvider, "aliyun">, payload: Record<string, unknown>): Promise<void> {
@@ -58,12 +66,14 @@ async function providerAction(provider: Exclude<CloudServerProvider, "aliyun">, 
     oracle: "oracle_instance_action",
     baidu: "baidu_instance_action",
     vultr: "vultr_instance_action",
+    ctyun: "ctyun_instance_action",
   }[provider];
   const path = {
     tencent: "/api/cvm-action",
     oracle: "/api/oracle-instance-action",
     baidu: "/api/bcc-action",
     vultr: "/api/vultr-instance-action",
+    ctyun: "/api/ctyun-instance-action",
   }[provider];
   const result = await invokeOrWeb<OracleActionResult | undefined>(command, payload, { path, init: jsonRequest("POST", payload) });
   if (provider === "oracle" && result?.success === false) throw new Error(result.message || `OCI API 调用失败（HTTP ${result.httpStatus ?? "未知"}），请查看 API 日志`);
@@ -130,7 +140,7 @@ export const serversClient = {
     });
   },
 
-  listSecurityGroups<T>(provider: "aliyun" | "tencent" | "baidu" | "volcengine" | "oracle", payload: { id: number; regionId: string; instanceId: string; securityGroupId?: string | null; compartmentId?: string }): Promise<T> {
+  listSecurityGroups<T>(provider: "aliyun" | "tencent" | "baidu" | "volcengine" | "oracle" | "ctyun", payload: { id: number; regionId: string; instanceId: string; securityGroupId?: string | null; compartmentId?: string }): Promise<T> {
     if (provider === "volcengine") return nativeOnly("list_volc_security_groups", payload);
     const contract = securityGroupContracts[provider];
     return invokeOrWeb(contract.list, payload, { path: queryPath(contract.path, { id: payload.id, region: payload.regionId, instance: payload.instanceId, securityGroupId: payload.securityGroupId, compartment: payload.compartmentId }) });
@@ -138,11 +148,11 @@ export const serversClient = {
   updateVolcSecurityGroup(payload: { id: number; regionId: string; instanceId: string; securityGroupId: string; securityGroupRuleId: string; original: { protocol: string; ports: string; source: string; description: string; policy: string; priority: number }; updated: { protocol: string; ports: string; source: string; description: string; policy: string; priority: number } }): Promise<void> {
     return nativeOnly("update_volc_security_group_rule", payload);
   },
-  updateSecurityGroup(provider: "aliyun" | "tencent" | "baidu" | "oracle", payload: Record<string, unknown>): Promise<void> {
+  updateSecurityGroup(provider: "aliyun" | "tencent" | "baidu" | "oracle" | "ctyun", payload: Record<string, unknown>): Promise<void> {
     const command = securityGroupContracts[provider].modify;
     return invokeOrWeb(command, payload, { path: `/api/${provider}-security-group-rules`, init: jsonRequest("POST", { ...payload, action: "modify" }) });
   },
-  mutateSecurityGroup(provider: "aliyun" | "tencent" | "baidu" | "volcengine" | "oracle", action: "authorize" | "revoke", payload: Record<string, unknown>): Promise<void> {
+  mutateSecurityGroup(provider: "aliyun" | "tencent" | "baidu" | "volcengine" | "oracle" | "ctyun", action: "authorize" | "revoke", payload: Record<string, unknown>): Promise<void> {
     if (provider === "volcengine") return nativeOnly(action === "authorize" ? "authorize_volc_security_group_rule" : "revoke_volc_security_group_rule", payload);
     const contract = securityGroupContracts[provider];
     return invokeOrWeb(contract[action], payload, {

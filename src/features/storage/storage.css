@@ -1,5 +1,75 @@
 /* Keep storage density local to the resource panel and its cards. */
 .ide-theme .oss-reference { padding: 12px 16px; }
+.bucket-cors { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 500; line-height: 1; }
+body.theme-light .bucket-cors { background: #dcf2e9; color: #0d7a55; border-color: #9ed9cf; }
+.oss-object-dialog:has(.oss-browser),
+.oss-object-dialog:has(.oss-text-editor) {
+  min-height: min(540px, calc(100vh - 80px));
+}
+.oss-object-dialog:has(.oss-text-editor) .modal-body { display: flex !important; flex-direction: column; min-height: 0; padding: 12px 16px !important; overflow: hidden; }
+.oss-text-editor { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; height: 100%; gap: 10px; }
+.oss-text-editor-toolbar { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 12px; padding: 7px 12px; border: 1px solid var(--jb-border); border-radius: 6px; background: var(--jb-surface-2); font-size: 12px; color: var(--jb-muted); }
+.oss-text-editor-toolbar strong { color: var(--jb-text); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oss-text-editor-surface {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface);
+  overflow: hidden;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.oss-text-editor-surface:focus-within {
+  border-color: var(--jb-border-strong);
+  box-shadow: 0 0 0 2px var(--jb-accent-soft);
+}
+.oss-text-editor-gutter {
+  flex: 0 0 auto;
+  min-width: 44px;
+  margin: 0;
+  padding: 12px 10px 12px 8px;
+  border-right: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: right;
+  user-select: none;
+  overflow: hidden;
+}
+.oss-text-editor-input {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  width: 100% !important;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 12px 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--jb-text) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  resize: none !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  white-space: pre !important;
+  overflow: auto !important;
+}
+.oss-text-editor-input:focus {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.oss-text-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; flex-wrap: wrap; }
+.oss-text-editor-footer .oss-text-editor-hint { margin: 0 !important; padding: 0 !important; border: 0 !important; font-size: 12px; color: var(--jb-muted); }
+.oss-text-editor-footer-actions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.oss-text-editor-footer-actions button { display: inline-flex; align-items: center; gap: 5px; }
 .oss-reference > .server-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .bucket-list-count { color: var(--jb-muted); font-size: 12px; white-space: nowrap; }
 .oss-bucket-search { display: flex; align-items: center; gap: 7px; width: min(360px, 42vw); min-width: 190px; height: 32px; margin: 0; padding: 0 9px; border: 1px solid var(--jb-border); border-radius: 5px; color: var(--jb-muted); background: var(--jb-surface); }

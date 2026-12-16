@@ -1228,7 +1228,7 @@ export function MobileApp() {
   async function runServerAction(server: LocalAsset, action: InstanceAction, forceStop = false) {
     const account = accountForAsset(server);
     const light = server.resource_type === "swas";
-    const supportedProviders = light ? ["aliyun", "tencent", "jdcloud"] : ["aliyun", "tencent", "baidu", "oracle", "volcengine", "vultr"];
+    const supportedProviders = light ? ["aliyun", "tencent", "jdcloud"] : ["aliyun", "tencent", "baidu", "oracle", "volcengine", "vultr", "ctyun"];
     if (!account || !supportedProviders.includes(account.cloud_type) || activeAction !== null) return;
     const power = serverPowerState(server.payload);
     if (power === "pending" || action === "start" && power !== "stopped" || action !== "start" && power !== "running") return;
@@ -1242,7 +1242,7 @@ export function MobileApp() {
       const payload = { id: server.account_id, regionId: server.region_id || account.region_id || "", instanceId, action, forceStop: action === "reboot" && forceStop };
       if (light) await serversClient.swasAction(payload);
       else if (account.cloud_type === "aliyun") await serversClient.aliyunAction(payload);
-      else await serversClient.providerAction(account.cloud_type as "baidu" | "oracle" | "tencent" | "volcengine" | "vultr", payload);
+      else await serversClient.providerAction(account.cloud_type as "baidu" | "oracle" | "tencent" | "volcengine" | "vultr" | "ctyun", payload);
       setNotice(`已提交${actionLabel}请求，云厂商状态可能需要片刻更新`);
       await refreshServers(undefined, true);
     } catch (error) {
@@ -2157,13 +2157,13 @@ export function MobileApp() {
             const lightServer = server.resource_type === "swas";
             const canPower = lightServer
               ? ["aliyun", "tencent", "jdcloud"].includes(owner?.cloud_type ?? "")
-              : ["aliyun", "baidu", "oracle", "vultr", "volcengine"].includes(owner?.cloud_type ?? "");
+              : ["aliyun", "baidu", "oracle", "vultr", "volcengine", "ctyun"].includes(owner?.cloud_type ?? "");
             const canForceReboot = lightServer
               ? ["aliyun", "tencent"].includes(owner?.cloud_type ?? "")
-              : ["aliyun", "baidu", "oracle", "volcengine"].includes(owner?.cloud_type ?? "");
+              : ["aliyun", "baidu", "oracle", "volcengine", "ctyun"].includes(owner?.cloud_type ?? "");
             const canSecurity = lightServer
               ? ["aliyun", "tencent", "jdcloud"].includes(owner?.cloud_type ?? "")
-              : ["aliyun", "tencent", "baidu", "volcengine", "oracle"].includes(owner?.cloud_type ?? "")
+              : ["aliyun", "tencent", "baidu", "volcengine", "oracle", "ctyun"].includes(owner?.cloud_type ?? "")
                 || owner?.cloud_type === "vultr" && Boolean(server.payload.FirewallGroupId);
             return <article className={`mobile-server-card mobile-server-card-featured${serverListDrag ? " is-sorting" : ""}`} data-asset-card="" data-asset-sort-id={assetFavoriteKey(server)} key={key}>
               <div className="mobile-server-featured-main">{serverListDrag && <ListSortHandle id={assetFavoriteKey(server)} name={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])} ids={pagedVisibleServers.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}>{<MobileProviderMark cloudType={owner?.cloud_type ?? "other"} />}</span><div className="mobile-server-featured-copy"><div className="mobile-server-featured-title"><strong title={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}>{payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}</strong></div><p className="mobile-server-featured-meta">{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}<span>{owner?.account_name ?? "未知账号"} · {server.region_id || "地域未知"}</span></p></div><span className={`${serverStatusClass(server.payload)} mobile-server-status-pill`}><i aria-hidden="true" />{power === "running" ? "运行中" : power === "stopped" ? "已停止" : status}</span></div>

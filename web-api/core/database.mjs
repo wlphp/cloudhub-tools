@@ -9,8 +9,18 @@ export function database() {
   ensureDataDir();
   const db = new DatabaseSync(dbPath);
   db.exec("CREATE TABLE IF NOT EXISTS ip_location_cache (ip TEXT PRIMARY KEY, result_json TEXT NOT NULL)");
+  db.exec(`CREATE TABLE IF NOT EXISTS egress_monitor_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, checked_at INTEGER NOT NULL,
+    domestic_ip TEXT, domestic_location TEXT, domestic_isp TEXT,
+    overseas_ip TEXT, overseas_location TEXT, overseas_isp TEXT,
+    local_ip TEXT, ok_count INTEGER NOT NULL DEFAULT 0, total_count INTEGER NOT NULL DEFAULT 0,
+    avg_latency_ms INTEGER, changed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ok', error TEXT
+  )`);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_egress_monitor_logs_time ON egress_monitor_logs(checked_at DESC)");
   try { db.exec("ALTER TABLE cloud_accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"); } catch { /* already migrated */ }
   try { db.exec("ALTER TABLE cloud_accounts ADD COLUMN credential_meta TEXT"); } catch { /* already migrated */ }
+  try { db.exec("ALTER TABLE cloud_accounts ADD COLUMN deleted_at INTEGER"); } catch { /* already migrated */ }
   db.exec(`CREATE TABLE IF NOT EXISTS cloud_assets (
     account_id INTEGER NOT NULL, resource_type TEXT NOT NULL, asset_key TEXT NOT NULL,
     region_id TEXT, payload_json TEXT NOT NULL, fetched_at INTEGER NOT NULL,

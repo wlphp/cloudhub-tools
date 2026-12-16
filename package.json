@@ -1,7 +1,7 @@
 {
   "name": "cloudhub-tools",
   "private": true,
-  "version": "0.1.177",
+  "version": "0.1.178",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
@@ -43,6 +43,7 @@
     "@tauri-apps/plugin-updater": "^2.10.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.1.0",

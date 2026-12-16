@@ -3,7 +3,7 @@ import type { Account } from "../../shared/types";
 import { SecurityGroupManager, type RuleDraft, type SecurityRule, type SecuritySnapshot } from "./SecurityGroupManager";
 
 type DialogProps = { account: Account; onClose: () => void; onConfirm: (message: string) => Promise<boolean>; onNotice: (message: string) => void };
-type ServerProps = DialogProps & { regionId: string; instanceId: string };
+type ServerProps = DialogProps & { regionId: string; instanceId: string; initialSecurityGroupId?: string };
 type RawRule = Record<string, unknown>;
 const text = (value: unknown) => value == null ? "" : String(value);
 const ruleFields = (rule: RuleDraft) => ({ protocol: rule.protocol, ports: rule.ports, source: rule.source, description: rule.description, policy: rule.policy, priority: rule.priority });
@@ -23,13 +23,13 @@ function normalize(raw: RawRule, index: number, light = false): SecurityRule {
 }
 
 export function SecurityGroupDialog(props: ServerProps) {
-  const { account, regionId, instanceId } = props;
-  const provider = account.cloud_type === "volcengine" ? "volcengine" : account.cloud_type === "tencent" ? "tencent" : account.cloud_type === "baidu" ? "baidu" : "aliyun";
-  const label = { volcengine: "火山引擎 ECS", tencent: "腾讯云 CVM", baidu: "百度智能云 BCC", aliyun: "阿里云 ECS" }[provider];
-  return <SecurityGroupManager {...props} resourceKey={`${account.id}:${regionId}:${instanceId}`} adapter={{
-    label, scope: "规则变更会影响所有绑定该安全组的服务器。", ipv6: provider === "volcengine", createDeny: ["aliyun", "tencent", "volcengine"].includes(provider), references: provider === "volcengine" || provider === "aliyun", protocols: provider === "baidu" ? ["tcp", "udp", "icmp", "all"] : provider === "volcengine" ? ["tcp", "udp", "icmp", "icmpv6", "gre", "all"] : ["tcp", "udp", "icmp", "gre", "all"],
+  const { account, regionId, instanceId, initialSecurityGroupId } = props;
+  const provider = account.cloud_type === "volcengine" ? "volcengine" : account.cloud_type === "tencent" ? "tencent" : account.cloud_type === "baidu" ? "baidu" : account.cloud_type === "ctyun" ? "ctyun" : "aliyun";
+  const label = { volcengine: "火山引擎 ECS", tencent: "腾讯云 CVM", baidu: "百度智能云 BCC", ctyun: "天翼云弹性云主机", aliyun: "阿里云 ECS" }[provider];
+  return <SecurityGroupManager {...props} resourceKey={`${account.id}:${regionId}:${instanceId}:${initialSecurityGroupId || ""}`} adapter={{
+    label, scope: "规则变更会影响所有绑定该安全组的服务器。", ipv6: provider === "volcengine" || provider === "ctyun", createDeny: ["aliyun", "tencent", "volcengine", "ctyun"].includes(provider), references: provider === "volcengine" || provider === "aliyun" || provider === "ctyun", protocols: provider === "baidu" || provider === "ctyun" ? ["tcp", "udp", "icmp", "all"] : provider === "volcengine" ? ["tcp", "udp", "icmp", "icmpv6", "gre", "all"] : ["tcp", "udp", "icmp", "gre", "all"],
     async load(group) {
-      const result = await serversClient.listSecurityGroups<{ groups: RawRule[]; selectedSecurityGroupId: string; rules: RawRule[]; sgVersion?: number }>(provider, { id: account.id, regionId, instanceId, securityGroupId: group || null });
+      const result = await serversClient.listSecurityGroups<{ groups: RawRule[]; selectedSecurityGroupId: string; rules: RawRule[]; sgVersion?: number }>(provider, { id: account.id, regionId, instanceId, securityGroupId: group || initialSecurityGroupId || null });
       return { groups: (result.groups || []).map(group => ({ id: text(group.SecurityGroupId), name: text(group.SecurityGroupName || group.SecurityGroupId), description: text(group.Description), nicType: text(group.NicType) })), selected: result.selectedSecurityGroupId || "", rules: (result.rules || []).map((raw, index) => {
         const source = text(raw.SourceCidrIp || raw.SourceGroupId || raw.SourcePrefixListId || (provider === "volcengine" ? raw.PrefixListId : ""));
         const ruleId = text(raw.SecurityGroupRuleId || raw.RuleId || raw.securityGroupRuleId || raw.ruleId || raw.id);
@@ -37,12 +37,13 @@ export function SecurityGroupDialog(props: ServerProps) {
         return { ...normalized, ...(provider === "baidu" && ruleId ? { key: ruleId, raw: { ...raw, SecurityGroupRuleId: ruleId } } : {}), source, ...(provider === "tencent" ? { priority: Number(raw.Priority ?? 0) + 1 } : {}), readOnly: Boolean(raw.ReadOnly) || (!source && !(provider === "tencent" && raw.SourceGroupId)) || (provider === "baidu" && !ruleId) };
       }), version: result.sgVersion };
     },
-    ...(["volcengine", "aliyun", "tencent"].includes(provider) ? {
+    ...(["volcengine", "aliyun", "tencent", "ctyun"].includes(provider) ? {
       editPolicy: true, editPriority: provider !== "tencent",
       canEdit: (rule: SecurityRule) => !rule.readOnly && (provider === "tencent" ? rule.raw.Priority != null && !rule.sourceGroup : Boolean(rule.raw.SecurityGroupRuleId)),
       update(original: SecurityRule, updated: RuleDraft, snapshot: SecuritySnapshot) {
         if (provider === "volcengine") return serversClient.updateVolcSecurityGroup({ id: account.id, regionId, instanceId, securityGroupId: snapshot.selected, securityGroupRuleId: text(original.raw.SecurityGroupRuleId), original: ruleFields(original), updated: ruleFields(updated) });
         if (provider === "aliyun") return serversClient.updateSecurityGroup(provider, { id: account.id, regionId, securityGroupId: snapshot.selected, securityGroupRuleId: text(original.raw.SecurityGroupRuleId), original: ruleFields(original), updated: ruleFields(updated) });
+        if (provider === "ctyun") return serversClient.updateSecurityGroup("ctyun", { id: account.id, regionId, securityGroupId: snapshot.selected, securityGroupRuleId: text(original.raw.SecurityGroupRuleId), ipProtocol: updated.protocol, portRange: updated.ports, sourceCidrIp: updated.source, description: updated.description || null, policy: updated.policy, priority: updated.priority });
         return serversClient.updateSecurityGroup("tencent", { id: account.id, regionId, securityGroupId: snapshot.selected, priority: Number(original.raw.Priority ?? 0), ipProtocol: updated.protocol, portRange: updated.ports, sourceCidrIp: updated.source, description: updated.description || null, policy: updated.policy });
       },
     } : {}),
@@ -56,7 +57,7 @@ export function SecurityGroupDialog(props: ServerProps) {
       },
     } : {}),
     create(draft: RuleDraft, snapshot: SecuritySnapshot) {
-      return serversClient.mutateSecurityGroup(provider, "authorize", { id: account.id, regionId, instanceId, securityGroupId: snapshot.selected, ipProtocol: draft.protocol, portRange: draft.ports, sourceCidrIp: draft.source, description: draft.description || null, ...(["volcengine", "aliyun", "tencent"].includes(provider) ? { policy: draft.policy, priority: draft.priority } : {}), nicType: snapshot.groups.find(group => group.id === snapshot.selected)?.nicType || null, sgVersion: snapshot.version ?? null });
+      return serversClient.mutateSecurityGroup(provider, "authorize", { id: account.id, regionId, instanceId, securityGroupId: snapshot.selected, ipProtocol: draft.protocol, portRange: draft.ports, sourceCidrIp: draft.source, description: draft.description || null, ...(["volcengine", "aliyun", "tencent", "ctyun"].includes(provider) ? { policy: draft.policy, priority: draft.priority } : {}), nicType: snapshot.groups.find(group => group.id === snapshot.selected)?.nicType || null, sgVersion: snapshot.version ?? null });
     },
     remove(rule, snapshot) {
       return serversClient.mutateSecurityGroup(provider, "revoke", { id: account.id, regionId, instanceId, securityGroupId: snapshot.selected, ipProtocol: text(rule.raw.IpProtocol), portRange: rule.ports, sourceCidrIp: rule.source, policy: text(rule.raw.Policy || "accept"), priority: Number(rule.raw.Priority ?? 1), nicType: rule.raw.NicType || snapshot.groups.find(group => group.id === snapshot.selected)?.nicType || null, securityGroupRuleId: rule.raw.SecurityGroupRuleId || null, sgVersion: snapshot.version ?? null });

@@ -79,11 +79,11 @@ export function scrubExpired(db, cutoff) {
     if (!hasTable(db, table)) continue;
     const columns = SECRET_COLUMNS[table] || [];
     if (columns.length === 0) continue;
-    const present = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
-    const usable = columns.filter((column) => present.includes(column));
+    const tableInfo = new Map(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => [row.name, Boolean(row.notnull)]));
+    const usable = columns.filter((column) => tableInfo.has(column));
     if (usable.length === 0) continue;
-    const assignments = usable.map((column) => `${column}=NULL`).join(",");
-    const guard = usable.map((column) => `${column} IS NOT NULL`).join(" OR ");
+    const assignments = usable.map((column) => `${column}=${tableInfo.get(column) ? "''" : "NULL"}`).join(",");
+    const guard = usable.map((column) => (tableInfo.get(column) ? `${column} IS NOT NULL AND ${column}<>''` : `${column} IS NOT NULL`)).join(" OR ");
     total += Number(db.prepare(`UPDATE ${table} SET ${assignments} WHERE deleted_at IS NOT NULL AND deleted_at<? AND (${guard})`).run(cutoff).changes);
   }
   return total;

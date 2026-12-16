@@ -26,7 +26,7 @@ import { listAccounts, deleteAccount, getAccountSecretRecord, getAccountType, ge
 import { listAssets, deleteAsset, updateServerName } from "./web-api/repositories/assets.mjs";
 import { listApiLogs, clearApiLogs, clearOperationLogs } from "./web-api/repositories/logs.mjs";
 import { listManagedHosts, listPanelConnections, updatePanelOrder } from "./web-api/repositories/local-connections.mjs";
-import { rpc, rpcEncode, resources as aliyunRpcResources } from "./web-api/providers/aliyun-rpc.mjs";
+import { rpc, rpcEncode, regions as aliyunRpcRegions, resources as aliyunRpcResources } from "./web-api/providers/aliyun-rpc.mjs";
 import * as ctyunProvider from "./web-api/providers/ctyun.mjs";
 import * as qiniuProvider from "./web-api/providers/qiniu.mjs";
 import * as awsProvider from "./web-api/providers/aws.mjs";
@@ -266,16 +266,147 @@ function securityGroupRuleParams({ regionId, securityGroupId, ipProtocol, portRa
   return params;
 }
 
+function validateAliyunRegionId(value) {
+  const region = String(value || "").trim();
+  if (!region || region.length > 64 || !/^[a-z0-9-]+$/.test(region)) throw new Error("阿里云地域 ID 无效");
+  return region;
+}
+
+function validateAliyunSecurityGroupId(value) {
+  const sgId = String(value || "").trim();
+  if (!sgId || sgId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(sgId)) throw new Error("阿里云安全组 ID 无效");
+  return sgId;
+}
+
+function normalizeAliyunSecurityGroup(group, regionId) {
+  const gid = String(group.SecurityGroupId || "").trim();
+  if (!gid) return null;
+  const vpcId = String(group.VpcId || "");
+  return {
+    SecurityGroupId: gid,
+    SecurityGroupName: String(group.SecurityGroupName || "").trim() || gid,
+    Description: String(group.Description || ""),
+    VpcId: vpcId,
+    RegionId: regionId,
+    CreateTime: String(group.CreationTime || ""),
+    ProjectId: String(group.ResourceGroupId || "").trim() || "default",
+    InstanceCount: null,
+    NicType: vpcId ? "intranet" : "internet",
+  };
+}
+
+function normalizeAliyunSecurityGroupRule(rule) {
+  return {
+    Direction: String(rule.Direction || ""),
+    IpProtocol: String(rule.IpProtocol || ""),
+    PortRange: String(rule.PortRange || ""),
+    SourceCidrIp: String(rule.SourceCidrIp || ""),
+    SourceGroupId: String(rule.SourceGroupId || ""),
+    SourcePrefixListId: String(rule.SourcePrefixListId || ""),
+    Policy: String(rule.Policy || "accept"),
+    Priority: Number(rule.Priority || 1),
+    Description: String(rule.Description || ""),
+    NicType: String(rule.NicType || ""),
+    SecurityGroupRuleId: rule.SecurityGroupRuleId || null,
+  };
+}
+
+async function fetchAliyunRegionSecurityGroups(id, regionId) {
+  const endpoint = `ecs.${regionId}.aliyuncs.com`;
+  const items = [];
+  let page = 1;
+  while (true) {
+    const data = await rpc(id, endpoint, "2014-05-26", "DescribeSecurityGroups", { RegionId: regionId, PageSize: "100", PageNumber: String(page) });
+    const batch = arr(data, ["SecurityGroups", "SecurityGroup"]);
+    for (const group of batch) {
+      const normalized = normalizeAliyunSecurityGroup(group, regionId);
+      if (normalized) items.push(normalized);
+    }
+    const total = Number(data?.TotalCount);
+    if (batch.length < 100 || (Number.isFinite(total) && total >= 0 && items.length >= total)) break;
+    page += 1;
+  }
+  return items;
+}
+
 async function aliyunSecurityGroupDetails(id, regionId, instanceId, securityGroupId = "") {
-  if (!regionId || !instanceId) throw new Error("缺少服务器地域或实例 ID");
-  const instance = await rpc(id, `ecs.${regionId}.aliyuncs.com`, "2014-05-26", "DescribeInstanceAttribute", { RegionId: regionId, InstanceId: instanceId });
+  const trimmedRegion = String(regionId || "").trim();
+  const trimmedInstance = String(instanceId || "").trim();
+  const requestedSg = String(securityGroupId || "").trim();
+
+  if (!trimmedInstance) {
+    if (requestedSg) {
+      const reg = validateAliyunRegionId(trimmedRegion);
+      const sgId = validateAliyunSecurityGroupId(requestedSg);
+      const detail = await rpc(id, `ecs.${reg}.aliyuncs.com`, "2014-05-26", "DescribeSecurityGroupAttribute", { RegionId: reg, SecurityGroupId: sgId });
+      const vpcId = String(detail.VpcId || "");
+      const groups = [{
+        SecurityGroupId: sgId,
+        SecurityGroupName: String(detail.SecurityGroupName || "").trim() || sgId,
+        Description: String(detail.Description || ""),
+        VpcId: vpcId,
+        RegionId: reg,
+        NicType: vpcId ? "intranet" : "internet",
+      }];
+      const rules = arr(detail, ["Permissions", "Permission"])
+        .filter((rule) => String(rule.Direction || "").toLowerCase() === "ingress")
+        .map(normalizeAliyunSecurityGroupRule);
+      return { groups, selectedSecurityGroupId: sgId, rules };
+    }
+
+    const targetRegions = [];
+    const pushRegion = (raw) => {
+      const reg = validateAliyunRegionId(raw);
+      if (!targetRegions.includes(reg)) targetRegions.push(reg);
+    };
+    if (trimmedRegion) {
+      for (const part of trimmedRegion.split(/[,，\s]+/).filter(Boolean)) pushRegion(part);
+    } else {
+      const configured = String(getAccountRegion(id) || "");
+      for (const part of configured.split(/[,，\s]+/).filter(Boolean)) {
+        try { pushRegion(part); } catch { /* 忽略无效默认地域 */ }
+      }
+      try {
+        for (const reg of await aliyunRpcRegions(id)) {
+          try { pushRegion(reg); } catch { /* 忽略无效地域 */ }
+        }
+      } catch (error) {
+        if (!targetRegions.length) throw error;
+      }
+    }
+
+    const allGroups = [];
+    const errors = [];
+    let anyOk = false;
+    for (let i = 0; i < targetRegions.length; i += 8) {
+      const batch = targetRegions.slice(i, i + 8);
+      const results = await Promise.allSettled(batch.map((reg) => fetchAliyunRegionSecurityGroups(id, reg)));
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          anyOk = true;
+          allGroups.push(...result.value);
+        } else {
+          errors.push(`${batch[index]}: ${result.reason?.message || result.reason}`);
+        }
+      });
+    }
+    if (!allGroups.length && !anyOk && errors.length) throw new Error(errors[0]);
+    return { groups: allGroups, selectedSecurityGroupId: "", rules: [], regions: targetRegions };
+  }
+
+  const reg = validateAliyunRegionId(trimmedRegion);
+  const instance = await rpc(id, `ecs.${reg}.aliyuncs.com`, "2014-05-26", "DescribeInstanceAttribute", { RegionId: reg, InstanceId: trimmedInstance });
   const attachedGroupIds = arr(instance, ["SecurityGroupIds", "SecurityGroupId"]).map(String).filter(Boolean);
-  const groupsResult = await rpc(id, `ecs.${regionId}.aliyuncs.com`, "2014-05-26", "DescribeSecurityGroups", { RegionId: regionId, PageSize: "100" });
-  const groups = arr(groupsResult, ["SecurityGroups", "SecurityGroup"]).map((group) => ({ SecurityGroupId: String(group.SecurityGroupId || ""), SecurityGroupName: String(group.SecurityGroupName || ""), Description: String(group.Description || ""), VpcId: String(group.VpcId || ""), NicType: group.VpcId ? "intranet" : "internet" })).filter((group) => group.SecurityGroupId && (!attachedGroupIds.length || attachedGroupIds.includes(group.SecurityGroupId)));
-  const selectedSecurityGroupId = groups.some((group) => group.SecurityGroupId === securityGroupId) ? securityGroupId : groups[0]?.SecurityGroupId || "";
+  const groupsResult = await rpc(id, `ecs.${reg}.aliyuncs.com`, "2014-05-26", "DescribeSecurityGroups", { RegionId: reg, PageSize: "100" });
+  const groups = arr(groupsResult, ["SecurityGroups", "SecurityGroup"])
+    .map((group) => normalizeAliyunSecurityGroup(group, reg))
+    .filter((group) => group && (!attachedGroupIds.length || attachedGroupIds.includes(group.SecurityGroupId)));
+  const selectedSecurityGroupId = groups.some((group) => group.SecurityGroupId === requestedSg) ? requestedSg : groups[0]?.SecurityGroupId || "";
   if (!selectedSecurityGroupId) return { groups, selectedSecurityGroupId, rules: [] };
-  const detail = await rpc(id, `ecs.${regionId}.aliyuncs.com`, "2014-05-26", "DescribeSecurityGroupAttribute", { RegionId: regionId, SecurityGroupId: selectedSecurityGroupId });
-  const rules = arr(detail, ["Permissions", "Permission"]).filter((rule) => String(rule.Direction || "").toLowerCase() === "ingress").map((rule) => ({ Direction: String(rule.Direction || ""), IpProtocol: String(rule.IpProtocol || ""), PortRange: String(rule.PortRange || ""), SourceCidrIp: String(rule.SourceCidrIp || ""), SourceGroupId: String(rule.SourceGroupId || ""), SourcePrefixListId: String(rule.SourcePrefixListId || ""), Policy: String(rule.Policy || "accept"), Priority: Number(rule.Priority || 1), Description: String(rule.Description || ""), NicType: String(rule.NicType || ""), SecurityGroupRuleId: rule.SecurityGroupRuleId || null }));
+  const detail = await rpc(id, `ecs.${reg}.aliyuncs.com`, "2014-05-26", "DescribeSecurityGroupAttribute", { RegionId: reg, SecurityGroupId: selectedSecurityGroupId });
+  const rules = arr(detail, ["Permissions", "Permission"])
+    .filter((rule) => String(rule.Direction || "").toLowerCase() === "ingress")
+    .map(normalizeAliyunSecurityGroupRule);
   return { groups, selectedSecurityGroupId, rules };
 }
 
@@ -1198,6 +1329,8 @@ const server = http.createServer(async (req, res) => {
           ? await oracleInstanceDisks(id, url.searchParams.get("region") || "", url.searchParams.get("instance") || "", url.searchParams.get("compartment") || "")
           : account.cloud_type === "tencent"
           ? arr(await tencentRequest(id, "cbs", "2017-03-12", "DescribeDisks", { InstanceId: url.searchParams.get("instance") || "" }, url.searchParams.get("region") || ""), ["DiskSet"]).map((disk) => ({ ...disk, DiskId: disk.DiskId, DiskName: disk.DiskName || disk.DiskId, Category: disk.DiskType, Size: disk.DiskSize, Status: disk.DiskState }))
+          : account.cloud_type === "ctyun"
+          ? await ctyunProvider.instanceDisks(id, url.searchParams.get("region") || "", url.searchParams.get("instance") || "")
           : arr(await rpc(id, `ecs.${url.searchParams.get("region")}.aliyuncs.com`, "2014-05-26", "DescribeDisks", { RegionId: url.searchParams.get("region") || "", InstanceId: url.searchParams.get("instance") || "" }), ["Disks", "Disk"]);
         return send(res, 200, item);
       } catch (error) { return send(res, 200, []); }
@@ -1588,6 +1721,44 @@ const server = http.createServer(async (req, res) => {
       if (account.cloud_type !== "baidu") return send(res, 400, { error: "当前账号不是百度智能云账号" });
       return send(res, 200, await baiduBccAction(id, region, instanceId, action, Boolean(payload.forceStop)));
     }
+    if (req.method === "GET" && url.pathname === "/api/ctyun-security-groups") {
+      const id = Number(url.searchParams.get("id"));
+      const region = String(url.searchParams.get("region") || "");
+      const instanceId = String(url.searchParams.get("instance") || "");
+      const securityGroupId = String(url.searchParams.get("securityGroupId") || "");
+      return send(res, 200, await ctyunProvider.listSecurityGroups(id, region, instanceId, securityGroupId));
+    }
+    if (req.method === "POST" && url.pathname === "/api/ctyun-security-group-rules") {
+      const payload = JSON.parse(await readBody(req));
+      const id = Number(payload.id);
+      const region = String(payload.regionId || "");
+      const securityGroupId = String(payload.securityGroupId || "");
+      const action = String(payload.action || "");
+      if (action === "authorize") {
+        const ruleId = await ctyunProvider.authorizeSecurityGroupRule(id, region, securityGroupId, payload.ipProtocol, payload.portRange, payload.sourceCidrIp, payload.description, payload.policy, payload.priority);
+        return send(res, 200, { securityGroupRuleId: ruleId });
+      }
+      if (action === "modify") {
+        const ruleId = await ctyunProvider.modifySecurityGroupRule(id, region, securityGroupId, payload.securityGroupRuleId, payload.ipProtocol, payload.portRange, payload.sourceCidrIp, payload.description, payload.policy, payload.priority);
+        return send(res, 200, { securityGroupRuleId: ruleId });
+      }
+      if (action === "revoke") {
+        const ruleId = await ctyunProvider.revokeSecurityGroupRule(id, region, securityGroupId, payload.securityGroupRuleId);
+        return send(res, 200, { securityGroupRuleId: ruleId });
+      }
+      return send(res, 400, { error: "不支持的天翼云安全组规则操作" });
+    }
+    if (req.method === "POST" && url.pathname === "/api/ctyun-instance-action") {
+      const payload = JSON.parse(await readBody(req));
+      const id = Number(payload.id);
+      const region = String(payload.regionId || "");
+      const instanceId = String(payload.instanceId || "");
+      const action = String(payload.action || "");
+      const account = getAccountType(id);
+      if (!account) return send(res, 404, { error: "云账号不存在" });
+      if (account.cloud_type !== "ctyun") return send(res, 400, { error: "当前账号不是天翼云账号" });
+      return send(res, 200, await ctyunProvider.instanceAction(id, region, instanceId, action, Boolean(payload.forceStop)));
+    }
     if (req.method === "POST" && url.pathname === "/api/oracle-instance-action") {
       const payload = JSON.parse(await readBody(req));
       const id = Number(payload.id);
@@ -1611,6 +1782,8 @@ const server = http.createServer(async (req, res) => {
       if (!account) return send(res, 404, { error: "云账号不存在" });
       const data = account.cloud_type === "tencent"
         ? await tencentRequest(id, "cvm", "2017-03-12", "ModifyInstancesAttribute", { InstanceIds: [instanceId], InstanceName: instanceName }, region)
+        : account.cloud_type === "ctyun"
+        ? await ctyunProvider.renameInstance(id, region, instanceId, instanceName)
         : await rpc(id, `ecs.${region}.aliyuncs.com`, "2014-05-26", "ModifyInstanceAttribute", { RegionId: region, InstanceId: instanceId, InstanceName: instanceName });
       updateServerName(id, instanceId, instanceName);
       return send(res, 200, data);
