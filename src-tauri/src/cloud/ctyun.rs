@@ -645,6 +645,22 @@ async fn enrich_ecs_bandwidth(items: &mut [Value], access_key_id: &str, access_k
 
 pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: &str, access_key_secret: &str) -> ResourceResponse {
     let now = chrono::Utc::now().timestamp_millis(); let mut items = Vec::new(); let mut errors = Vec::new();
+    if resource_type == "security_group" {
+        match list_security_groups(id, "", "", None).await {
+            Ok(data) => {
+                for mut item in crate::array_at(&data, &["groups"]).into_iter().cloned() {
+                    if let Value::Object(object) = &mut item {
+                        if let Some(region) = object.get("RegionId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
+                            object.entry("_region_id".to_string()).or_insert_with(|| json!(region));
+                        }
+                    }
+                    items.push(item);
+                }
+            }
+            Err(error) => errors.push(error),
+        }
+        return ResourceResponse { resource_type: resource_type.into(), items, errors, fetched_at: now };
+    }
     let fallback = crate::account_region_id(id).unwrap_or_else(|_| "cn-huabei-9".into());
     let regions = match request("ctecs-global.ctapi.ctyun.cn", Method::GET, "/v4/region/list-regions", None, BTreeMap::new(), access_key_id, access_key_secret).await {
         Ok(data) => {

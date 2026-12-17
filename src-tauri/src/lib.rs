@@ -562,13 +562,117 @@ const fn default_true() -> bool {
     true
 }
 
+struct ActiveAssetSyncStream {
+    app: tauri::AppHandle,
+    access_key_id: String,
+    started_at: std::time::Instant,
+    completed: usize,
+    total: usize,
+}
+
+static ACTIVE_ASSET_SYNC_STREAMS: std::sync::OnceLock<Mutex<HashMap<i64, ActiveAssetSyncStream>>> = std::sync::OnceLock::new();
+
+fn active_asset_sync_streams() -> &'static Mutex<HashMap<i64, ActiveAssetSyncStream>> {
+    ACTIVE_ASSET_SYNC_STREAMS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn register_asset_sync_stream(account_id: i64, access_key_id: String, app: tauri::AppHandle, started_at: std::time::Instant, total: usize) {
+    if let Ok(mut streams) = active_asset_sync_streams().lock() {
+        streams.insert(account_id, ActiveAssetSyncStream { app, access_key_id, started_at, completed: 0, total });
+    }
+}
+
+pub(crate) fn update_asset_sync_stream_completed(account_id: i64, completed: usize) {
+    if let Ok(mut streams) = active_asset_sync_streams().lock() {
+        if let Some(stream) = streams.get_mut(&account_id) {
+            stream.completed = completed;
+        }
+    }
+}
+
+pub(crate) fn unregister_asset_sync_stream(account_id: i64) {
+    if let Ok(mut streams) = active_asset_sync_streams().lock() {
+        streams.remove(&account_id);
+    }
+}
+
+fn sanitize_sync_endpoint(endpoint: &str) -> String {
+    let without_query = endpoint.split('?').next().unwrap_or(endpoint).trim();
+    let without_auth = if let Some(scheme_pos) = without_query.find("://") {
+        let after_scheme = &without_query[scheme_pos + 3..];
+        if let Some(at_pos) = after_scheme.find('@') {
+            format!("{}{}", &without_query[..scheme_pos + 3], &after_scheme[at_pos + 1..])
+        } else {
+            without_query.to_string()
+        }
+    } else {
+        without_query.to_string()
+    };
+    without_auth.chars().take(96).collect()
+}
+
+fn extract_sync_region(params: &Value) -> Option<String> {
+    let object = params.as_object()?;
+    for key in ["RegionId", "regionId", "regionID", "region", "Region", "zone", "Zone", "location", "Location"] {
+        if let Some(raw) = object.get(key).and_then(Value::as_str) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && trimmed.len() <= 48 && !trimmed.contains('\n') && !trimmed.contains('\r') {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn emit_active_sync_api_event(account_id: Option<i64>, access_key_id: &str, endpoint: &str, action: &str, request_params: &Value, status: &str, message: Option<&str>) {
+    let target = {
+        let Ok(streams) = active_asset_sync_streams().lock() else { return; };
+        if streams.is_empty() { return; }
+        let matched = account_id
+            .and_then(|id| streams.get(&id).map(|stream| (id, stream)))
+            .or_else(|| {
+                if access_key_id.is_empty() {
+                    None
+                } else {
+                    streams.iter().find(|(_, stream)| stream.access_key_id == access_key_id).map(|(&id, stream)| (id, stream))
+                }
+            });
+        matched.map(|(id, stream)| (stream.app.clone(), id, stream.completed, stream.total, stream.started_at.elapsed().as_millis()))
+    };
+    let Some((app, id, completed, total, elapsed_ms)) = target else { return; };
+    let clean_endpoint = sanitize_sync_endpoint(endpoint);
+    let clean_action: String = action.trim().chars().take(96).collect();
+    let clean_message = message
+        .map(|raw| core::error::sanitize_resource_error(raw))
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| text.chars().take(160).collect::<String>());
+    use tauri::Emitter;
+    let _ = app.emit("asset-sync-progress", AssetSyncProgress {
+        account_id: id,
+        completed,
+        total,
+        resource_type: String::new(),
+        status: if status == "成功" { "api_ok" } else { "api_err" }.into(),
+        elapsed_ms,
+        item_count: None,
+        message: clean_message,
+        endpoint: if clean_endpoint.is_empty() { None } else { Some(clean_endpoint) },
+        action: if clean_action.is_empty() { None } else { Some(clean_action) },
+        region: extract_sync_region(request_params),
+    });
+}
+
 fn write_api_log(access_key_id: &str, endpoint: &str, action: &str, request_params: &Value, response: Option<&Value>, status: &str, message: Option<&str>) {
+    let mut logged_account_id = None;
     if let Ok(conn) = open_db() {
         let mut params = request_params.clone();
         if !params.is_object() { params = serde_json::json!({"payload": params}); }
         if let Some(object) = params.as_object_mut() { object.insert("_network".into(), api_log_proxy_route()); }
-        let _ = log_repository::write_api(&conn, access_key_id, endpoint, action, &params, response, status, message, Utc::now().timestamp_millis());
+        if let Ok(account_id) = log_repository::write_api(&conn, access_key_id, endpoint, action, &params, response, status, message, Utc::now().timestamp_millis()) {
+            logged_account_id = account_id;
+        }
     }
+    emit_active_sync_api_event(logged_account_id, access_key_id, endpoint, action, request_params, status, message);
 }
 
 fn api_log_proxy_route() -> Value {
@@ -777,7 +881,24 @@ struct AssetSyncResult { fetched: usize, counts: BTreeMap<String, usize>, errors
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AssetSyncProgress { account_id: i64, completed: usize, total: usize, resource_type: String, status: String, elapsed_ms: u128 }
+pub(crate) struct AssetSyncProgress {
+    pub(crate) account_id: i64,
+    pub(crate) completed: usize,
+    pub(crate) total: usize,
+    pub(crate) resource_type: String,
+    pub(crate) status: String,
+    pub(crate) elapsed_ms: u128,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) item_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) action: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) region: Option<String>,
+}
 
 #[derive(Debug, Serialize)]
 struct ApiLog { id: i64, account_id: Option<i64>, account_name: Option<String>, endpoint: String, action: String, request_params: String, response_params: Option<String>, status: String, message: Option<String>, created_at: i64 }
@@ -788,7 +909,13 @@ fn managed_host_saved_connection(id: i64) -> Result<Option<SavedSshCredentials>,
 
 
 fn asset_key(resource_type: &str, item: &Value, _index: usize) -> String {
-    for key in ["InstanceId", "DBInstanceId", "KVStoreInstanceId", "AssetId", "SiteId", "DomainName", "Name", "BucketName", "Id", "id"] {
+    if resource_type == "security_group" {
+        if let Some(sg_id) = item.get("SecurityGroupId").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+            let region = item.get("_region_id").or_else(|| item.get("RegionId")).and_then(Value::as_str).filter(|v| !v.is_empty()).unwrap_or("global");
+            return format!("{region}:{sg_id}");
+        }
+    }
+    for key in ["InstanceId", "DBInstanceId", "KVStoreInstanceId", "SecurityGroupId", "AssetId", "SiteId", "DomainName", "Name", "BucketName", "Id", "id"] {
         if let Some(value) = item.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()) { return value.to_string(); }
         if let Some(value) = item.get(key).and_then(Value::as_i64) { return value.to_string(); }
     }

@@ -64,7 +64,7 @@ fn security_group_policy(ip_protocol: String, port_range: String, source_cidr_ip
     if !matches!(protocol.as_str(), "tcp" | "udp" | "icmp" | "gre" | "all") { return Err("不支持的安全组协议".into()); }
     let valid_range = range.split_once('/').and_then(|(start, end)| Some((start.parse::<i32>().ok()?, end.parse::<i32>().ok()?))).is_some_and(|(start, end)| if matches!(protocol.as_str(), "tcp" | "udp") { (start == -1 && end == -1) || (start >= 1 && end >= start && end <= 65535) } else { start == -1 && end == -1 });
     if !valid_range { return Err("端口范围与协议不匹配，请使用 80/80、8000/9000 或 -1/-1".into()); }
-    if source.is_empty() || !source.contains('/') { return Err("来源地址必须是 CIDR，例如 0.0.0.0/0".into()); }
+    if source.is_empty() { return Err("请填写来源地址".into()); }
     let port = if protocol == "all" { "ALL".into() } else if let Some((start, end)) = range.split_once('/') { if start == end { start.into() } else { format!("{start}-{end}") } } else { range };
     let mut policy = json!({"Action":if action.eq_ignore_ascii_case("drop") { "DROP" } else { "ACCEPT" },"CidrBlock":source,"Port":port,"Protocol":protocol.to_ascii_uppercase()}); if let Some(description) = description.map(|value| value.trim().to_string()).filter(|value| !value.is_empty()) { policy["PolicyDescription"] = json!(description); } Ok(policy)
 }

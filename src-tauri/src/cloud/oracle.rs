@@ -133,7 +133,7 @@ fn rule_port_range(protocol: &str, port_range: &str) -> Result<(i64, i64), Strin
 
 fn rule_source(source: &str) -> Result<String, String> {
     let value = source.trim();
-    let (address, mask) = value.split_once('/').ok_or("来源地址必须是 CIDR，例如 0.0.0.0/0")?;
+    let (address, mask) = value.split_once('/').unwrap_or_else(|| (value, if value.contains(':') { "128" } else { "32" }));
     let address = address.parse::<std::net::IpAddr>().map_err(|_| "来源地址必须是有效的 CIDR".to_string())?;
     let mask = mask.parse::<u8>().map_err(|_| "来源地址必须是有效的 CIDR".to_string())?;
     if mask > if address.is_ipv4() { 32 } else { 128 } { return Err("来源地址必须是有效的 CIDR".into()); }

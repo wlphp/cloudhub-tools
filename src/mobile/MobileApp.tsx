@@ -1,5 +1,6 @@
 import { MobileAssetExpirySummary } from "./MobileAssetExpirySummary";
 import { formatAssetDate } from "../shared/utils/display";
+import { panelEditionInfo } from "../shared/utils/panelEdition";
 import { ToastNotice } from "../shared/ToastNotice";
 import { CloudflareManager } from "../features/cloud/CloudflareManager";
 import { GroupNameInput } from "../shared/GroupNameInput";
@@ -250,6 +251,7 @@ export function MobileApp() {
   const [mobileFavoritesReady, setMobileFavoritesReady] = useState(false);
   const [accountProductCounts, setAccountProductCounts] = useState<Record<number, Record<string, number>>>({});
   const [accountEcsAssets, setAccountEcsAssets] = useState<LocalAsset[]>([]);
+  const [accountSecurityGroupAssets, setAccountSecurityGroupAssets] = useState<LocalAsset[]>([]);
   const [accountSecurityGroupsAccount, setAccountSecurityGroupsAccount] = useState<Account | null>(null);
   const [accountSecurityGroupCounts, setAccountSecurityGroupCounts] = useState<Record<number, number>>(() => {
     try {
@@ -676,8 +678,10 @@ export function MobileApp() {
     void resourcesClient.listLocal().then(assets => {
       const counts: Record<number, Record<string, number>> = {};
       const ecsRows: LocalAsset[] = [];
+      const sgRows: LocalAsset[] = [];
       for (const asset of assets) {
         if (asset.resource_type === "ecs") ecsRows.push(asset);
+        if (asset.resource_type === "security_group") sgRows.push(asset);
         if (!Object.prototype.hasOwnProperty.call(resourceLabels, asset.resource_type)) continue;
         const products = counts[asset.account_id] ??= {};
         products[asset.resource_type] = (products[asset.resource_type] ?? 0) + 1;
@@ -685,11 +689,13 @@ export function MobileApp() {
       if (!cancelled) {
         setAccountProductCounts(counts);
         setAccountEcsAssets(ecsRows);
+        setAccountSecurityGroupAssets(sgRows);
       }
     }).catch(() => {
       if (!cancelled) {
         setAccountProductCounts({});
         setAccountEcsAssets([]);
+        setAccountSecurityGroupAssets([]);
       }
     });
     return () => { cancelled = true; };
@@ -2056,7 +2062,8 @@ export function MobileApp() {
           {loading && accounts.length === 0 ? <MobileLoadingSkeleton variant="list" label="正在读取云账号" /> : accounts.length === 0 ? <div className="mobile-empty"><Cloud size={30} /><strong>还没有云账号</strong><span>添加账号后，手机可以独立查询云资源。</span><button className="mobile-primary" type="button" onClick={openAddAccount}><Plus size={17} />添加云账号</button></div> : filteredAccounts.length === 0 ? <div className="mobile-empty"><Search size={30} /><strong>没有匹配的云账号</strong><span>试试其他关键词或选择全部云厂商。</span><button className="mobile-primary" type="button" onClick={() => { setAccountSearch(""); setAccountProviderFilter(null); }}>清除筛选</button></div> : <><div className={`mobile-account-list${accountDragMode ? " is-sorting" : ""}`}>{pagedAccounts.map((account) => {
             const canSync = syncAssetTypes(account).length > 0;
             const supportsAccountSecurityGroups = canSync && (account.cloud_type === "aliyun" || account.cloud_type === "ctyun");
-            const securityGroupCount = accountSecurityGroupCounts[account.id];
+            const cachedSgCount = accountSecurityGroupAssets.filter((asset) => asset.account_id === account.id).length;
+            const securityGroupCount = cachedSgCount > 0 ? cachedSgCount : accountSecurityGroupCounts[account.id];
             const productStats = Object.entries(accountProductCounts[account.id] ?? {}).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
             const finance = accountBalances[account.id];
             const financeCapabilityInfo = financeCapability(account.cloud_type);
@@ -2425,10 +2432,10 @@ export function MobileApp() {
             <div><strong>自动刷新监控</strong><small>{panelAutoRefresh.seconds === 0 ? "已关闭 · 打开页面先读缓存" : panelAutoRefresh.busy ? "正在更新…" : panelAutoRefresh.failed ? "部分更新失败，将自动重试" : runningInTauri ? "前台定时更新，后台暂停" : "网页预览仅定时读取本机缓存"}</small></div>
             <select aria-label="自动刷新监控间隔" value={panelAutoRefresh.seconds} onChange={(event) => panelAutoRefresh.setSeconds(Number(event.target.value))}>{panelRefreshIntervals.map((seconds) => <option key={seconds} value={seconds}>{seconds === 0 ? "关闭" : `${seconds} 秒`}</option>)}</select>
           </div>
-          {panelLoading && filteredPanels.length === 0 ? <div className="mobile-empty">正在读取面板配置…</div> : filteredPanels.length === 0 ? <div className="mobile-empty"><Monitor size={28} /><strong>{resourceSearch.panels ? "没有匹配的面板" : "暂无已配置的面板"}</strong><span>可直接在手机添加面板，也可以导入电脑中的加密配置。</span><button type="button" className="mobile-primary" onClick={addPanel}>添加运维面板</button><button type="button" className="mobile-domain-back" onClick={() => setTab("sync")}>导入电脑配置</button></div> : <><div className={`mobile-domain-list mobile-panel-list${panelDragMode ? " is-sorting" : ""}`}>{pagedPanels.map((panel) => { const cloudType = panelCloudType(panel, accounts); const panelIp = mobilePanelIp(panel.panel_url); const linkedServer = servers.find((asset) => asset.account_id === panel.source_account_id && asset.asset_key === panel.source_asset_key && (asset.resource_type === "ecs" || asset.resource_type === "swas")) ?? null; return <article className="mobile-domain-card mobile-panel-card" data-panel-card="" data-panel-sort-id={String(panel.id)} key={panel.id}>
+          {panelLoading && filteredPanels.length === 0 ? <div className="mobile-empty">正在读取面板配置…</div> : filteredPanels.length === 0 ? <div className="mobile-empty"><Monitor size={28} /><strong>{resourceSearch.panels ? "没有匹配的面板" : "暂无已配置的面板"}</strong><span>可直接在手机添加面板，也可以导入电脑中的加密配置。</span><button type="button" className="mobile-primary" onClick={addPanel}>添加运维面板</button><button type="button" className="mobile-domain-back" onClick={() => setTab("sync")}>导入电脑配置</button></div> : <><div className={`mobile-domain-list mobile-panel-list${panelDragMode ? " is-sorting" : ""}`}>{pagedPanels.map((panel) => { const cloudType = panelCloudType(panel, accounts); const panelIp = mobilePanelIp(panel.panel_url); const panelEdition = panelEditionInfo(panel.summary); const linkedServer = servers.find((asset) => asset.account_id === panel.source_account_id && asset.asset_key === panel.source_asset_key && (asset.resource_type === "ecs" || asset.resource_type === "swas")) ?? null; return <article className="mobile-domain-card mobile-panel-card" data-panel-card="" data-panel-sort-id={String(panel.id)} key={panel.id}>
   <div className="mobile-panel-card-heading">
     {panelDragMode && <ListSortHandle id={String(panel.id)} name={panel.name} ids={pagedPanels.map((item) => String(item.id))} disabled={false} onStart={panelCardDrag.startDrag} onMove={movePanelCard} />}
-    <div className="mobile-server-heading">{cloudType && <span className="mobile-provider-avatar mobile-panel-cloud" data-provider={cloudType} title={`云厂商：${cloudProvider(cloudType).label}`}>{<MobileProviderMark cloudType={cloudType} />}</span>}<Monitor size={17} /><strong>{panel.name}</strong></div>
+    <div className="mobile-server-heading">{cloudType && <span className="mobile-provider-avatar mobile-panel-cloud" data-provider={cloudType} title={`云厂商：${cloudProvider(cloudType).label}`}>{<MobileProviderMark cloudType={cloudType} />}</span>}<Monitor size={17} /><strong>{panel.name}{panelEdition && <span className={`mobile-panel-edition is-${panelEdition.tone}`}>{panelEdition.label}</span>}</strong></div>
     <div className="mobile-panel-card-controls">
       <span className={`mobile-panel-status ${panel.status === "online" ? "online" : panel.status === "offline" ? "offline" : "unknown"}`}>{panel.status === "online" ? "在线" : panel.status === "offline" ? "离线" : "未检查"}</span>
       <button type="button" className="mobile-panel-status-refresh" aria-label={`刷新面板 ${panel.name} 状态`} title="刷新状态" disabled={panelAutoRefresh.busy || panelActionId !== null} onClick={() => void refreshPanelStatus(panel)}><RefreshCw size={16} className={panelActionId === panel.id ? "mobile-spin" : ""} /></button>
@@ -2709,6 +2716,7 @@ export function MobileApp() {
         <AccountSecurityGroupsDialog
           account={accountSecurityGroupsAccount}
           defaultRegions={accountSecurityGroupDefaultRegions(accountEcsAssets, accountSecurityGroupsAccount)}
+          cachedAssets={accountSecurityGroupAssets.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
           linkedInstancesByGroup={buildLinkedInstancesByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
           onCountChange={(count) => {
             const accountId = accountSecurityGroupsAccount.id;
@@ -2723,6 +2731,7 @@ export function MobileApp() {
               return next;
             });
           }}
+          onSynced={() => setAccountAssetsRevision((value) => value + 1)}
           onClose={() => setAccountSecurityGroupsAccount(null)}
           onConfirm={(message) => confirm({ message })}
           onNotice={(message) => setNotice(message)}

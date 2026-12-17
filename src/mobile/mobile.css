@@ -7649,3 +7649,47 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
     padding: 7px 10px;
   }
 }
+
+.mobile-panel-edition {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.mobile-panel-edition.is-free {
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+.mobile-panel-edition.is-pro {
+  border-color: rgba(251, 226, 57, 0.45);
+  background: rgba(251, 226, 57, 0.18);
+  color: #fbe239;
+}
+.mobile-panel-edition.is-enterprise {
+  border-color: #6b5b3b;
+  background: #3d3c37;
+  color: #e6c278;
+}
+body.theme-light .mobile-panel-edition.is-free {
+  border-color: #d8dce3;
+  background: #e7e7e7;
+  color: #7a7d85;
+}
+body.theme-light .mobile-panel-edition.is-pro {
+  border-color: #ebd022;
+  background: #fbe239;
+  color: #9e6d08;
+}
+body.theme-light .mobile-panel-edition.is-enterprise {
+  border-color: #383836;
+  background: #474745;
+  color: #e5c17b;
+}

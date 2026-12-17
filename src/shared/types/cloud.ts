@@ -153,8 +153,12 @@ export type PanelConnectionDraft = {
   remark: string;
   ssh_port?: number;
   ssh_username?: string;
+  ssh_auth_method?: SshAuthMethod;
   ssh_password?: string;
+  ssh_private_key?: string;
+  ssh_key_passphrase?: string;
   ssh_password_saved?: boolean;
+  ssh_private_key_saved?: boolean;
   ssh_managed_host_id?: number;
 };
 

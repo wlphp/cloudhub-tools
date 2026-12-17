@@ -37,7 +37,7 @@ export function useDialogDragging(ownerDocument: Document = document, enabled = 
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       const element = event.target.closest<HTMLElement>(dialogSelector);
-      if (!element || element.classList.contains("ai-assist-workbench") || event.target.closest(interactiveSelector) || element.classList.contains("is-maximized") || element.classList.contains("dialog-size-expanded")) return;
+      if (!element || event.target.closest(interactiveSelector) || element.classList.contains("is-maximized") || element.classList.contains("dialog-size-expanded")) return;
       let header = event.target.closest<HTMLElement>(headerMatchSelector);
       if (!header || header.parentElement !== element) {
         const firstChild = element.firstElementChild;

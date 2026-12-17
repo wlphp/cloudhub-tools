@@ -43,8 +43,12 @@ export const emptyPanelConnectionDraft: PanelConnectionDraft = {
   remark: "",
   ssh_port: 22,
   ssh_username: "root",
+  ssh_auth_method: "password",
   ssh_password: "",
+  ssh_private_key: "",
+  ssh_key_passphrase: "",
   ssh_password_saved: false,
+  ssh_private_key_saved: false,
 };
 
 export const resourceLabels: Record<Exclude<View, "summary">, string> = {
@@ -109,7 +113,7 @@ export function matchCloudTypeFromText(text: string) {
 }
 
 export const assetTypes = [
-  ["ecs", "服务器"], ["domain", "域名"], ["oss", "对象存储"], ["rds", "云数据库"], ["redis", "Redis"], ["swas", "轻量应用服务器"], ["esa", "边缘安全加速"], ["block", "块存储"], ["network", "私有网络"], ["firewall", "防火墙"], ["ip", "保留 IP"], ["loadbalancer", "负载均衡"], ["snapshot", "快照"], ["kubernetes", "Kubernetes"], ["workers", "Workers"], ["pages", "Pages"], ["tunnel", "Tunnel"],
+  ["ecs", "服务器"], ["domain", "域名"], ["oss", "对象存储"], ["rds", "云数据库"], ["redis", "Redis"], ["swas", "轻量应用服务器"], ["esa", "边缘安全加速"], ["security_group", "安全组"], ["block", "块存储"], ["network", "私有网络"], ["firewall", "防火墙"], ["ip", "保留 IP"], ["loadbalancer", "负载均衡"], ["snapshot", "快照"], ["kubernetes", "Kubernetes"], ["workers", "Workers"], ["pages", "Pages"], ["tunnel", "Tunnel"],
 ] as const;
 
 export function supportsResourceSync(account: Account) {
@@ -119,11 +123,11 @@ export function supportsResourceSync(account: Account) {
 export function providerSyncDescription(cloudType: string) {
   const descriptions: Record<string, string> = {
     cloudflare: "站点 / DNS、Workers、R2 存储桶、Pages 和 Tunnel 资产同步与管理",
-    aliyun: "ECS、域名、轻量应用服务器、RDS、Redis、OSS 和 ESA 资产同步",
+    aliyun: "ECS、域名、轻量应用服务器、RDS、Redis、OSS、ESA 和安全组资产同步",
     vultr: "云计算、DNS、对象存储、托管数据库、块存储、VPC、防火墙、保留 IP、负载均衡、快照和 Kubernetes 资产同步",
     tencent: "CVM、域名、轻量应用服务器、云数据库、Redis、对象存储和边缘安全加速资产同步",
     volcengine: "ECS、MySQL RDS、Redis、TOS 和火山 DNS 只读同步",
-    ctyun: "云主机、私有 DNS、MySQL RDS、Redis 和 ZOS 存储桶只读同步",
+    ctyun: "云主机、私有 DNS、MySQL RDS、Redis、ZOS 存储桶和安全组只读同步",
     oracle: "Compute、DNS Zone、Database DB System 及 Object Storage 存储桶只读同步",
     huawei: "按 IAM 项目和区域同步 ECS、DNS、RDS、Redis 与 OBS 存储桶",
     baidu: "BCC、云 DNS、RDS、Redis 与 BOS 存储桶只读同步",
@@ -155,8 +159,9 @@ export function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTyp
     azure: ["ecs", "domain", "rds", "redis", "oss"],
     gcp: ["ecs", "domain", "rds", "redis", "oss"],
     oracle: ["ecs", "domain", "rds", "oss"],
-    ctyun: ["ecs", "domain", "rds", "redis", "oss"],
+    ctyun: ["ecs", "domain", "rds", "redis", "oss", "security_group"],
     volcengine: ["ecs", "domain", "rds", "redis", "oss"],
+    aliyun: ["ecs", "domain", "oss", "rds", "redis", "swas", "esa", "security_group"],
     default: ["ecs", "domain", "oss", "rds", "redis", "swas", "esa"],
   };
   return assetTypes.filter(([value]) => (resourcesByProvider[account.cloud_type] || resourcesByProvider.default).includes(value));

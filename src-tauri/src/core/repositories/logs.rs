@@ -63,10 +63,11 @@ fn prune_old(conn: &Connection, now: i64) -> Result<(), String> {
     Ok(())
 }
 
-pub fn write_api(conn: &Connection, access_key_id: &str, endpoint: &str, action: &str, request: &Value, response: Option<&Value>, status: &str, message: Option<&str>, now: i64) -> Result<(), String> {
+pub fn write_api(conn: &Connection, access_key_id: &str, endpoint: &str, action: &str, request: &Value, response: Option<&Value>, status: &str, message: Option<&str>, now: i64) -> Result<Option<i64>, String> {
     let account_id: Option<i64> = conn.query_row("SELECT id FROM cloud_accounts WHERE access_key_id=?1", [access_key_id], |row| row.get(0)).optional().map_err(|error| error.to_string())?;
     conn.execute("INSERT INTO api_logs(account_id,endpoint,action,request_params,response_params,status,message,created_at) VALUES(?,?,?,?,?,?,?,?)", params![account_id, endpoint, action, log_json(request), response.map(log_json), status, message, now]).map_err(|error| error.to_string())?;
-    prune_old(conn, now)
+    prune_old(conn, now)?;
+    Ok(account_id)
 }
 
 #[cfg(test)]

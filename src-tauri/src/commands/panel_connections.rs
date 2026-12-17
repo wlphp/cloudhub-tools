@@ -52,18 +52,195 @@ fn panel_sign(api_key: &str) -> (String, String) {
     (request_time, request_token)
 }
 
-async fn panel_api_request(panel_url: &str, api_key: &str, path: &str, allow_insecure_tls: bool) -> Result<Value, String> {
+async fn panel_api_post(
+    panel_url: &str,
+    api_key: &str,
+    path: &str,
+    extra_params: &[(&str, &str)],
+    allow_insecure_tls: bool,
+    timeout_secs: u64,
+) -> Result<Value, String> {
     let (request_time, request_token) = panel_sign(api_key);
-    let mut data = BTreeMap::new(); data.insert("request_time", request_time); data.insert("request_token", request_token);
-    let client = reqwest::Client::builder().danger_accept_invalid_certs(allow_insecure_tls).build().map_err(|error| format!("创建面板客户端失败: {error}"))?;
-    let response = client.post(format!("{panel_url}{path}")).form(&data).timeout(std::time::Duration::from_secs(12)).send().await
-        .map_err(|error| if !allow_insecure_tls && error.to_string().to_lowercase().contains("certificate") { "连接面板失败：HTTPS 证书不受信任。若这是确认可信的自签名面板，请勾选“允许不受信任 HTTPS 证书”后重试。".to_string() } else { format!("连接面板失败: {error}") })?;
-    let status = response.status(); let text = response.text().await.map_err(|error| format!("读取面板响应失败: {error}"))?;
-    let data: Value = serde_json::from_str(&text).map_err(|_| if status.is_success() { "面板未返回 JSON；请确认 URL、API 密钥及 API IP 白名单".to_string() } else { format!("面板请求失败：HTTP {status}") })?;
+    let mut data = BTreeMap::new();
+    data.insert("request_time", request_time);
+    data.insert("request_token", request_token);
+    for (key, value) in extra_params {
+        data.insert(*key, (*value).to_string());
+    }
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(allow_insecure_tls)
+        .build()
+        .map_err(|error| format!("创建面板客户端失败: {error}"))?;
+    let response = client
+        .post(format!("{panel_url}{path}"))
+        .form(&data)
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .send()
+        .await
+        .map_err(|error| {
+            if !allow_insecure_tls && error.to_string().to_lowercase().contains("certificate") {
+                "连接面板失败：HTTPS 证书不受信任。若这是确认可信的自签名面板，请勾选“允许不受信任 HTTPS 证书”后重试。".to_string()
+            } else {
+                format!("连接面板失败: {error}")
+            }
+        })?;
+    let status = response.status();
+    let text = response.text().await.map_err(|error| format!("读取面板响应失败: {error}"))?;
+    let data: Value = serde_json::from_str(&text).map_err(|_| {
+        if status.is_success() {
+            "面板未返回 JSON；请确认 URL、API 密钥及 API IP 白名单".to_string()
+        } else {
+            format!("面板请求失败：HTTP {status}")
+        }
+    })?;
     if !status.is_success() || data.get("status").and_then(Value::as_bool) == Some(false) {
-        return Err(data.get("msg").or_else(|| data.get("message")).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("面板请求失败：HTTP {status}")));
+        return Err(data
+            .get("msg")
+            .or_else(|| data.get("message"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("面板请求失败：HTTP {status}")));
     }
     Ok(data)
+}
+
+async fn panel_api_request(panel_url: &str, api_key: &str, path: &str, allow_insecure_tls: bool) -> Result<Value, String> {
+    panel_api_post(panel_url, api_key, path, &[], allow_insecure_tls, 12).await
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PanelEditionInfo {
+    ov: i64,
+    label: &'static str,
+    server_id: Option<String>,
+}
+
+fn edition_label_from_ov(ov: i64) -> Option<&'static str> {
+    match ov {
+        0 => Some("免费版"),
+        1 => Some("专业版"),
+        2 => Some("企业版"),
+        _ => None,
+    }
+}
+
+fn parse_ov_value(value: Option<&Value>) -> Option<i64> {
+    let raw = match value? {
+        Value::Number(number) => number.as_i64()?,
+        Value::String(text) => text.trim().parse::<i64>().ok()?,
+        _ => return None,
+    };
+    edition_label_from_ov(raw).map(|_| raw)
+}
+
+fn edition_from_soft_list(data: &Value, now_secs: i64) -> Option<i64> {
+    let ltd = panel_number(data.get("ltd")).map(|value| value as i64);
+    let pro = panel_number(data.get("pro")).map(|value| value as i64);
+    if ltd.is_some_and(|expiry| expiry > now_secs) {
+        return Some(2);
+    }
+    if pro.is_some_and(|expiry| expiry > now_secs) {
+        return Some(1);
+    }
+    if ltd.is_some() || pro.is_some() {
+        return Some(0);
+    }
+    None
+}
+
+async fn query_bt_panel_ov(server_id: &str) -> Option<i64> {
+    let trimmed = server_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .ok()?;
+    let response = client
+        .post("https://dj.bt.cn/index/get_panel_ov")
+        .form(&[("server_id_list", trimmed)])
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let body: Value = response.json().await.ok()?;
+    if body.get("status").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    parse_ov_value(body.get("data").and_then(|map| map.get(trimmed)))
+}
+
+async fn detect_panel_edition(panel_url: &str, api_key: &str, allow_insecure_tls: bool) -> Option<PanelEditionInfo> {
+    // 参考 aaPanel/bt-client：通过 get_soft_list 读取 serverid 与本地授权字段，再向 dj.bt.cn 查询官方 ov（0 免费 / 1 专业 / 2 企业）。
+    let soft_list = panel_api_post(
+        panel_url,
+        api_key,
+        "/plugin?action=get_soft_list",
+        &[("p", "1"), ("type", "8"), ("force", "0"), ("query", ""), ("row", "1")],
+        allow_insecure_tls,
+        6,
+    )
+    .await
+    .ok()?;
+    let server_id = soft_list
+        .get("serverid")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let now_secs = Utc::now().timestamp();
+    let local_ov = edition_from_soft_list(&soft_list, now_secs);
+    let remote_ov = match server_id.as_deref() {
+        Some(id) => query_bt_panel_ov(id).await,
+        None => None,
+    };
+    let ov = match (remote_ov, local_ov) {
+        (Some(ov @ (1 | 2)), _) => Some(ov),
+        (Some(0), Some(local @ (1 | 2))) => Some(local),
+        (Some(0), _) => Some(0),
+        (None, local) => local,
+        (other, _) => other,
+    }?;
+    Some(PanelEditionInfo {
+        ov,
+        label: edition_label_from_ov(ov)?,
+        server_id,
+    })
+}
+
+fn panel_summary_with_edition(
+    data: &Value,
+    detected: Option<&PanelEditionInfo>,
+    previous_summary: Option<&Value>,
+    now_ms: i64,
+) -> Value {
+    let mut summary = panel_summary(data);
+    if let Some(obj) = summary.as_object_mut() {
+        if let Some(info) = detected {
+            obj.insert("ov".into(), json!(info.ov));
+            obj.insert("edition".into(), json!(info.label));
+            obj.insert("ov_checked_at".into(), json!(now_ms));
+            if let Some(server_id) = &info.server_id {
+                obj.insert("server_id".into(), json!(server_id));
+            }
+        } else if let Some(prev) = previous_summary {
+            for key in ["ov", "edition", "ov_checked_at", "server_id"] {
+                if let Some(value) = prev.get(key) {
+                    obj.insert(key.into(), value.clone());
+                }
+            }
+        }
+    }
+    summary
+}
+
+fn should_refresh_panel_edition(summary: &Value, now_ms: i64) -> bool {
+    let has_valid_ov = parse_ov_value(summary.get("ov")).is_some();
+    let checked_at = summary.get("ov_checked_at").and_then(Value::as_i64).unwrap_or(0);
+    !has_valid_ov || now_ms.saturating_sub(checked_at) >= 120_000
 }
 
 fn panel_field<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a Value> {
@@ -194,29 +371,47 @@ pub(crate) async fn save_panel_connection(input: PanelConnectionInput) -> Platfo
     let name = input.name.trim(); let panel_url = normalize_panel_url(&input.panel_url)?;
     if name.is_empty() { return Err("请填写面板名称".into()); }
     let existing = input.id.map(|id| panel_repository::existing_api_key(&open_db()?, id)).transpose()?.flatten();
+    let previous_summary = input.id.and_then(|id| open_db().ok().and_then(|conn| panel_repository::get(&conn, id).ok())).map(|panel| panel.summary);
     let api_key_ciphertext = match input.api_key.as_deref().map(str::trim).filter(|value| !value.is_empty()) { Some(key) => encrypt_secret(key)?, None => existing.ok_or_else(|| "首次绑定需要填写面板 API 密钥".to_string())? };
     let api_key = decrypt_secret(&api_key_ciphertext)?;
+    let now = Utc::now().timestamp_millis();
     // 保存前实时调一次面板 API 验证连通性。失败不再直接拦死：原因交回界面让用户决定，
     // 确认「仍要保存」后带 force 重新提交，面板照常入库，只是标记为未验证。
     let (summary, unverified) = match panel_api_request(&panel_url, &api_key, "/system?action=GetNetWork", input.allow_insecure_tls).await {
-        Ok(data) => (panel_summary(&data), None),
-        Err(reason) if input.force == Some(true) => (json!({}), Some(reason)),
+        Ok(data) => {
+            let detected = detect_panel_edition(&panel_url, &api_key, input.allow_insecure_tls).await;
+            (panel_summary_with_edition(&data, detected.as_ref(), previous_summary.as_ref(), now), None)
+        }
+        Err(reason) if input.force == Some(true) => (previous_summary.unwrap_or_else(|| json!({})), Some(reason)),
         Err(reason) => return Err(PlatformError { kind: "platform-error", code: "panel-probe", message: reason, retryable: false }),
     };
-    let now = Utc::now().timestamp_millis(); let conn = open_db()?;
+    let conn = open_db()?;
     Ok(panel_repository::save(&conn, &input, name, &panel_url, &api_key_ciphertext, &serde_json::to_string(&summary).map_err(|e| e.to_string())?, unverified.as_deref(), now)?)
 }
 
 #[tauri::command]
 pub(crate) async fn refresh_panel_connection(id: i64) -> PlatformResult<PanelConnection> {
-    let (panel, api_key) = load_panel_connection(id)?; let now = Utc::now().timestamp_millis(); let result = panel_api_request(&panel.panel_url, &api_key, "/system?action=GetNetWork", panel.allow_insecure_tls).await;
-    let conn = open_db()?;
-    match result { Ok(data) => {
-            panel_repository::mark_refresh_success(&conn, id, &serde_json::to_string(&panel_summary(&data)).map_err(|e| e.to_string())?, now)?;
+    let (panel, api_key) = load_panel_connection(id)?;
+    let now = Utc::now().timestamp_millis();
+    let result = panel_api_request(&panel.panel_url, &api_key, "/system?action=GetNetWork", panel.allow_insecure_tls).await;
+    match result {
+        Ok(data) => {
+            let detected = if should_refresh_panel_edition(&panel.summary, now) {
+                detect_panel_edition(&panel.panel_url, &api_key, panel.allow_insecure_tls).await
+            } else {
+                None
+            };
+            let summary = panel_summary_with_edition(&data, detected.as_ref(), Some(&panel.summary), now);
+            let conn = open_db()?;
+            panel_repository::mark_refresh_success(&conn, id, &serde_json::to_string(&summary).map_err(|e| e.to_string())?, now)?;
+            Ok(panel_repository::get(&conn, id)?)
         }
-        Err(error) => { panel_repository::mark_refresh_failure(&conn, id, &error, now)?; }
+        Err(error) => {
+            let conn = open_db()?;
+            panel_repository::mark_refresh_failure(&conn, id, &error, now)?;
+            Ok(panel_repository::get(&conn, id)?)
+        }
     }
-    Ok(panel_repository::get(&conn, id)?)
 }
 
 #[tauri::command]
@@ -291,7 +486,11 @@ pub(crate) fn import_panel_connections(panels: Vec<ImportPanelConnection>) -> Pl
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_panel_url;
+    use super::{
+        edition_from_soft_list, edition_label_from_ov, normalize_panel_url,
+        panel_summary_with_edition, parse_ov_value, should_refresh_panel_edition, PanelEditionInfo,
+    };
+    use serde_json::json;
 
     #[test]
     fn keeps_panel_entrance_paths_intact() {
@@ -313,5 +512,44 @@ mod tests {
         assert!(normalize_panel_url("ftp://host/entry").is_err());
         assert!(normalize_panel_url("panel.example.com/entry").is_err());
         assert!(normalize_panel_url("https:///entry").is_err());
+    }
+
+    #[test]
+    fn resolves_panel_edition_from_ov_and_soft_list() {
+        assert_eq!(edition_label_from_ov(0), Some("免费版"));
+        assert_eq!(edition_label_from_ov(1), Some("专业版"));
+        assert_eq!(edition_label_from_ov(2), Some("企业版"));
+        assert_eq!(edition_label_from_ov(9), None);
+
+        assert_eq!(parse_ov_value(Some(&json!(1))), Some(1));
+        assert_eq!(parse_ov_value(Some(&json!("2"))), Some(2));
+        assert_eq!(parse_ov_value(Some(&json!(-1))), None);
+
+        let now = 1_800_000_000;
+        assert_eq!(edition_from_soft_list(&json!({ "ltd": now + 1000, "pro": now + 500 }), now), Some(2));
+        assert_eq!(edition_from_soft_list(&json!({ "ltd": -1, "pro": now + 500 }), now), Some(1));
+        assert_eq!(edition_from_soft_list(&json!({ "ltd": -1, "pro": -1 }), now), Some(0));
+        assert_eq!(edition_from_soft_list(&json!({ "serverid": "abc" }), now), None);
+    }
+
+    #[test]
+    fn summary_updates_or_preserves_panel_edition() {
+        let metrics = json!({ "version": "13.2.0" });
+        let pro = PanelEditionInfo {
+            ov: 1,
+            label: "专业版",
+            server_id: Some("srv-1".into()),
+        };
+        let first = panel_summary_with_edition(&metrics, Some(&pro), None, 10_000);
+        assert_eq!(first.get("ov"), Some(&json!(1)));
+        assert_eq!(first.get("edition"), Some(&json!("专业版")));
+        assert_eq!(first.get("server_id"), Some(&json!("srv-1")));
+        assert!(!should_refresh_panel_edition(&first, 50_000));
+        assert!(should_refresh_panel_edition(&first, 200_000));
+
+        // 临时探测失败时保留上一次已识别的版本信息
+        let preserved = panel_summary_with_edition(&metrics, None, Some(&first), 200_000);
+        assert_eq!(preserved.get("ov"), Some(&json!(1)));
+        assert_eq!(preserved.get("edition"), Some(&json!("专业版")));
     }
 }

@@ -21,6 +21,21 @@ export function firstAddress(value: unknown): string {
   return String(value || "").trim();
 }
 
+export function extractAddresses(value: unknown): string[] {
+  if (value === null || value === undefined || value === "") return [];
+  if (Array.isArray(value)) return value.flatMap(extractAddresses);
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if ("IpAddress" in record) return extractAddresses(record.IpAddress);
+    if ("Address" in record) return extractAddresses(record.Address);
+    return Object.values(record).flatMap(extractAddresses);
+  }
+  return String(value)
+    .split(/[\s,，、;；]+/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0 && item !== "-");
+}
+
 export function remotePlatformFromPayload(payload: Record<string, unknown>): "linux" | "windows" {
   const system = [payload.OSName, payload.OSType, payload.ImageName, payload.ImageId, payload.Platform, payload.SystemType]
     .map(displayValue)

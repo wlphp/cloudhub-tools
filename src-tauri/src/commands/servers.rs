@@ -287,7 +287,7 @@ fn light_firewall_rule_input(ip_protocol: String, port_range: String, source_cid
     if !matches!(protocol.as_str(), "tcp" | "udp") && !special { return Err("当前轻量服务器接口不支持此协议".into()); }
     if special {
         if port_range != "-1/-1" { return Err("ICMP/ALL 协议的端口范围必须为 ALL".into()); }
-        if source_cidr_ip.is_empty() || !source_cidr_ip.contains('/') { return Err("来源地址必须是 CIDR，例如 0.0.0.0/0".into()); }
+        if source_cidr_ip.is_empty() { return Err("请填写来源地址".into()); }
         let ipv6_source = source_cidr_ip.split('/').next().is_some_and(|address| address.contains(':'));
         if (protocol == "icmp" && ipv6_source) || (protocol == "icmpv6" && !ipv6_source) { return Err("ICMP 仅支持 IPv4，ICMPv6 仅支持 IPv6 来源".into()); }
         return Ok((protocol, port_range, source_cidr_ip, description.unwrap_or_default().trim().to_string()));
@@ -296,7 +296,7 @@ fn light_firewall_rule_input(ip_protocol: String, port_range: String, source_cid
     let start = parts[0].parse::<u16>().ok();
     let end = parts[1].parse::<u16>().ok();
     if start.is_none() || end.is_none() || start.unwrap() == 0 || end.unwrap() < start.unwrap() { return Err("端口范围必须在 1 到 65535 之间".into()); }
-    if source_cidr_ip.is_empty() || !source_cidr_ip.contains('/') { return Err("来源地址必须是 CIDR，例如 0.0.0.0/0".into()); }
+    if source_cidr_ip.is_empty() { return Err("请填写来源地址".into()); }
     Ok((protocol, port_range, source_cidr_ip, description.unwrap_or_default().trim().to_string()))
 }
 

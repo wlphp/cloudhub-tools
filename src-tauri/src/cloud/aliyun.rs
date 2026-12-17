@@ -84,7 +84,7 @@ fn security_group_source_param(source: &str) -> Result<(&'static str, String), S
     if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) { return Err("安全组规则来源无效".into()); }
     if value.starts_with("sg-") && value.len() > 3 && value[3..].bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'-' || ch == b'_') { return Ok(("SourceGroupId", value.to_string())); }
     if value.starts_with("pl-") && value.len() > 3 && value[3..].bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'-' || ch == b'_') { return Ok(("SourcePrefixListId", value.to_string())); }
-    let (ip, mask) = value.split_once('/').ok_or("来源地址必须是 CIDR，例如 0.0.0.0/0")?;
+    let (ip, mask) = value.split_once('/').unwrap_or_else(|| (value, if value.contains(':') { "128" } else { "32" }));
     let address = ip.parse::<std::net::IpAddr>().map_err(|_| "来源地址必须是有效的 CIDR".to_string())?;
     let max_prefix = if address.is_ipv4() { 32 } else { 128 };
     let prefix = mask.parse::<u8>().map_err(|_| "来源地址 CIDR 前缀无效".to_string())?;
@@ -836,6 +836,19 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: 
         "domain" => { let registration = request("domain.aliyuncs.com", "2018-01-29", "QueryDomainList", [("PageNum".into(), "1".into()), ("PageSize".into(), "100".into())].into_iter().collect(), access_key_id, access_key_secret).await; let dns = request("alidns.aliyuncs.com", "2015-01-09", "DescribeDomains", [("PageNumber".into(), "1".into()), ("PageSize".into(), "20".into())].into_iter().collect(), access_key_id, access_key_secret).await; let registration_failed = registration.is_err(); let dns_failed = dns.is_err(); let mut merged = std::collections::BTreeMap::new(); if let Ok(data) = registration { for item in crate::array_at(&data, &["Data", "Domain"]) { if let Some(name) = item.get("DomainName").and_then(Value::as_str) { merged.insert(name.to_lowercase(), item.clone()); } } } if let Ok(data) = dns { for item in crate::array_at(&data, &["Domains", "Domain"]) { if let Some(name) = item.get("DomainName").and_then(Value::as_str) { let entry = merged.entry(name.to_lowercase()).or_insert_with(|| json!({"DomainName": name})); if let (Some(target), Some(source)) = (entry.as_object_mut(), item.as_object()) { target.extend(source.clone()); target.insert("RecordCount".into(), item.get("RecordCount").cloned().unwrap_or(json!(0))); } } } } items.extend(merged.into_values()); if items.is_empty() && registration_failed && dns_failed { errors.push("域名注册和 DNS 接口均请求失败".into()); } },
         "esa" => match esa_request("ListSites", [("PageNumber".into(), "1".into()), ("PageSize".into(), "100".into())].into_iter().collect(), "GET", access_key_id, access_key_secret).await { Ok(data) => items.extend(crate::array_at(&data, &["Sites"]).into_iter().cloned()), Err(e) => errors.push(e) },
         "oss" => match oss_buckets(access_key_id, access_key_secret).await { Ok(values) => items.extend(values), Err(e) => errors.push(e) },
+        "security_group" => match list_security_groups(id, "", "", None).await {
+            Ok(data) => {
+                for mut item in crate::array_at(&data, &["groups"]).into_iter().cloned() {
+                    if let Value::Object(object) = &mut item {
+                        if let Some(region) = object.get("RegionId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
+                            object.entry("_region_id".to_string()).or_insert_with(|| json!(region));
+                        }
+                    }
+                    items.push(item);
+                }
+            }
+            Err(e) => errors.push(e),
+        },
         other => errors.push(format!("暂不支持资源类型: {other}")),
     }
     ResourceResponse { resource_type: resource_type.into(), items, errors, fetched_at: now }

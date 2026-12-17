@@ -1,10 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, RefreshCw, Search, Shield, X } from "lucide-react";
-import { platformErrorMessage } from "../../platform/api";
-import { serversClient } from "../../platform/clients";
+import { platformErrorMessage, runningInTauri } from "../../platform/api";
+import { resourcesClient, serversClient } from "../../platform/clients";
 import { SharedDialog } from "../../shared/SharedDialog";
+import { formatAssetDate } from "../../shared/utils/display";
 import type { Account, LocalAsset } from "../../shared/types";
 import { SecurityGroupDialog } from "./SecurityDialogs";
+
+const SECURITY_GROUP_SYNCED_AT_KEY = "cloudhub.account-security-group-synced-at";
+
+export function readAccountSecurityGroupSyncedAt(accountId: number): number | null {
+  try {
+    const raw = window.localStorage.getItem(SECURITY_GROUP_SYNCED_AT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const value = Number(parsed[String(accountId)]);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function markAccountSecurityGroupSynced(accountId: number, timestamp = Date.now()) {
+  try {
+    const raw = window.localStorage.getItem(SECURITY_GROUP_SYNCED_AT_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    parsed[String(accountId)] = timestamp;
+    window.localStorage.setItem(SECURITY_GROUP_SYNCED_AT_KEY, JSON.stringify(parsed));
+  } catch {
+    // 忽略本地存储写入失败
+  }
+}
 
 export function accountSecurityGroupDefaultRegions(
   assets: LocalAsset[],
@@ -95,9 +121,13 @@ interface AccountSecurityGroupItem {
 interface AccountSecurityGroupsDialogProps {
   account: Account;
   defaultRegions?: string[];
+  /** 本地 SQLite 中缓存的安全组资产列表 */
+  cachedAssets?: LocalAsset[];
   /** 本地缓存 ECS 实例按安全组 ID 聚合的关联主机名称列表 */
   linkedInstancesByGroup?: Record<string, string[]>;
   onCountChange?: (count: number) => void;
+  /** 手动刷新写入本地缓存后通知父级重新加载本地资产 */
+  onSynced?: () => Promise<void> | void;
   onClose: () => void;
   onConfirm: (message: string) => Promise<boolean>;
   onNotice: (message: string) => void;
@@ -113,29 +143,100 @@ const formatCreateTime = (value: string) => {
   return value;
 };
 
+function normalizeSecurityGroupList(rawList: Record<string, unknown>[]): AccountSecurityGroupItem[] {
+  const seen = new Set<string>();
+  return rawList
+    .map((raw) => {
+      const countRaw = raw.InstanceCount;
+      const count =
+        typeof countRaw === "number" && Number.isFinite(countRaw) ? countRaw : null;
+      return {
+        SecurityGroupId: text(raw.SecurityGroupId),
+        SecurityGroupName: text(raw.SecurityGroupName || raw.SecurityGroupId),
+        Description: text(raw.Description),
+        VpcId: text(raw.VpcId),
+        RegionId: text(raw.RegionId || raw._region_id),
+        CreateTime: text(raw.CreateTime),
+        ProjectId: text(raw.ProjectId || "default"),
+        InstanceCount: count,
+      };
+    })
+    .filter((item) => {
+      const key = `${item.RegionId}:${item.SecurityGroupId}`;
+      if (!item.SecurityGroupId || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function groupsFromLocalAssets(assets: LocalAsset[]): { list: AccountSecurityGroupItem[]; fetchedAt: number | null } {
+  let latest: number | null = null;
+  const rows = assets.map((asset) => {
+    if (typeof asset.fetched_at === "number" && Number.isFinite(asset.fetched_at)) {
+      latest = latest === null ? asset.fetched_at : Math.max(latest, asset.fetched_at);
+    }
+    const payload = (asset.payload && typeof asset.payload === "object" ? asset.payload : {}) as Record<string, unknown>;
+    return {
+      ...payload,
+      RegionId: payload.RegionId || payload._region_id || asset.region_id || "",
+    };
+  });
+  return { list: normalizeSecurityGroupList(rows), fetchedAt: latest };
+}
+
 export function AccountSecurityGroupsDialog({
   account,
   defaultRegions = [],
+  cachedAssets,
   linkedInstancesByGroup = {},
   onCountChange,
+  onSynced,
   onClose,
   onConfirm,
   onNotice,
 }: AccountSecurityGroupsDialogProps) {
-  const [groups, setGroups] = useState<AccountSecurityGroupItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = useMemo(
+    () => (cachedAssets ? groupsFromLocalAssets(cachedAssets) : { list: [], fetchedAt: null }),
+    [cachedAssets],
+  );
+  const [groups, setGroups] = useState<AccountSecurityGroupItem[]>(() => initialCache.list);
+  const [cachedAt, setCachedAt] = useState<number | null>(() => initialCache.fetchedAt ?? readAccountSecurityGroupSyncedAt(account.id));
+  const [dataSource, setDataSource] = useState<"cache" | "live">("cache");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [keyword, setKeyword] = useState("");
   const [regionFilter, setRegionFilter] = useState("all");
   const [activeGroup, setActiveGroup] = useState<AccountSecurityGroupItem | null>(null);
+  const initializedAccountRef = useRef<number | null>(null);
 
   const provider = account.cloud_type === "aliyun" ? "aliyun" : "ctyun";
   const regionKey = defaultRegions.join(",");
 
-  const loadGroups = useCallback(async () => {
+  const loadGroupsFromCloud = useCallback(async (manualRefresh: boolean) => {
     setLoading(true);
     setError("");
     try {
+      if (runningInTauri) {
+        const syncResult = await resourcesClient.sync(account.id, ["security_group"]);
+        const localRows = await resourcesClient.listLocal({ accountId: account.id, resourceType: "security_group" });
+        const { list, fetchedAt } = groupsFromLocalAssets(localRows);
+        const now = fetchedAt ?? Date.now();
+        setGroups(list);
+        setCachedAt(now);
+        setDataSource("live");
+        if (syncResult.errors.length === 0) {
+          markAccountSecurityGroupSynced(account.id, now);
+        } else {
+          setError(syncResult.errors.join("；"));
+        }
+        onCountChange?.(list.length);
+        await onSynced?.();
+        if (manualRefresh && syncResult.errors.length === 0) {
+          onNotice(`已实时同步 ${list.length} 个安全组并更新本地缓存`);
+        }
+        return;
+      }
+
       const targetRegions = regionKey ? regionKey.split(",").filter(Boolean) : [""];
       const responses = await Promise.all(
         targetRegions.map((reg) =>
@@ -149,42 +250,67 @@ export function AccountSecurityGroupsDialog({
           }),
         ),
       );
-      const rawList = responses.flatMap((res) => res.groups || []);
-      const seen = new Set<string>();
-      const list = rawList
-        .map((raw) => {
-          const countRaw = raw.InstanceCount;
-          const count =
-            typeof countRaw === "number" && Number.isFinite(countRaw) ? countRaw : null;
-          return {
-            SecurityGroupId: text(raw.SecurityGroupId),
-            SecurityGroupName: text(raw.SecurityGroupName || raw.SecurityGroupId),
-            Description: text(raw.Description),
-            VpcId: text(raw.VpcId),
-            RegionId: text(raw.RegionId),
-            CreateTime: text(raw.CreateTime),
-            ProjectId: text(raw.ProjectId || "default"),
-            InstanceCount: count,
-          };
-        })
-        .filter((item) => {
-          const key = `${item.RegionId}:${item.SecurityGroupId}`;
-          if (!item.SecurityGroupId || seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
+      const list = normalizeSecurityGroupList(responses.flatMap((res) => res.groups || []));
+      const now = Date.now();
       setGroups(list);
+      setCachedAt(now);
+      setDataSource("live");
+      markAccountSecurityGroupSynced(account.id, now);
       onCountChange?.(list.length);
     } catch (reason) {
       setError(platformErrorMessage(reason, "获取安全组列表失败"));
     } finally {
       setLoading(false);
     }
-  }, [account.id, provider, regionKey, onCountChange]);
+  }, [account.id, onCountChange, onNotice, onSynced, provider, regionKey]);
 
   useEffect(() => {
-    void loadGroups();
-  }, [loadGroups]);
+    if (cachedAssets === undefined) return;
+    const { list, fetchedAt } = groupsFromLocalAssets(cachedAssets);
+    if (list.length > 0 || fetchedAt !== null) {
+      setGroups(list);
+      if (fetchedAt !== null) {
+        setCachedAt(fetchedAt);
+        markAccountSecurityGroupSynced(account.id, fetchedAt);
+      }
+      onCountChange?.(list.length);
+    }
+  }, [account.id, cachedAssets, onCountChange]);
+
+  useEffect(() => {
+    if (initializedAccountRef.current === account.id) return;
+    initializedAccountRef.current = account.id;
+    let cancelled = false;
+    const init = async () => {
+      // 优先展示本地 SQLite 缓存，避免每次打开重复拉取云端 API。
+      let localList = initialCache.list;
+      let localTime = initialCache.fetchedAt ?? readAccountSecurityGroupSyncedAt(account.id);
+      if (localList.length === 0 && cachedAssets === undefined) {
+        try {
+          const rows = await resourcesClient.listLocal({ accountId: account.id, resourceType: "security_group" });
+          if (cancelled) return;
+          const parsed = groupsFromLocalAssets(rows);
+          localList = parsed.list;
+          localTime = parsed.fetchedAt ?? localTime;
+        } catch {
+          // 忽略缓存读取异常，回退实时拉取
+        }
+      }
+      if (cancelled) return;
+      if (localList.length > 0 || localTime !== null) {
+        setGroups(localList);
+        setCachedAt(localTime);
+        setDataSource("cache");
+        onCountChange?.(localList.length);
+        return;
+      }
+      await loadGroupsFromCloud(false);
+    };
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [account.id, cachedAssets, initialCache.fetchedAt, initialCache.list, loadGroupsFromCloud, onCountChange]);
 
   const regions = useMemo(() => {
     const seen = new Set<string>();
@@ -237,19 +363,31 @@ export function AccountSecurityGroupsDialog({
             type="button"
             className="secondary"
             disabled={loading}
-            onClick={() => void loadGroups()}
+            onClick={() => void loadGroupsFromCloud(true)}
+            title="从云端实时拉取最新安全组并更新本地缓存"
           >
             <RefreshCw size={13} className={loading ? "spin" : ""} aria-hidden="true" />
-            刷新
+            {loading ? "拉取中…" : "实时拉取"}
           </button>
         }
       >
         <div className="account-sg-panel">
           <div className="account-sg-toolbar">
-            <span className="account-sg-count">
-              共 <strong>{filteredGroups.length}</strong>
-              {keyword.trim() || regionFilter !== "all" ? ` / ${groups.length}` : ""} 个安全组
-            </span>
+            <div className="account-sg-summary">
+              <span className="account-sg-count">
+                共 <strong>{filteredGroups.length}</strong>
+                {keyword.trim() || regionFilter !== "all" ? ` / ${groups.length}` : ""} 个安全组
+              </span>
+              <span className="account-sg-cache-note">
+                {loading
+                  ? "正在同步云端安全组…"
+                  : dataSource === "live"
+                    ? `已实时同步并缓存${cachedAt ? ` · ${formatAssetDate(cachedAt)}` : ""}`
+                    : cachedAt
+                      ? `本地缓存 · 更新于 ${formatAssetDate(cachedAt)}`
+                      : "本地缓存"}
+              </span>
+            </div>
             <div className="account-sg-toolbar-right">
               {regions.length > 1 ? (
                 <select

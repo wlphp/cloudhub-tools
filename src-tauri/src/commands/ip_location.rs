@@ -934,8 +934,147 @@ pub(crate) async fn probe_ip_channels(ip: String) -> PlatformResult<IpChannelRep
     })
 }
 
+#[cfg(target_os = "windows")]
+fn try_launch_fallback_browser(target: &str) -> Result<(), String> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    for env_key in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+        if let Some(base) = std::env::var_os(env_key) {
+            candidates.push(std::path::PathBuf::from(base).join("Microsoft/Edge/Application/msedge.exe"));
+        }
+    }
+    for edge in candidates {
+        if !edge.is_file() {
+            continue;
+        }
+        let Ok(mut child) = std::process::Command::new(&edge).arg(target).spawn() else {
+            continue;
+        };
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if status.success() {
+                        return Ok(());
+                    }
+                    break;
+                }
+                Ok(None) => return Ok(()),
+                Err(_) => break,
+            }
+        }
+    }
+    Err("无法唤起备用浏览器".into())
+}
+
+#[cfg(target_os = "windows")]
+fn open_external_url_windows(target: &str) -> PlatformResult<()> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    #[repr(C)]
+    struct ShellExecuteInfoW {
+        cb_size: u32,
+        f_mask: u32,
+        hwnd: HWND,
+        lp_verb: *const u16,
+        lp_file: *const u16,
+        lp_parameters: *const u16,
+        lp_directory: *const u16,
+        n_show: i32,
+        h_inst_app: *mut core::ffi::c_void,
+        lp_id_list: *mut core::ffi::c_void,
+        lp_class: *const u16,
+        hkey_class: *mut core::ffi::c_void,
+        dw_hot_key: u32,
+        h_icon_or_monitor: *mut core::ffi::c_void,
+        h_process: HANDLE,
+    }
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteExW(p_exec_info: *mut ShellExecuteInfoW) -> i32;
+    }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoInitializeEx(pv_reserved: *mut core::ffi::c_void, dw_coinit: u32) -> i32;
+        fn CoUninitialize();
+    }
+
+    let hr = unsafe { CoInitializeEx(std::ptr::null_mut(), 0x2 | 0x4) };
+    let com_initialized = hr == 0 || hr == 1;
+
+    let verb: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+    let file: Vec<u16> = OsStr::new(target).encode_wide().chain(Some(0)).collect();
+    let mut info = ShellExecuteInfoW {
+        cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+        f_mask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
+        hwnd: std::ptr::null_mut(),
+        lp_verb: verb.as_ptr(),
+        lp_file: file.as_ptr(),
+        lp_parameters: std::ptr::null(),
+        lp_directory: std::ptr::null(),
+        n_show: SW_SHOWNORMAL,
+        h_inst_app: std::ptr::null_mut(),
+        lp_id_list: std::ptr::null_mut(),
+        lp_class: std::ptr::null(),
+        hkey_class: std::ptr::null_mut(),
+        dw_hot_key: 0,
+        h_icon_or_monitor: std::ptr::null_mut(),
+        h_process: std::ptr::null_mut(),
+    };
+
+    let ok = unsafe { ShellExecuteExW(&mut info) } != 0;
+    let mut browser_exit_code: Option<u32> = None;
+    let launched = if ok {
+        if info.h_process.is_null() {
+            true
+        } else {
+            let wait = unsafe { WaitForSingleObject(info.h_process, 1200) };
+            let result = if wait == WAIT_OBJECT_0 {
+                let mut code: u32 = 0;
+                let got = unsafe { GetExitCodeProcess(info.h_process, &mut code) } != 0;
+                if got && code != 0 {
+                    browser_exit_code = Some(code);
+                    false
+                } else {
+                    true
+                }
+            } else {
+                wait == WAIT_TIMEOUT
+            };
+            unsafe { CloseHandle(info.h_process) };
+            result
+        }
+    } else {
+        false
+    };
+
+    if com_initialized {
+        unsafe { CoUninitialize() };
+    }
+
+    if launched {
+        return Ok(());
+    }
+
+    if try_launch_fallback_browser(target).is_ok() {
+        return Ok(());
+    }
+
+    if let Some(code) = browser_exit_code {
+        return Err(format!("默认浏览器未能打开链接（退出码 {code}，可能因浏览器与当前程序权限级别不一致导致）；请复制链接在浏览器中打开").into());
+    }
+
+    tauri_plugin_opener::open_url(target, None::<&str>)
+        .map_err(|error| format!("打开外部链接失败: {error}").into())
+}
+
 #[tauri::command]
-pub(crate) fn open_external_url(url: String) -> PlatformResult<()> {
+pub(crate) async fn open_external_url(url: String) -> PlatformResult<()> {
     let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "无效的链接地址")?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("仅支持打开 http 或 https 链接".into());
@@ -943,36 +1082,18 @@ pub(crate) fn open_external_url(url: String) -> PlatformResult<()> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("链接不能包含认证信息".into());
     }
-    let target = parsed.as_str();
+    let target = parsed.as_str().to_string();
 
     #[cfg(target_os = "windows")]
     {
-        use std::ffi::OsStr;
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-
-        let verb: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
-        let file: Vec<u16> = OsStr::new(target).encode_wide().chain(Some(0)).collect();
-        let result = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                1,
-            )
-        };
-        if (result as isize) > 32 {
-            return Ok(());
-        }
-        tauri_plugin_opener::open_url(target, None::<&str>)
-            .map_err(|error| format!("打开外部链接失败: {error}").into())
+        tauri::async_runtime::spawn_blocking(move || open_external_url_windows(&target))
+            .await
+            .map_err(|error| format!("打开外部链接任务异常: {error}"))?
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        tauri_plugin_opener::open_url(target, None::<&str>)
+        tauri_plugin_opener::open_url(&target, None::<&str>)
             .map_err(|error| format!("打开外部链接失败: {error}").into())
     }
 }

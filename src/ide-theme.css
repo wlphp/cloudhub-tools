@@ -2118,52 +2118,373 @@
 
 /* Panel bind/edit dialog. The portal is mounted under body, so the class is
    intentionally unscoped by .ide-theme while still staying panel-specific. */
+.shared-content-dialog.panel-bind-modal.panel-bind-modal,
 .modal-backdrop .panel-bind-modal {
-  width: min(620px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 32px));
   border-color: var(--jb-border-strong) !important;
-  border-radius: 5px !important;
+  border-radius: 6px !important;
   background: var(--jb-surface) !important;
 }
 .modal-backdrop .panel-bind-modal .modal-head {
-  min-height: 58px;
-  padding: 14px 16px 12px;
+  min-height: 46px;
+  padding: 10px 14px;
   border-bottom-color: var(--jb-border) !important;
   background: var(--jb-surface-2) !important;
 }
 .modal-backdrop .panel-bind-modal .modal-head h2 {
-  margin-top: 3px;
+  margin-top: 2px;
   color: var(--jb-text);
-  font-size: 16px;
+  font-size: 15px;
 }
-.modal-backdrop .panel-bind-modal > label,
-.modal-backdrop .panel-bind-modal > .form-grid,
-.modal-backdrop .panel-bind-modal > .panel-monitor-toggle {
-  margin-left: 16px;
-  margin-right: 16px;
+.modal-backdrop .panel-bind-modal .modal-body {
+  padding: 12px 14px;
 }
-.modal-backdrop .panel-bind-modal > label {
-  margin-top: 13px;
+.modal-backdrop .panel-bind-modal .modal-body > label,
+.modal-backdrop .panel-bind-modal .modal-body > .form-grid,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-modal-tabs-bar,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-modal-mode-tabs,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-modal-top-bar,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-modal-inline-hint,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-bind-checks-grid,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-bind-disclosure,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-install-auth-choice,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-install-terminal-toggle,
+.modal-backdrop .panel-bind-modal .modal-body > .panel-install-error {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+.modal-backdrop .panel-bind-modal .modal-body label {
+  margin-top: 8px;
   color: var(--jb-muted);
   font-size: 12px;
 }
-.modal-backdrop .panel-bind-modal .panel-ssh-section {
-  min-width: 0;
-  margin: 14px 16px 0;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--jb-border);
-  border-radius: 4px;
+.modal-backdrop .panel-bind-modal .modal-body .form-grid {
+  gap: 10px;
+  margin-top: 8px;
 }
-.modal-backdrop .panel-bind-modal .panel-ssh-section legend {
-  padding: 0 5px;
-  color: var(--jb-text);
+.modal-backdrop .panel-bind-modal .modal-body .form-grid > label {
+  margin-top: 0;
+}
+.modal-backdrop .panel-bind-modal .modal-body label input:not([type="checkbox"]):not([type="radio"]),
+.modal-backdrop .panel-bind-modal .modal-body label select {
+  height: 34px;
+  min-height: 34px;
+  margin-top: 4px;
+  padding: 0 9px;
+  border-radius: 4px;
   font-size: 12px;
+}
+.modal-backdrop .panel-bind-modal .modal-body .secret-field {
+  margin-top: 4px;
+}
+.modal-backdrop .panel-bind-modal .modal-body .secret-field > input {
+  height: 34px;
+  min-height: 34px;
+  margin-top: 0;
+  padding: 0 34px 0 9px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.modal-backdrop .panel-bind-modal .modal-body .secret-field > textarea {
+  min-height: 66px;
+  margin-top: 0;
+  padding: 7px 34px 7px 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.modal-backdrop .panel-bind-modal .modal-body .secret-field-eye {
+  height: 34px;
+}
+.modal-backdrop .panel-bind-modal .panel-url-field {
+  margin-top: 4px;
+  gap: 6px;
+}
+.modal-backdrop .panel-bind-modal .panel-url-field > input {
+  margin-top: 0 !important;
+}
+.modal-backdrop .panel-bind-modal .panel-url-field > button {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-tabs-bar {
+  position: sticky;
+  top: -12px;
+  z-index: 4;
+  margin: -12px 0 8px;
+  padding: 12px 0 6px;
+  background: var(--jb-surface);
+}
+.modal-backdrop .panel-bind-modal .panel-modal-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-bg);
+  overflow: hidden;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-mode-tabs button {
+  appearance: none;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--jb-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-mode-tabs button + button {
+  border-left: 1px solid var(--jb-border-strong);
+}
+.modal-backdrop .panel-bind-modal .panel-modal-mode-tabs button:hover:not(.active):not(:disabled) {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+.modal-backdrop .panel-bind-modal .panel-modal-mode-tabs button.active {
+  background: var(--jb-accent);
+  color: #ffffff;
   font-weight: 600;
 }
+.modal-backdrop .panel-bind-modal .panel-modal-mode-tabs button:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: -2px;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 4px;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-top-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-top-bar .ai-assist-button {
+  flex: 0 0 auto;
+  height: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.panel-page-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.panel-page-title-row h1 {
+  margin: 0;
+}
+.panel-bt-official-btn,
+.modal-backdrop .panel-bind-modal .panel-bt-official-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 55%, var(--jb-border));
+  border-radius: 4px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.panel-bt-official-btn:hover,
+.modal-backdrop .panel-bind-modal .panel-bt-official-btn:hover {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #ffffff;
+}
+.panel-bt-official-btn:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: 2px;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-inline-hint {
+  margin: 0 0 4px;
+  color: var(--jb-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.modal-backdrop .panel-bind-modal .panel-modal-top-bar .panel-modal-inline-hint {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.modal-backdrop .panel-bind-modal .panel-bind-name-grid {
+  grid-template-columns: minmax(0, 1.55fr) minmax(136px, 0.9fr);
+}
+.modal-backdrop .panel-bind-modal .panel-bind-meta-grid {
+  grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr);
+}
+.modal-backdrop .panel-bind-modal .panel-bind-checks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 !important;
+  padding: 7px 9px;
+  border: 1px solid var(--jb-border);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+  cursor: pointer;
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle.is-warning {
+  border-color: color-mix(in srgb, var(--jb-warning, #d7b46a) 35%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-warning, #d7b46a) 7%, var(--jb-surface));
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle input {
+  width: 14px !important;
+  height: 14px !important;
+  margin: 2px 0 0 !important;
+  flex: 0 0 auto;
+  accent-color: var(--jb-accent-strong);
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle.is-warning input {
+  accent-color: var(--jb-warning, #d7b46a);
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle strong,
+.modal-backdrop .panel-bind-modal .panel-compact-toggle small {
+  display: block;
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle strong {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.modal-backdrop .panel-bind-modal .panel-compact-toggle small {
+  margin-top: 2px;
+  color: var(--jb-muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.modal-backdrop .panel-bind-modal .panel-bind-disclosure {
+  margin-top: 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+}
+.modal-backdrop .panel-bind-modal .panel-bind-disclosure > summary {
+  padding: 7px 10px;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.modal-backdrop .panel-bind-modal .panel-bind-disclosure > summary:hover {
+  color: var(--jb-text);
+}
+.modal-backdrop .panel-bind-modal .panel-bind-disclosure[open] > summary {
+  border-bottom: 1px solid var(--jb-border);
+  color: var(--jb-text);
+}
+.modal-backdrop .panel-bind-modal .panel-install-command {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 54px;
+  margin-top: 4px;
+  padding: 7px 9px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-bg);
+  color: var(--jb-text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+.modal-backdrop .panel-bind-modal .panel-install-command:focus {
+  border-color: var(--jb-accent);
+  box-shadow: 0 0 0 2px var(--jb-accent-soft);
+}
+.modal-backdrop .panel-bind-modal .panel-install-host-grid {
+  grid-template-columns: minmax(0, 1.6fr) 82px minmax(92px, 0.85fr);
+}
+.modal-backdrop .panel-bind-modal .panel-install-auth-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  color: var(--jb-muted);
+  font-size: 12px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-auth-choice > span {
+  flex: 0 0 auto;
+  width: auto;
+  text-align: left;
+}
+.modal-backdrop .panel-bind-modal .panel-install-auth-choice .ssh-segmented button {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 11px !important;
+  font-size: 11.5px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-terminal-toggle {
+  margin-top: 9px !important;
+}
+.modal-backdrop .panel-bind-modal .panel-install-error {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--jb-danger) 45%, var(--jb-border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--jb-danger) 12%, var(--jb-surface));
+  color: var(--jb-danger);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+@media (max-width: 560px) {
+  .modal-backdrop .panel-bind-modal .panel-install-host-grid,
+  .modal-backdrop .panel-bind-modal .panel-bind-name-grid,
+  .modal-backdrop .panel-bind-modal .panel-bind-meta-grid,
+  .modal-backdrop .panel-bind-modal .panel-bind-checks-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.modal-backdrop .panel-bind-modal .panel-ssh-section {
+  min-width: 0;
+  margin: 0;
+  padding: 9px 10px 10px;
+  border: 0;
+}
 .modal-backdrop .panel-bind-modal .panel-ssh-section p {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   color: var(--jb-subtle);
   font-size: 11px;
-  line-height: 1.6;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .modal-backdrop .panel-bind-modal .panel-ssh-section label {
@@ -2171,20 +2492,20 @@
   color: var(--jb-muted);
   font-size: 12px;
 }
-.modal-backdrop .panel-bind-modal .panel-ssh-section > label { margin-top: 10px; }
+.modal-backdrop .panel-bind-modal .panel-ssh-section > label { margin-top: 8px; }
 @media (max-width: 480px) {
   .modal-backdrop .panel-bind-modal .panel-ssh-section .form-grid { grid-template-columns: 1fr; }
 }
 .modal-backdrop .panel-bind-modal .panel-auth-static {
   height: 34px;
-  margin-top: 6px;
-  padding: 0 9px;
+  margin-top: 4px;
+  padding: 0 8px;
   border-color: var(--jb-border);
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--jb-surface-2);
 }
 .modal-backdrop .panel-bind-modal .panel-auth-static span {
-  padding: 3px 7px;
+  padding: 2px 6px;
   border: 1px solid var(--jb-accent);
   border-radius: 3px;
   background: var(--jb-accent-soft);
@@ -2194,37 +2515,18 @@
 .modal-backdrop .panel-bind-modal .panel-auth-static small {
   color: var(--jb-subtle);
   font-size: 11px;
-}
-.modal-backdrop .panel-bind-modal .panel-insecure-tls {
-  margin: 13px 16px 0;
-  padding: 9px 10px;
-  border-color: #6f5b37;
-  border-radius: 3px;
-  background: #332d22;
-  color: var(--jb-yellow);
-}
-.modal-backdrop .panel-bind-modal .panel-insecure-tls small {
-  color: #c7ad7a;
-}
-.modal-backdrop .panel-bind-modal .panel-monitor-toggle {
-  margin: 6px 16px 0;
-  padding: 9px 10px;
-  border-color: var(--jb-border-strong);
-  border-radius: 3px;
-  background: var(--jb-surface);
-  color: var(--jb-text);
-}.modal-backdrop .panel-bind-modal .panel-monitor-toggle small {
-  color: var(--jb-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .modal-backdrop .panel-bind-modal .panel-bind-steps {
-  margin: 13px 16px 0;
-  padding: 10px 12px 10px 27px;
-  border-color: var(--jb-border);
-  border-radius: 3px;
-  background: var(--jb-surface);
+  margin: 0;
+  padding: 8px 12px 10px 26px;
+  border: 0;
+  background: transparent;
   color: var(--jb-subtle);
   font-size: 11px;
-  line-height: 1.65;
+  line-height: 1.55;
 }
 .modal-backdrop .panel-bind-modal .panel-bind-steps code {
   color: var(--jb-accent-strong);
@@ -2232,15 +2534,15 @@
 .modal-backdrop .panel-bind-modal .modal-actions {
   position: sticky;
   bottom: 0;
-  margin-top: 16px;
-  padding: 10px 16px;
+  margin-top: 0;
+  padding: 8px 14px;
   border-top-color: var(--jb-border) !important;
   background: var(--jb-surface-2) !important;
 }
 .modal-backdrop .panel-bind-modal .modal-actions > button {
   height: 32px;
   min-height: 32px;
-  border-radius: 3px !important;
+  border-radius: 4px !important;
   font-size: 12px;
 }
 
@@ -3778,8 +4080,8 @@ body.theme-light .ide-theme .panel-disk-volume i b.is-critical{background:#e5484
   padding: 16px;
   scroll-padding-block: 16px;
 }
-.modal-form-layout > .modal-form-content > .modal-body > :is(label, .form-grid, .security-tip, .managed-host-choice, .panel-ssh-section, .panel-bind-steps, .panel-insecure-tls, .asset-check-grid, .asset-sync-account, .api-log-meta, .api-log-section, .api-log-message),
-.modal-form-layout > .modal-body > :is(label, .form-grid, .security-tip, .managed-host-choice, .panel-ssh-section, .panel-bind-steps, .panel-insecure-tls, .asset-check-grid, .asset-sync-account, .api-log-meta, .api-log-section, .api-log-message) {
+.modal-form-layout > .modal-form-content > .modal-body > :is(label, .form-grid, .security-tip, .managed-host-choice, .panel-ssh-section, .panel-bind-steps, .panel-insecure-tls, .panel-modal-tabs-bar, .panel-modal-mode-tabs, .panel-modal-top-bar, .panel-modal-inline-hint, .panel-bind-checks-grid, .panel-bind-disclosure, .panel-install-error, .asset-check-grid, .asset-sync-account, .api-log-meta, .api-log-section, .api-log-message),
+.modal-form-layout > .modal-body > :is(label, .form-grid, .security-tip, .managed-host-choice, .panel-ssh-section, .panel-bind-steps, .panel-insecure-tls, .panel-modal-tabs-bar, .panel-modal-mode-tabs, .panel-modal-top-bar, .panel-modal-inline-hint, .panel-bind-checks-grid, .panel-bind-disclosure, .panel-install-error, .asset-check-grid, .asset-sync-account, .api-log-meta, .api-log-section, .api-log-message) {
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
