@@ -14,6 +14,10 @@ const RESOURCE_ID_FIELDS = [
 ];
 
 export function stableAssetKey(resourceType, item) {
+  if (resourceType === "security_group" && typeof item?.SecurityGroupId === "string" && item.SecurityGroupId.trim()) {
+    const region = String(item?._region_id || item?.RegionId || "global");
+    return `${region}:${item.SecurityGroupId.trim()}`;
+  }
   for (const field of RESOURCE_ID_FIELDS) {
     const value = item?.[field];
     if (typeof value === "string" && value.trim()) return value;

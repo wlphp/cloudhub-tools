@@ -1011,7 +1011,7 @@ async fn serve(stream: &mut TcpStream, host: &str, shared: &Shared, trace: &mut 
         hex::encode(sha2::Sha256::digest(key.as_bytes()))
     }));
     let uses_tools = body.get("tools").and_then(Value::as_array).is_some_and(|v| !v.is_empty())
-        || body.get("input").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| matches!(item.get("type").and_then(Value::as_str), Some("function_call" | "function_call_output" | "reasoning"))));
+        || body.get("input").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| matches!(item.get("type").and_then(Value::as_str), Some("function_call" | "function_call_output" | "custom_tool_call" | "custom_tool_call_output" | "reasoning"))));
     if shared.pool.len() > 1 && uses_tools && affinity.is_none() {
         trace.result(400, "affinity_required");
         let _ = protocol_reply(stream,protocol,400, "多账号工具会话必须提供 prompt_cache_key 或 X-CloudHub-Session，请固定会话或仅选择一个服务账号").await;

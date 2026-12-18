@@ -209,13 +209,17 @@ import { FavoriteServerDetails, ServerCard } from "./features/servers/ServerCard
 import {
   AccountSecurityGroupsDialog,
   accountSecurityGroupDefaultRegions,
+  buildLinkedHostsByGroup,
   buildLinkedInstancesByGroup,
+  buildLinkedVpcsByGroup,
   markAccountSecurityGroupSynced,
   readAccountSecurityGroupSyncedAt,
 } from "./features/servers/AccountSecurityGroupsDialog";
+import { SecurityTopologyDialog } from "./features/servers/SecurityTopologyDialog";
 import { IpLocation } from "./features/servers/IpLocation";
 import { ipLocationClient } from "./platform/clients/ip-location";
 import { panelEditionInfo } from "./shared/utils/panelEdition";
+import { formatRegionName } from "./shared/utils/regions";
 import { locationAddress, locationRegion, startLocationBatch, useIpLocations } from "./features/servers/ip-location-store";
 import { PanelIpLocationProgress } from "./features/servers/PanelIpLocationProgress";
 import { SwasCard } from "./features/servers/SwasCard";
@@ -299,7 +303,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.181";
+const bundledVersion = "0.1.182";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -554,6 +558,7 @@ function App() {
   const [ossBucketKeyword, setOssBucketKeyword] = useState("");
   const [serverKeyword, setServerKeyword] = useState("");
   const [accountSecurityGroupsAccount, setAccountSecurityGroupsAccount] = useState<Account | null>(null);
+  const [topologyTarget, setTopologyTarget] = useState<{ account: Account; regionId?: string; vpcId?: string } | null>(null);
   const [accountSecurityGroupCounts, setAccountSecurityGroupCounts] = useState<Record<number, number>>(() => {
     try {
       const raw = window.localStorage.getItem("cloudhub.account-security-group-counts");
@@ -3812,7 +3817,7 @@ function App() {
     for (const item of resources?.items ?? []) {
       const id = String(item._region_id || item.RegionId || "未知地域");
       const current = regions.get(id) || {
-        name: String(item._region_name || id),
+        name: formatRegionName(id, active?.account.cloud_type, String(item._region_name || item.RegionName || "")),
         items: [],
       };
       current.items.push(item);
@@ -4009,24 +4014,37 @@ function App() {
     <div className="server-reference">
       <div className="server-toolbar">
         <span>{active?.source === "cache" ? `当前展示本地缓存${resources?.fetched_at ? `，更新于 ${formatAssetDate(resources.fetched_at)}` : ""}` : "当前展示实时拉取结果，已同步到本地缓存"}</span>
-        <label className="server-search">
-          <Search size={15} aria-hidden="true" />
-          <input
-            aria-label="搜索服务器名称、IP 或实例 ID"
-            value={serverKeyword}
-            onChange={(event) => setServerKeyword(event.target.value)}
-            placeholder="搜索名称 / IP / 实例 ID / 规格"
-          />
-          {serverKeyword && (
+        <div className="server-toolbar-actions">
+          {active?.account && (
             <button
               type="button"
-              aria-label="清除搜索"
-              onClick={() => setServerKeyword("")}
+              className="server-topology-btn"
+              onClick={() => setTopologyTarget({ account: active.account })}
+              title="打开服务器与安全组并集网络拓扑图"
             >
-              <X size={14} />
+              <Network size={14} aria-hidden="true" />
+              网络拓扑图
             </button>
           )}
-        </label>
+          <label className="server-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              aria-label="搜索服务器名称、IP 或实例 ID"
+              value={serverKeyword}
+              onChange={(event) => setServerKeyword(event.target.value)}
+              placeholder="搜索名称 / IP / 实例 ID / 规格"
+            />
+            {serverKeyword && (
+              <button
+                type="button"
+                aria-label="清除搜索"
+                onClick={() => setServerKeyword("")}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </label>
+        </div>
       </div>
       <div className="server-summary">
         <div className="server-summary-metrics">
@@ -4696,14 +4714,24 @@ function App() {
     return assetTypes.filter(([value]) => counts.has(value)).map(([value, label]) => ({ value, label, count: counts.get(value) || 0 }));
   }, [localAssets, resourceAccountId]);
   const assetRegionFilterOptions = useMemo<{ value: string; label: string; count: number }[]>(() => {
-    const counts = new Map<string, number>();
+    const counts = new Map<string, { label: string; count: number }>();
     for (const asset of localAssets) {
       if (resourceAccountId !== null && asset.account_id !== resourceAccountId) continue;
       const region = String(asset.region_id || asset.payload?.RegionId || asset.payload?.Location || "");
-      if (region) counts.set(region, (counts.get(region) || 0) + 1);
+      if (!region) continue;
+      const account = accounts.find((item) => item.id === asset.account_id);
+      const explicitName = String(asset.payload?._region_name || asset.payload?.RegionName || "");
+      const label = formatRegionName(region, account?.cloud_type, explicitName) || region;
+      const current = counts.get(region);
+      if (current) {
+        current.count += 1;
+        if (current.label === region && label !== region) current.label = label;
+      } else {
+        counts.set(region, { label, count: 1 });
+      }
     }
-    return Array.from(counts.entries()).map(([value, count]) => ({ value, label: value, count }));
-  }, [localAssets, resourceAccountId]);
+    return Array.from(counts.entries()).map(([value, entry]) => ({ value, label: entry.label, count: entry.count }));
+  }, [localAssets, resourceAccountId, accounts]);
   const favoriteAssets = useMemo(() => {
     const keys = new Set(favoriteAssetKeys);
     return localAssets.filter((asset) => keys.has(assetFavoriteKey(asset)));
@@ -4722,13 +4750,23 @@ function App() {
   }, [favoriteAssets, favoriteAssetOrder, accounts, favoriteTypeFilter, favoriteKeyword, favoriteRegionFilters]);
   const pagedFavoriteAssets = visibleFavoriteAssets.slice((favoritePage - 1) * favoriteGridPagination.pageSize, favoritePage * favoriteGridPagination.pageSize);
   const favoriteRegionFilterOptions = useMemo<{ value: string; label: string; count: number }[]>(() => {
-    const counts = new Map<string, number>();
+    const counts = new Map<string, { label: string; count: number }>();
     for (const asset of favoriteAssets) {
       const region = String(asset.region_id || asset.payload?.RegionId || asset.payload?.Location || "");
-      if (region) counts.set(region, (counts.get(region) || 0) + 1);
+      if (!region) continue;
+      const account = accounts.find((item) => item.id === asset.account_id);
+      const explicitName = String(asset.payload?._region_name || asset.payload?.RegionName || "");
+      const label = formatRegionName(region, account?.cloud_type, explicitName) || region;
+      const current = counts.get(region);
+      if (current) {
+        current.count += 1;
+        if (current.label === region && label !== region) current.label = label;
+      } else {
+        counts.set(region, { label, count: 1 });
+      }
     }
-    return Array.from(counts.entries()).map(([value, count]) => ({ value, label: value, count }));
-  }, [favoriteAssets]);
+    return Array.from(counts.entries()).map(([value, entry]) => ({ value, label: entry.label, count: entry.count }));
+  }, [favoriteAssets, accounts]);
   const managedHostGroups = useMemo(() => {
     const order = new Map(managedHostGroupOrder.map((group, index) => [group, index]));
     return Array.from(new Set(managedHosts.map((host) => host.group_name || "未分组")))
@@ -5373,7 +5411,7 @@ function App() {
                       </td>
                       <td className="account-resources-cell">
                         {supportsResourceSync(account) ? <div className="resource-actions account-resource-actions">
-                          {account.cloud_type === "ctyun" || account.cloud_type === "aliyun" ? (() => {
+                          {["ctyun", "aliyun", "volcengine"].includes(account.cloud_type) ? (() => {
                             const cachedSgCount = localAssets.filter((asset) => asset.account_id === account.id && asset.resource_type === "security_group").length;
                             const displaySgCount = cachedSgCount > 0 || readAccountSecurityGroupSyncedAt(account.id) !== null
                               ? cachedSgCount
@@ -5898,7 +5936,8 @@ function App() {
                 const account = accounts.find((item) => item.id === asset.account_id);
                 const payload = asset.payload || {};
                 const title = displayValue(payload.InstanceName || payload.DBInstanceDescription || payload.SiteName || payload.DomainName || payload.Name || asset.asset_key);
-                const region = displayValue(asset.region_id || payload.RegionId || payload.Location);
+                const regionId = String(asset.region_id || payload.RegionId || payload.Location || "");
+                const region = displayValue(formatRegionName(regionId, account?.cloud_type, String(payload._region_name || payload.RegionName || "")));
                 const status = cloudStatusText(payload.Status || payload.InstanceStatus || payload.DBInstanceStatus || payload.DomainStatus);
                 const expiry = payload.ExpiredTime || payload.ExpirationTime || payload.ExpirationDate || payload.ExpireTime || payload.ExpireDate || payload.EndTime;
                 const assetKey = assetFavoriteKey(asset);
@@ -6185,20 +6224,54 @@ function App() {
                       <button type="button" className="asset-oss-stat-button" title="查看对象存储容量统计" onClick={() => void openOssQuickTool(account, asset, "stat")}>容量统计</button>
                     </div>
                   ) : null;
+                  const networkActions = asset.resource_type === "network" && account ? (
+                    <div className="asset-action-buttons">
+                      <button type="button" className="table-action" title="查看 VPC 与子网详情" onClick={() => setAssetDetail({ asset, account })}>查看详情</button>
+                      {["ctyun", "aliyun", "volcengine"].includes(account.cloud_type) && (
+                        <button
+                          type="button"
+                          className="table-action"
+                          title="查看该 VPC 与安全组、云服务器的网络拓扑关系"
+                          onClick={() =>
+                            setTopologyTarget({
+                              account,
+                              regionId: String(asset.region_id || payload.RegionId || payload._region_id || ""),
+                              vpcId: String(payload.VpcId || payload.vpcID || asset.asset_key || ""),
+                            })
+                          }
+                        >
+                          网络拓扑
+                        </button>
+                      )}
+                    </div>
+                  ) : null;
                   const serverActions = (account?.cloud_type === "cloudflare" || asset.resource_type === "ecs" || asset.resource_type === "swas") ? renderAssetActions(asset, account) : null;
                   const rawAssetStatus = payload.Status || payload.InstanceStatus || payload.DBInstanceStatus || payload.DomainStatus;
                   const assetNote = assetNotes[assetRowKey] || "";
+                  const networkSubline = asset.resource_type === "network"
+                    ? [
+                        asset.asset_key,
+                        payload.CidrBlock || payload.CIDR ? String(payload.CidrBlock || payload.CIDR) : "",
+                        Number(payload.SubnetCount) > 0 ? `${Number(payload.SubnetCount)} 个子网` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : asset.asset_key;
                   return <tr key={assetRowKey} className={draggedAssetKey === assetRowKey ? "is-asset-dragging" : ""} data-expiry-tone={assetExpiryTone(asset) ?? undefined} data-asset-row-key={assetRowKey}>
                     <td className="asset-order-cell">{assetSorting ? <button type="button" className="asset-drag-handle" aria-label={`拖动排序 ${serverName}`} title="拖动排序" onPointerDown={(event) => startAssetDrag(event, assetRowKey)}><GripVertical size={17} /></button> : <SelectionCheckbox label={`选择资产 ${serverName}`} checked={assetSelection.selected.has(assetRowKey)} onChange={() => assetSelection.toggle(assetRowKey)} />}</td>
                     <td>{assetTypes.find(([value]) => value === asset.resource_type)?.[1] || asset.resource_type}</td>
                     <td><div className="asset-name-cell"><div className="asset-note-line">{editingAssetNote?.key === assetRowKey ? <input className="asset-note-editor" value={editingAssetNote.value} autoFocus onChange={(event) => setEditingAssetNote((current) => current?.key === assetRowKey ? { ...current, value: event.target.value } : current)} onBlur={() => saveAssetNote(assetRowKey)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") setEditingAssetNote(null); }} aria-label="资产备注" placeholder="添加备注" /> : <button type="button" className={`asset-note-button${assetNote ? " has-note" : ""}`} onClick={() => setEditingAssetNote({ key: assetRowKey, value: assetNote, initial: assetNote })}>{assetNote || "添加备注"}</button>}<AiAssetNotes name={serverName} type={asset.resource_type} note={assetNote} onSave={value=>setAssetNotes(current=>({...current,[assetRowKey]:value}))}/></div><div className="asset-name-primary">{canEditServerName && account ? (
                       editingAssetName?.key === assetRowKey ? <input className="asset-name-editor" value={editingAssetName.value} autoFocus disabled={savingAssetName === assetRowKey} onChange={(event) => setEditingAssetName((current) => current?.key === assetRowKey ? { ...current, value: event.target.value } : current)} onBlur={() => void saveServerName(asset, account, assetRowKey)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") setEditingAssetName(null); }} aria-label="服务器名称" /> : <button type="button" className="asset-name-edit-button" title="点击修改服务器名称" onClick={() => setEditingAssetName({ key: assetRowKey, value: serverName === "-" ? "" : serverName, initial: serverName === "-" ? "" : serverName })}><strong>{serverName}</strong></button>
-                    ) : <strong>{displayValue(payload.InstanceName || payload.DBInstanceDescription || payload.SiteName || payload.DomainName || payload.Name || asset.asset_key)}</strong>}<button type="button" className={`asset-favorite-button asset-name-favorite ${favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? "is-favorite" : ""}`} title={favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? "取消收藏" : "收藏资源"} aria-label={favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? "取消收藏" : "收藏资源"} onClick={() => toggleAssetFavorite(asset)}>{favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? <Star size={10} fill="currentColor" /> : <Star size={10} />}</button></div><small className="asset-subline">{asset.asset_key}</small></div></td>
+                    ) : <strong>{displayValue(payload.InstanceName || payload.DBInstanceDescription || payload.SiteName || payload.DomainName || payload.Name || asset.asset_key)}</strong>}<button type="button" className={`asset-favorite-button asset-name-favorite ${favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? "is-favorite" : ""}`} title={favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? "取消收藏" : "收藏资源"} aria-label={favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? "取消收藏" : "收藏资源"} onClick={() => toggleAssetFavorite(asset)}>{favoriteAssetKeys.includes(assetFavoriteKey(asset)) ? <Star size={10} fill="currentColor" /> : <Star size={10} />}</button></div><small className="asset-subline">{networkSubline}</small></div></td>
                     <td className="asset-expiry-cell">{formatAssetDate(expiryTimestamp ?? expiry)}{expiryRemainingDays !== null && <small className="asset-expiry-remaining" data-expiry-tone={expiryTone ?? undefined}>{expiryRemainingDays < 0 ? `已过期 ${Math.abs(expiryRemainingDays)} 天` : `剩余 ${expiryRemainingDays} 天`}</small>}</td>
                     <td><div className="asset-account-name"><CloudAvatar cloudType={account?.cloud_type || "other"} /><strong>{account?.account_name || `账号 ${asset.account_id}`}</strong></div><small className="asset-subline">{cloudProvider(account?.cloud_type || "other").label} · {maskedKey}</small><small className="asset-subline">{account?.group_name || "未分组"}</small></td>
-                    <td>{displayValue(asset.region_id || payload.RegionId || payload.Location)}</td>
+                    <td title={(() => {
+                      const rawRegion = String(asset.region_id || payload.RegionId || payload.Location || "");
+                      const formatted = formatRegionName(rawRegion, account?.cloud_type, String(payload._region_name || payload.RegionName || ""));
+                      return formatted && formatted !== rawRegion ? `${formatted} (${rawRegion})` : undefined;
+                    })()}>{displayValue(formatRegionName(String(asset.region_id || payload.RegionId || payload.Location || ""), account?.cloud_type, String(payload._region_name || payload.RegionName || "")))}</td>
                     <td>{/^\d+$/.test(String(rawAssetStatus ?? "")) ? "—" : cloudStatusText(rawAssetStatus)}</td>
-                    <td className="asset-actions-cell">{domainActions || ossActions || serverActions || <span className="asset-action-muted">—</span>}</td>
+                    <td className="asset-actions-cell">{domainActions || ossActions || networkActions || serverActions || <span className="asset-action-muted">—</span>}</td>
                   </tr>;
                 })}
               </tbody></table></div> : <div className="empty"><Server size={40} /><h3>暂无本地资产</h3><p>请到账号管理，勾选资产类型并点击“获取资产”。</p></div>}
@@ -6573,7 +6646,7 @@ function App() {
           </SharedDialog>
         )}
         {assetDetail && (
-          <SharedDialog sizeStorageKey="app:server-detail" title={displayValue(assetDetail.asset.payload.InstanceName || assetDetail.asset.asset_key)} eyebrow="SERVER DETAIL" className="asset-detail-modal" closeLabel="关闭详情" onClose={() => setAssetDetail(null)} footer={<button className="secondary" onClick={() => setAssetDetail(null)}>关闭</button>}>
+          <SharedDialog sizeStorageKey="app:server-detail" title={displayValue(assetDetail.asset.payload.InstanceName || assetDetail.asset.payload.Name || assetDetail.asset.payload.DomainName || assetDetail.asset.asset_key)} eyebrow={assetDetail.asset.resource_type === "network" ? "VPC NETWORK DETAIL" : "SERVER DETAIL"} className="asset-detail-modal" closeLabel="关闭详情" onClose={() => setAssetDetail(null)} footer={<button className="secondary" onClick={() => setAssetDetail(null)}>关闭</button>}>
               <div className="asset-detail-meta"><CloudAvatar cloudType={assetDetail.account.cloud_type} /><span>{assetDetail.account.account_name}</span><span>{assetTypes.find(([value]) => value === assetDetail.asset.resource_type)?.[1] || assetDetail.asset.resource_type}</span><span>{assetDetail.asset.region_id || String(assetDetail.asset.payload.RegionId || assetDetail.asset.payload.Location || "未标注地域")}</span></div>
               <div className="asset-detail-list">{Object.entries(assetDetail.asset.payload).filter(([key]) => !key.startsWith("_")).map(([key, value]) => <div key={key}><span>{columnLabel(key)}</span><strong title={displayValue(value)}>{displayValue(value)}</strong></div>)}</div>
           </SharedDialog>
@@ -7000,6 +7073,24 @@ function App() {
                 <p id="managed-group-order-help">数字越小越靠前，1 为最前；拖动分组仍可调整顺序。</p>
               </div>
       </SharedDialog>}
+      {topologyTarget && (
+        <SecurityTopologyDialog
+          account={topologyTarget.account}
+          ecsAssets={localAssets.filter(
+            (asset) => asset.account_id === topologyTarget.account.id && asset.resource_type === "ecs",
+          )}
+          securityGroupAssets={localAssets.filter(
+            (asset) => asset.account_id === topologyTarget.account.id && asset.resource_type === "security_group",
+          )}
+          networkAssets={localAssets.filter(
+            (asset) => asset.account_id === topologyTarget.account.id && asset.resource_type === "network",
+          )}
+          initialRegionId={topologyTarget.regionId}
+          initialVpcId={topologyTarget.vpcId}
+          assetDisplayNames={assetDisplayNames}
+          onClose={() => setTopologyTarget(null)}
+        />
+      )}
       {accountSecurityGroupsAccount && (
         <AccountSecurityGroupsDialog
           account={accountSecurityGroupsAccount}
@@ -7007,7 +7098,12 @@ function App() {
           cachedAssets={localAssets.filter(
             (asset) => asset.account_id === accountSecurityGroupsAccount.id && asset.resource_type === "security_group",
           )}
+          cachedNetworkAssets={localAssets.filter(
+            (asset) => asset.account_id === accountSecurityGroupsAccount.id && asset.resource_type === "network",
+          )}
           linkedInstancesByGroup={buildLinkedInstancesByGroup(localAssets, accountSecurityGroupsAccount.id, assetDisplayNames)}
+          linkedHostsByGroup={buildLinkedHostsByGroup(localAssets, accountSecurityGroupsAccount.id, assetDisplayNames)}
+          linkedVpcsByGroup={buildLinkedVpcsByGroup(localAssets, accountSecurityGroupsAccount.id)}
           onCountChange={(count) => {
             const accountId = accountSecurityGroupsAccount.id;
             setAccountSecurityGroupCounts((current) => {

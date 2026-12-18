@@ -38,7 +38,16 @@ pub fn request(bytes:&[u8],models:&[String])->Result<(Value,bool),String> {
     if let Some(v)=body.get("max_output_tokens") {result["max_completion_tokens"]=v.clone();}
     if let Some(effort)=body["reasoning"]["effort"].as_str() {result["reasoning_effort"]=json!(effort);}
     if let Some(tools)=body["tools"].as_array().filter(|v|!v.is_empty()) {
-        result["tools"]=json!(tools.iter().map(|t|{let mut f=t.clone();f.as_object_mut().unwrap().remove("type");json!({"type":"function","function":f})}).collect::<Vec<_>>());
+        let mut converted=Vec::with_capacity(tools.len());
+        for t in tools {
+            if t.get("type").and_then(Value::as_str)!=Some("function") {return Err("Chat 转换仅支持客户端函数工具".into());}
+            let mut f=t.clone();
+            let obj=f.as_object_mut().ok_or("函数工具定义无效")?;
+            obj.remove("type");
+            obj.remove("defer_loading");
+            converted.push(json!({"type":"function","function":f}));
+        }
+        result["tools"]=json!(converted);
     }
     if let Some(choice)=body.get("tool_choice") {result["tool_choice"]=if choice.is_string(){choice.clone()}else{json!({"type":"function","function":{"name":choice["name"]}})};}
     if let Some(format)=body["text"].get("format") {
@@ -193,5 +202,17 @@ mod tests {
         let mut state=ChatStream::new("m");
         state.feed(&json!({"choices":[{"delta":{"reasoning_content":"partial thinking"},"finish_reason":"length"}]})).unwrap();
         assert_eq!(state.finish().unwrap().last().unwrap()["type"],"response.incomplete");
+    }
+
+    #[test]
+    fn chat_conversion_rejects_non_function_responses_tools() {
+        for tool in [
+            json!({"type":"custom","name":"apply_patch"}),
+            json!({"type":"namespace","name":"ns","tools":[]}),
+            json!({"type":"web_search","external_web_access":true}),
+        ] {
+            let source=json!({"model":"org/model","stream":true,"store":false,"input":"hi","tools":[tool]});
+            assert!(request(&serde_json::to_vec(&source).unwrap(),&["org/model".into()]).is_err());
+        }
     }
 }

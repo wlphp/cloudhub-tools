@@ -10,6 +10,7 @@ import { platformErrorMessage } from "../../platform/api";
 import type { OssDetail, OssObjectListing, OssUploadSelection } from "../../platform/clients/storage";
 import type { Account } from "../../shared/types";
 import { displayValue } from "../../shared/utils/display";
+import { formatRegionName } from "../../shared/utils/regions";
 import { cloudProvider } from "../cloud/catalog";
 import { AiAssistButton } from "../ai/AiAssistButton";
 import { ossAiSummary } from "../resources/aiResourceSummary";
@@ -106,44 +107,6 @@ export function BucketCard({
   const isReadOnlyBucketProvider = ["volcengine", "huawei", "baidu", "ucloud", "qiniu", "aws", "azure", "gcp", "jdcloud", "qingcloud", "ksyun"].includes(account.cloud_type);
   const endpoint = String(item.ExtranetEndpoint || (bucketName && location ? (isTencent ? `${bucketName}.cos.${location}.myqcloud.com` : isVolcengine ? `${bucketName}.tos-${location}.volces.com` : isCtyun || isHuawei || isBaidu ? "-" : `${bucketName}.${location}.aliyuncs.com`) : "-"));
   const intranetEndpoint = String(item.IntranetEndpoint || (bucketName && location && !isTencent && !isVolcengine && !isCtyun && !isHuawei && !isBaidu ? `${bucketName}.${location}-internal.aliyuncs.com` : "-"));
-  const ctyunRegionNames: Record<string, string> = {
-  "b6bb383e876c11ea8a5e0242ac110002": "北京5",
-  "bb9fdb42056f11eda1610242ac110002": "华东1",
-  "200000001852": "华北2",
-  "200000002530": "华南2",
-  "200000002368": "西南1",
-  "200000002927": "西南2",
-  "200000001790": "上海9",
-  "200000003330": "上海15",
-  "a17034a4794111eaaa590242ac110002": "上海7",
-  "a10d954c70f411eab3650242ac110002": "重庆2",
-  "2cdd393e876f11ea98880242ac110002": "四川2",
-  "07323cf87fa811ea977e0242ac110002": "拉萨3",
-  "9859b8964d5d11eaba270242ac110002": "九江2",
-  "6019b5007a0b11eab5db0242ac110002": "内蒙6",
-  "dc3aceb4412211ecb8e70242ac110002": "西安5",
-  "200000001851": "西安7",
-  "45d9efdad66f11ec9aab0242ac110002": "安徽4",
-  "705213b6876e11eaa5740242ac110002": "海南2",
-  "415089caaea711eab0790242ac110002": "云南2",
-  "995b39bae63811ec8c4b0242ac110002": "广东5",
-  "21c52b2a876e11ea9f6a0242ac110002": "杭州2",
-  "200000003329": "杭州7",
-  "52c69bbc042411ec8dac0242ac110002": "南京5",
-  "200000001703": "山东20",
-  "200000001704": "广西5",
-  "200000001781": "湖北41",
-  "200000002401": "长沙42",
-  "200000002527": "南昌5",
-  "200000002374": "香港2",
-  "200000002689": "太原4",
-  "200000003335": "沈阳8",
-  "200000003327": "芜湖4",
-  "200000002586": "郑州5",
-  "200000003664": "庆阳2",
-  "200000003573": "呼和浩特3",
-  "200000004098": "乌鲁木齐7",
-};
 
 const storageClassNames: Record<string, string> = { Standard: "标准存储", IA: "低频访问", Archive: "归档存储", ColdArchive: "冷归档存储", DeepColdArchive: "深度冷归档" };
   async function fetchDetail() {
@@ -550,7 +513,7 @@ const storageClassNames: Record<string, string> = { Standard: "标准存储", IA
       <div className="bucket-overview">
         <div title={isCtyun && location ? `地域 ID：${location}` : undefined}>
           <span>地域：</span>
-          {isCtyun ? (ctyunRegionNames[location] || displayValue(item.Location)) : displayValue(item.Location)}
+          {isCtyun ? (formatRegionName(location, "ctyun", String(item._region_name || "")) || displayValue(item.Location)) : displayValue(item.Location)}
         </div>
         <div>
           <span>存储类型：</span>

@@ -227,6 +227,7 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
         }
 
         let mut target_regions: Vec<String> = Vec::new();
+        let mut region_names: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
         if !trimmed_region.is_empty() {
             for (reg, _) in server_regions(Some(trimmed_region))? {
                 if !target_regions.iter().any(|x| x == &reg) {
@@ -247,6 +248,9 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
                 Ok(data) => {
                     for item in crate::array_at(&data, &["Regions", "Region"]) {
                         if let Some(reg) = item.get("RegionId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                            if let Some(local_name) = item.get("LocalName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                                region_names.entry(reg.to_string()).or_insert_with(|| local_name.to_string());
+                            }
                             if validate_region_id(reg).is_ok() && !target_regions.iter().any(|x| x == reg) {
                                 target_regions.push(reg.to_string());
                             }
@@ -280,9 +284,18 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
         loop {
             if join_set.is_empty() { break; }
             match tokio::time::timeout_at(deadline, join_set.join_next()).await {
-                Ok(Some(Ok((_reg, Ok(groups))))) => {
+                Ok(Some(Ok((reg, Ok(groups))))) => {
                     any_ok = true;
-                    all_groups.extend(groups);
+                    let region_name = region_names.get(&reg).cloned().unwrap_or_default();
+                    for mut group in groups {
+                        if !region_name.is_empty() {
+                            if let Some(obj) = group.as_object_mut() {
+                                obj.insert("RegionName".into(), json!(region_name));
+                                obj.insert("_region_name".into(), json!(region_name));
+                            }
+                        }
+                        all_groups.push(group);
+                    }
                 }
                 Ok(Some(Ok((reg, Err(error))))) => {
                     errors.push(format!("{reg}: {error}"));
@@ -842,6 +855,9 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: 
                     if let Value::Object(object) = &mut item {
                         if let Some(region) = object.get("RegionId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
                             object.entry("_region_id".to_string()).or_insert_with(|| json!(region));
+                        }
+                        if let Some(region_name) = object.get("RegionName").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
+                            object.entry("_region_name".to_string()).or_insert_with(|| json!(region_name));
                         }
                     }
                     items.push(item);

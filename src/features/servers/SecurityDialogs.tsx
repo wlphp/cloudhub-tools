@@ -1,12 +1,45 @@
 import { serversClient } from "../../platform/clients";
 import type { Account } from "../../shared/types";
 import { SecurityGroupManager, type RuleDraft, type SecurityRule, type SecuritySnapshot } from "./SecurityGroupManager";
+import type { SecurityTestTargetHost } from "./SecurityLocalTestDialog";
 
-type DialogProps = { account: Account; onClose: () => void; onConfirm: (message: string) => Promise<boolean>; onNotice: (message: string) => void };
+type DialogProps = {
+  account: Account;
+  targetHosts?: SecurityTestTargetHost[];
+  targetHostsByGroup?: Record<string, SecurityTestTargetHost[]>;
+  onClose: () => void;
+  onConfirm: (message: string) => Promise<boolean>;
+  onNotice: (message: string) => void;
+};
 type ServerProps = DialogProps & { regionId: string; instanceId: string; initialSecurityGroupId?: string };
 type RawRule = Record<string, unknown>;
 const text = (value: unknown) => value == null ? "" : String(value);
 const ruleFields = (rule: RuleDraft) => ({ protocol: rule.protocol, ports: rule.ports, source: rule.source, description: rule.description, policy: rule.policy, priority: rule.priority });
+const SELECTED_SECURITY_GROUP_KEY = "cloudhub.server-security-group-selected";
+
+function readRememberedSecurityGroup(key: string): string {
+  try {
+    const raw = window.localStorage.getItem(SELECTED_SECURITY_GROUP_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const value = parsed[key];
+    return typeof value === "string" ? value.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+function saveRememberedSecurityGroup(key: string, groupId: string) {
+  if (!groupId) return;
+  try {
+    const raw = window.localStorage.getItem(SELECTED_SECURITY_GROUP_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    parsed[key] = groupId;
+    window.localStorage.setItem(SELECTED_SECURITY_GROUP_KEY, JSON.stringify(parsed));
+  } catch {
+    // 忽略本地存储写入失败
+  }
+}
 
 function normalize(raw: RawRule, index: number, light = false): SecurityRule {
   const source = text(raw.SourceCidrIp);
@@ -26,11 +59,16 @@ export function SecurityGroupDialog(props: ServerProps) {
   const { account, regionId, instanceId, initialSecurityGroupId } = props;
   const provider = account.cloud_type === "volcengine" ? "volcengine" : account.cloud_type === "tencent" ? "tencent" : account.cloud_type === "baidu" ? "baidu" : account.cloud_type === "ctyun" ? "ctyun" : "aliyun";
   const label = { volcengine: "火山引擎 ECS", tencent: "腾讯云 CVM", baidu: "百度智能云 BCC", ctyun: "天翼云弹性云主机", aliyun: "阿里云 ECS" }[provider];
+  const memoryKey = `${account.id}:${regionId}:${instanceId}`;
   return <SecurityGroupManager {...props} resourceKey={`${account.id}:${regionId}:${instanceId}:${initialSecurityGroupId || ""}`} adapter={{
     label, scope: "规则变更会影响所有绑定该安全组的服务器。", ipv6: provider === "volcengine" || provider === "ctyun", createDeny: ["aliyun", "tencent", "volcengine", "ctyun"].includes(provider), references: provider === "volcengine" || provider === "aliyun" || provider === "ctyun", protocols: provider === "baidu" || provider === "ctyun" ? ["tcp", "udp", "icmp", "all"] : provider === "volcengine" ? ["tcp", "udp", "icmp", "icmpv6", "gre", "all"] : ["tcp", "udp", "icmp", "gre", "all"],
     async load(group) {
-      const result = await serversClient.listSecurityGroups<{ groups: RawRule[]; selectedSecurityGroupId: string; rules: RawRule[]; sgVersion?: number }>(provider, { id: account.id, regionId, instanceId, securityGroupId: group || initialSecurityGroupId || null });
-      return { groups: (result.groups || []).map(group => ({ id: text(group.SecurityGroupId), name: text(group.SecurityGroupName || group.SecurityGroupId), description: text(group.Description), nicType: text(group.NicType) })), selected: result.selectedSecurityGroupId || "", rules: (result.rules || []).map((raw, index) => {
+      const requested = group || initialSecurityGroupId || readRememberedSecurityGroup(memoryKey) || null;
+      const result = await serversClient.listSecurityGroups<{ groups: RawRule[]; selectedSecurityGroupId: string; rules: RawRule[]; sgVersion?: number }>(provider, { id: account.id, regionId, instanceId, securityGroupId: requested });
+      if (!initialSecurityGroupId && result.selectedSecurityGroupId) {
+        saveRememberedSecurityGroup(memoryKey, result.selectedSecurityGroupId);
+      }
+      return { groups: (result.groups || []).map(group => ({ id: text(group.SecurityGroupId), name: text(group.SecurityGroupName || group.SecurityGroupId), description: text(group.Description), nicType: text(group.NicType), vpcId: text(group.VpcId) })), selected: result.selectedSecurityGroupId || "", rules: (result.rules || []).map((raw, index) => {
         const source = text(raw.SourceCidrIp || raw.SourceGroupId || raw.SourcePrefixListId || (provider === "volcengine" ? raw.PrefixListId : ""));
         const ruleId = text(raw.SecurityGroupRuleId || raw.RuleId || raw.securityGroupRuleId || raw.ruleId || raw.id);
         const normalized = normalize(raw, index);

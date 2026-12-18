@@ -76,9 +76,12 @@ import { MoreMenu } from "../shared/MoreMenu";
 import {
   AccountSecurityGroupsDialog,
   accountSecurityGroupDefaultRegions,
+  buildLinkedHostsByGroup,
   buildLinkedInstancesByGroup,
+  buildLinkedVpcsByGroup,
 } from "../features/servers/AccountSecurityGroupsDialog";
 import { LightFirewallDialog, OracleSecurityGroupDialog, SecurityGroupDialog, VultrFirewallDialog } from "../features/servers/SecurityDialogs";
+import { buildTargetHostFromPayload } from "../features/servers/SecurityLocalTestDialog";
 import { InstanceApiLogsDialog } from "../features/servers/InstanceApiLogsDialog";
 import { MemberAvatar } from "../features/member/MemberDialog";
 import { memberClient, memberHasExperienceOfficerIdentity, type Member } from "../platform/clients/member";
@@ -252,6 +255,7 @@ export function MobileApp() {
   const [accountProductCounts, setAccountProductCounts] = useState<Record<number, Record<string, number>>>({});
   const [accountEcsAssets, setAccountEcsAssets] = useState<LocalAsset[]>([]);
   const [accountSecurityGroupAssets, setAccountSecurityGroupAssets] = useState<LocalAsset[]>([]);
+  const [accountNetworkAssets, setAccountNetworkAssets] = useState<LocalAsset[]>([]);
   const [accountSecurityGroupsAccount, setAccountSecurityGroupsAccount] = useState<Account | null>(null);
   const [accountSecurityGroupCounts, setAccountSecurityGroupCounts] = useState<Record<number, number>>(() => {
     try {
@@ -679,9 +683,11 @@ export function MobileApp() {
       const counts: Record<number, Record<string, number>> = {};
       const ecsRows: LocalAsset[] = [];
       const sgRows: LocalAsset[] = [];
+      const networkRows: LocalAsset[] = [];
       for (const asset of assets) {
         if (asset.resource_type === "ecs") ecsRows.push(asset);
         if (asset.resource_type === "security_group") sgRows.push(asset);
+        if (asset.resource_type === "network") networkRows.push(asset);
         if (!Object.prototype.hasOwnProperty.call(resourceLabels, asset.resource_type)) continue;
         const products = counts[asset.account_id] ??= {};
         products[asset.resource_type] = (products[asset.resource_type] ?? 0) + 1;
@@ -690,12 +696,14 @@ export function MobileApp() {
         setAccountProductCounts(counts);
         setAccountEcsAssets(ecsRows);
         setAccountSecurityGroupAssets(sgRows);
+        setAccountNetworkAssets(networkRows);
       }
     }).catch(() => {
       if (!cancelled) {
         setAccountProductCounts({});
         setAccountEcsAssets([]);
         setAccountSecurityGroupAssets([]);
+        setAccountNetworkAssets([]);
       }
     });
     return () => { cancelled = true; };
@@ -2061,7 +2069,7 @@ export function MobileApp() {
           </div>}
           {loading && accounts.length === 0 ? <MobileLoadingSkeleton variant="list" label="正在读取云账号" /> : accounts.length === 0 ? <div className="mobile-empty"><Cloud size={30} /><strong>还没有云账号</strong><span>添加账号后，手机可以独立查询云资源。</span><button className="mobile-primary" type="button" onClick={openAddAccount}><Plus size={17} />添加云账号</button></div> : filteredAccounts.length === 0 ? <div className="mobile-empty"><Search size={30} /><strong>没有匹配的云账号</strong><span>试试其他关键词或选择全部云厂商。</span><button className="mobile-primary" type="button" onClick={() => { setAccountSearch(""); setAccountProviderFilter(null); }}>清除筛选</button></div> : <><div className={`mobile-account-list${accountDragMode ? " is-sorting" : ""}`}>{pagedAccounts.map((account) => {
             const canSync = syncAssetTypes(account).length > 0;
-            const supportsAccountSecurityGroups = canSync && (account.cloud_type === "aliyun" || account.cloud_type === "ctyun");
+            const supportsAccountSecurityGroups = canSync && ["aliyun", "ctyun", "volcengine"].includes(account.cloud_type);
             const cachedSgCount = accountSecurityGroupAssets.filter((asset) => asset.account_id === account.id).length;
             const securityGroupCount = cachedSgCount > 0 ? cachedSgCount : accountSecurityGroupCounts[account.id];
             const productStats = Object.entries(accountProductCounts[account.id] ?? {}).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -2717,7 +2725,10 @@ export function MobileApp() {
           account={accountSecurityGroupsAccount}
           defaultRegions={accountSecurityGroupDefaultRegions(accountEcsAssets, accountSecurityGroupsAccount)}
           cachedAssets={accountSecurityGroupAssets.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
+          cachedNetworkAssets={accountNetworkAssets.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
           linkedInstancesByGroup={buildLinkedInstancesByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
+          linkedHostsByGroup={buildLinkedHostsByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
+          linkedVpcsByGroup={buildLinkedVpcsByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
           onCountChange={(count) => {
             const accountId = accountSecurityGroupsAccount.id;
             setAccountSecurityGroupCounts((current) => {
@@ -2743,9 +2754,11 @@ export function MobileApp() {
         const regionId = target.region_id || owner?.region_id || payloadText(target.payload, ["RegionId", "regionId", "_region_id"]);
         const instanceId = payloadText(target.payload, ["instanceId", "InstanceId", "id", "Id"]);
         if (!owner || !instanceId || instanceId === "—") return null;
-        const props = { account: owner, regionId, instanceId, onClose: () => setServerSecurityTarget(null), onConfirm: (message: string) => confirm({ message }), onNotice: (message: string) => setNotice(message) };
+        const host = buildTargetHostFromPayload(target.payload, payloadText(target.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"]));
+        const targetHosts = host ? [host] : [];
+        const props = { account: owner, regionId, instanceId, targetHosts, onClose: () => setServerSecurityTarget(null), onConfirm: (message: string) => confirm({ message }), onNotice: (message: string) => setNotice(message) };
         if (target.resource_type === "swas") return <LightFirewallDialog {...props} />;
-        if (owner.cloud_type === "vultr") return <VultrFirewallDialog account={owner} firewallGroupId={String(target.payload.FirewallGroupId)} onClose={props.onClose} onConfirm={props.onConfirm} onNotice={props.onNotice} />;
+        if (owner.cloud_type === "vultr") return <VultrFirewallDialog account={owner} firewallGroupId={String(target.payload.FirewallGroupId)} targetHosts={targetHosts} onClose={props.onClose} onConfirm={props.onConfirm} onNotice={props.onNotice} />;
         if (owner.cloud_type === "oracle") return <OracleSecurityGroupDialog {...props} compartmentId={String(target.payload._compartment_ocid || "")} />;
         return <SecurityGroupDialog {...props} />;
       })()}

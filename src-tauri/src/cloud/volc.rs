@@ -27,11 +27,23 @@ fn json_host(service: &str, region: &str) -> String {
     }
 }
 
+fn http_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(4))
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|error| format!("初始化 HTTP 客户端失败: {error}"))
+    }).as_ref().map_err(Clone::clone)
+}
+
 pub(crate) async fn request(service: &str, version: &str, action: &str, mut params: BTreeMap<String, String>, region: &str, access_key_id: &str, access_key_secret: &str) -> Result<Value, String> {
     let region = if region.is_empty() { "cn-beijing" } else { region };
     if !valid_region(region) { return Err("账号地域配置无效".into()); }
     let host = if matches!(service, "ecs" | "vpc") { format!("{service}.{region}.volcengineapi.com") } else { "open.volcengineapi.com".into() }; params.insert("Action".into(), action.into()); params.insert("Version".into(), version.into()); let canonical_query = query(&params); let datetime = Utc::now().format("%Y%m%dT%H%M%SZ").to_string(); let date = &datetime[..8]; let payload_hash = format!("{:x}", Sha256::digest(b"")); let canonical_headers = format!("host:{host}\nx-date:{datetime}\n"); let canonical_request = format!("GET\n/\n{canonical_query}\n{canonical_headers}\nhost;x-date\n{payload_hash}"); let scope = format!("{date}/{region}/{service}/request"); let string_to_sign = format!("HMAC-SHA256\n{datetime}\n{scope}\n{:x}", Sha256::digest(canonical_request.as_bytes())); let date_key = sign(access_key_secret.as_bytes(), date)?; let region_key = sign(&date_key, region)?; let service_key = sign(&region_key, service)?; let signing_key = sign(&service_key, "request")?; let signature = hex::encode(sign(&signing_key, &string_to_sign)?); let authorization = format!("HMAC-SHA256 Credential={access_key_id}/{scope}, SignedHeaders=host;x-date, Signature={signature}");
-    let response = match reqwest::Client::new().get(format!("https://{host}/?{canonical_query}")).header("Host", &host).header("X-Date", &datetime).header("Authorization", authorization).timeout(std::time::Duration::from_secs(25)).send().await { Ok(response) => response, Err(error) => { let message = format!("火山引擎请求失败: {error}"); crate::write_api_log(access_key_id, &host, action, &json!(params), None, "失败", Some(&message)); return Err(message); } };
+    let client = http_client()?;
+    let response = match client.get(format!("https://{host}/?{canonical_query}")).header("Host", &host).header("X-Date", &datetime).header("Authorization", authorization).send().await { Ok(response) => response, Err(error) => { let message = format!("火山引擎请求失败: {error}"); crate::write_api_log(access_key_id, &host, action, &json!(params), None, "失败", Some(&message)); return Err(message); } };
     let status = response.status(); let data: Value = match response.json().await { Ok(data) => data, Err(error) => { let message = format!("火山引擎返回解析失败: {error}"); crate::write_api_log(access_key_id, &host, action, &json!(params), None, "失败", Some(&message)); return Err(message); } };
     if !status.is_success() || data.pointer("/ResponseMetadata/Error").is_some() || data.get("Error").is_some() { let message = api_error(&data, status); crate::write_api_log(access_key_id, &host, action, &json!(params), Some(&json!({"HTTPStatus": status.as_u16()})), "失败", Some(&message)); return Err(message); }
     crate::write_api_log(access_key_id, &host, action, &json!(params), Some(&data), "成功", None); Ok(data.get("Result").cloned().unwrap_or(data))
@@ -143,6 +155,8 @@ fn instance(item: &Value, region: &str) -> Value {
             ("PublicIpAddress", item.pointer("/EipAddress/IpAddress").or_else(|| item.get("PublicIpAddress"))),
             ("PrivateIpAddress", primary.and_then(|nic| nic.get("PrimaryIpAddress"))),
             ("SecurityGroupIds", primary.and_then(|nic| nic.get("SecurityGroupIds"))),
+            ("VpcId", item.get("VpcId")),
+            ("SubnetId", primary.and_then(|nic| nic.get("SubnetId"))),
         ] { target.insert(field.into(), source.cloned().unwrap_or(Value::Null)); }
         let postpaid = item.get("InstanceChargeType").and_then(Value::as_str) == Some("PostPaid");
         target.insert("PaymentTiming".into(), json!(if postpaid { "Postpaid" } else { "Prepaid" }));
@@ -188,6 +202,184 @@ where
     Err("火山引擎服务器分页响应异常，查询未完成".into())
 }
 
+pub(super) fn volc_region_name(region: &str) -> String {
+    match region {
+        "cn-beijing" => "华北2 (北京)".into(),
+        "cn-shanghai" => "华东2 (上海)".into(),
+        "cn-guangzhou" => "华南1 (广州)".into(),
+        "cn-hongkong" => "中国香港".into(),
+        "ap-southeast-1" => "亚太东南 (柔佛)".into(),
+        "ap-southeast-3" => "亚太东南 (雅加达)".into(),
+        "cn-beijing2" => "华北3 (张家口)".into(),
+        "cn-shijiazhuang" => "华北 (石家庄)".into(),
+        _ => region.to_string(),
+    }
+}
+
+pub(super) async fn discover_regions(preferred_region: &str, ak: &str, sk: &str) -> (Vec<String>, BTreeMap<String, String>, Vec<String>) {
+    let mut errors = Vec::new();
+    let mut regions = std::collections::BTreeSet::new();
+    if valid_region(preferred_region) {
+        regions.insert(preferred_region.to_string());
+    }
+    let mut names = BTreeMap::new();
+    let fetch = |action: &'static str, params: BTreeMap<String, String>, region: String| {
+        let ak = ak.to_string();
+        let sk = sk.to_string();
+        async move { request("ecs", "2020-04-01", action, params, &region, &ak, &sk).await }
+    };
+    let anchor = if valid_region(preferred_region) { preferred_region } else { "cn-beijing" };
+    match ecs_pages(&fetch, "DescribeRegions", anchor, "Regions").await {
+        Ok(values) => {
+            for value in values {
+                if let Some(region_id) = value.get("RegionId").and_then(Value::as_str).filter(|r| valid_region(r)) {
+                    if region_id != preferred_region && (region_id.ends_with("-selfdrive") || region_id.ends_with("-autodriving")) {
+                        continue;
+                    }
+                    regions.insert(region_id.to_string());
+                    let label = value.get("LocalName")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .unwrap_or_else(|| volc_region_name(region_id));
+                    names.insert(region_id.to_string(), label);
+                }
+            }
+        }
+        Err(error) => errors.push(error),
+    }
+    if regions.is_empty() {
+        regions.insert("cn-beijing".into());
+    }
+    for region in &regions {
+        names.entry(region.clone()).or_insert_with(|| volc_region_name(region));
+    }
+    (regions.into_iter().collect(), names, errors)
+}
+
+async fn vpc_pages_token(action: &'static str, field: &'static str, region: &str, ak: &str, sk: &str) -> Result<Vec<Value>, String> {
+    let mut items = Vec::new();
+    let mut next = String::new();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..1000 {
+        let mut params = crate::string_params(&[("MaxResults", "100".into())]);
+        if !next.is_empty() {
+            params.insert("NextToken".into(), next);
+        }
+        let data = request("vpc", "2020-04-01", action, params, region, ak, sk).await?;
+        let page = match data.get(field) {
+            Some(Value::Array(arr)) => arr,
+            Some(Value::Null) | None if data.get("TotalCount").and_then(Value::as_u64) == Some(0) => return Ok(items),
+            _ => return Err(format!("火山引擎 {field} 响应格式不兼容，请更新客户端适配")),
+        };
+        items.extend(page.iter().cloned());
+        next = match data.get("NextToken") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(value)) => value.clone(),
+            _ => return Err(format!("火山引擎 {field} 分页响应异常，查询未完成")),
+        };
+        if next.is_empty() {
+            return Ok(items);
+        }
+        if !seen.insert(next.clone()) {
+            return Err(format!("火山引擎 {field} 分页响应异常，查询未完成"));
+        }
+    }
+    Err(format!("火山引擎 {field} 分页响应异常，查询未完成"))
+}
+
+pub(super) async fn vpc_pages(action: &'static str, field: &'static str, region: &str, ak: &str, sk: &str) -> Result<Vec<Value>, String> {
+    let mut items = Vec::new();
+    for page_num in 1..=1000 {
+        let params = crate::string_params(&[
+            ("PageNumber", page_num.to_string()),
+            ("PageSize", "100".into()),
+        ]);
+        let data = match request("vpc", "2020-04-01", action, params, region, ak, sk).await {
+            Ok(data) => data,
+            Err(error) if page_num == 1 && error.contains("InvalidParameter") => {
+                return vpc_pages_token(action, field, region, ak, sk).await;
+            }
+            Err(error) => return Err(error),
+        };
+        let page = match data.get(field) {
+            Some(Value::Array(arr)) => arr,
+            Some(Value::Null) | None if data.get("TotalCount").and_then(Value::as_u64) == Some(0) => return Ok(items),
+            _ => return Err(format!("火山引擎 {field} 响应格式不兼容，请更新客户端适配")),
+        };
+        items.extend(page.iter().cloned());
+        let total = data.get("TotalCount").and_then(Value::as_u64);
+        if page.is_empty() || total.is_some_and(|count| items.len() as u64 >= count) || (total.is_none() && page.len() < 100) {
+            return Ok(items);
+        }
+    }
+    Err(format!("火山引擎 {field} 分页响应异常，查询未完成"))
+}
+
+fn vpc_subnet(item: &Value) -> Value {
+    let subnet_id = item.get("SubnetId").and_then(Value::as_str).unwrap_or("").trim();
+    let name = item.get("SubnetName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(subnet_id);
+    let cidr = item.get("CidrBlock").and_then(Value::as_str).unwrap_or("").trim();
+    let zone = item.get("ZoneId").and_then(Value::as_str).unwrap_or("").trim();
+    let zones = if zone.is_empty() { vec![] } else { vec![json!(zone)] };
+    json!({
+        "SubnetId": subnet_id,
+        "Name": name,
+        "VpcId": item.get("VpcId").and_then(Value::as_str).unwrap_or(""),
+        "CidrBlock": cidr,
+        "ZoneId": zone,
+        "AvailableIpCount": item.get("AvailableIpAddressCount").and_then(Value::as_i64),
+        "TotalIpCount": item.get("TotalIpv4Count").and_then(Value::as_i64),
+        "AvailabilityZones": zones,
+        "RouteTableId": item.get("RouteTableId").and_then(Value::as_str).unwrap_or(""),
+        "NetworkAclId": item.get("NetworkAclId").and_then(Value::as_str).unwrap_or(""),
+        "Ipv6Cidr": item.get("Ipv6CidrBlock").and_then(Value::as_str).unwrap_or(""),
+        "Status": item.get("Status").and_then(Value::as_str).unwrap_or(""),
+        "Description": item.get("Description").and_then(Value::as_str).unwrap_or(""),
+        "CreateAt": item.get("CreationTime").and_then(Value::as_str).unwrap_or(""),
+    })
+}
+
+pub(crate) fn vpc_network(item: &Value, region: &str, region_name: &str, subnets_by_vpc: &BTreeMap<String, Vec<Value>>) -> Value {
+    let vpc_id = item.get("VpcId").and_then(Value::as_str).unwrap_or("").trim();
+    let name = item.get("VpcName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(vpc_id);
+    let cidr = item.get("CidrBlock").and_then(Value::as_str).unwrap_or("").trim();
+    let subnets = subnets_by_vpc.get(vpc_id).cloned().unwrap_or_default();
+    let mut subnet_ids = item.get("SubnetIds").and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect::<Vec<_>>())
+        .unwrap_or_default();
+    if subnet_ids.is_empty() && !subnets.is_empty() {
+        subnet_ids = subnets.iter().filter_map(|s| s.get("SubnetId").and_then(Value::as_str).filter(|v| !v.is_empty()).map(String::from)).collect();
+    }
+    let subnet_count = if !subnets.is_empty() { subnets.len() } else { subnet_ids.len() };
+    let ipv6_cidr = item.get("Ipv6CidrBlock").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let ipv6_cidrs = ipv6_cidr.map(|c| vec![json!(c)]).unwrap_or_default();
+    json!({
+        "AssetId": vpc_id,
+        "VpcId": vpc_id,
+        "Name": name,
+        "Description": item.get("Description").and_then(Value::as_str).unwrap_or(""),
+        "CidrBlock": cidr,
+        "CIDR": cidr,
+        "SecondaryCidrs": item.get("SecondaryCidrBlocks").cloned().unwrap_or_else(|| json!([])),
+        "Ipv6Enabled": ipv6_cidr.is_some(),
+        "Ipv6Cidrs": ipv6_cidrs,
+        "SubnetIds": subnet_ids,
+        "Subnets": subnets,
+        "SubnetCount": subnet_count,
+        "NatGatewayIds": item.get("NatGatewayIds").cloned().unwrap_or_else(|| json!([])),
+        "IsDefault": item.get("IsDefault").and_then(Value::as_bool).unwrap_or(false),
+        "ProjectName": item.get("ProjectName").and_then(Value::as_str).unwrap_or("default"),
+        "Status": item.get("Status").and_then(Value::as_str).unwrap_or("Available"),
+        "RegionId": region,
+        "RegionName": region_name,
+        "_region_id": region,
+        "_region_name": region_name,
+        "CreateAt": item.get("CreationTime").and_then(Value::as_str).unwrap_or(""),
+    })
+}
+
 async fn ecs_instances<F, Fut>(preferred_region: &str, fetch: F) -> (Vec<Value>, Vec<String>)
 where
     F: Fn(&'static str, BTreeMap<String, String>, String) -> Fut,
@@ -227,6 +419,80 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: 
             }
         },
         "oss" => match tos_list_buckets(&region, access_key_id, access_key_secret).await { Ok(values) => items.extend(values), Err(error) => errors.push(error) },
+        "network" => {
+            let (regions, region_names, region_errors) = discover_regions(&region, access_key_id, access_key_secret).await;
+            errors.extend(region_errors);
+            let mut tasks = tokio::task::JoinSet::new();
+            for region_id in regions {
+                let ak = access_key_id.to_string();
+                let sk = access_key_secret.to_string();
+                let r_name = region_names.get(&region_id).cloned().unwrap_or_else(|| volc_region_name(&region_id));
+                tasks.spawn(async move {
+                    let (vpcs_res, subnets_res) = tokio::join!(
+                        vpc_pages("DescribeVpcs", "Vpcs", &region_id, &ak, &sk),
+                        vpc_pages("DescribeSubnets", "Subnets", &region_id, &ak, &sk),
+                    );
+                    (region_id, r_name, vpcs_res, subnets_res)
+                });
+            }
+            let mut ok_regions = 0usize;
+            while let Some(joined) = tasks.join_next().await {
+                match joined {
+                    Ok((region_id, r_name, vpcs_res, subnets_res)) => {
+                        let mut subnets_by_vpc: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                        match subnets_res {
+                            Ok(subnets) => {
+                                for sub in subnets {
+                                    let normalized = vpc_subnet(&sub);
+                                    let vpc_id = normalized.get("VpcId").and_then(Value::as_str).unwrap_or("").to_string();
+                                    if !vpc_id.is_empty() {
+                                        subnets_by_vpc.entry(vpc_id).or_default().push(normalized);
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                if region_id == region || (!error.contains("403") && !error.contains("Region")) {
+                                    errors.push(format!("{region_id} 子网: {error}"));
+                                }
+                            }
+                        }
+                        match vpcs_res {
+                            Ok(vpcs) => {
+                                ok_regions += 1;
+                                for vpc in vpcs {
+                                    items.push(vpc_network(&vpc, &region_id, &r_name, &subnets_by_vpc));
+                                }
+                            }
+                            Err(error) => {
+                                if region_id == region || (!error.contains("403") && !error.contains("Region")) {
+                                    errors.push(format!("{region_id} VPC: {error}"));
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => errors.push(format!("VPC 查询任务异常: {error}")),
+                }
+            }
+            if ok_regions > 0 && !items.is_empty() {
+                errors.retain(|e| !e.contains("dns error") && !e.contains("timed out"));
+            }
+        },
+        "security_group" => match servers::list_security_groups(id, "", "", None).await {
+            Ok(data) => {
+                for mut item in crate::array_at(&data, &["groups"]).into_iter().cloned() {
+                    if let Value::Object(object) = &mut item {
+                        if let Some(reg) = object.get("RegionId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
+                            object.entry("_region_id".to_string()).or_insert_with(|| json!(reg));
+                        }
+                        if let Some(r_name) = object.get("RegionName").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
+                            object.entry("_region_name".to_string()).or_insert_with(|| json!(r_name));
+                        }
+                    }
+                    items.push(item);
+                }
+            }
+            Err(error) => errors.push(error),
+        },
         "domain" => match json_request("dns", "2018-08-01", "ListZones", json!({"PageSize": 100, "PageNumber": 1}), &region, access_key_id, access_key_secret).await { Ok(data) => items.extend(crate::array_at(&data, &["Zones"]).into_iter().map(zone)), Err(error) => errors.push(error) },
         "rds" => match json_request("rds_mysql", "2022-01-01", "DescribeDBInstances", json!({"PageSize": 100, "PageNumber": 1}), &region, access_key_id, access_key_secret).await { Ok(data) => { let source = crate::array_at(&data, &["Instances"]); items.extend(source.into_iter().map(|item| rds(item, &region))); }, Err(error) => errors.push(error) },
         "swas" => errors.push("火山引擎轻量应用服务器同步尚未接入".into()),
@@ -243,16 +509,46 @@ mod tests {
 
     #[test]
     fn maps_volc_server_fields_and_postpaid_expiry() {
-        let raw = json!({"InstanceId": "i-example", "InstanceName": "example", "Status": "RUNNING", "Cpus": 2, "MemorySize": 4096, "InstanceTypeId": "ecs.example", "OsName": "Ubuntu 22.04", "OsType": "Linux", "CreatedAt": "2026-01-01T00:00:00Z", "ExpiredAt": "2200-01-01T00:00:00+08:00", "InstanceChargeType": "PostPaid", "EipAddress": {"IpAddress": "192.0.2.10"}, "NetworkInterfaces": [{"Type": "primary", "PrimaryIpAddress": "10.0.0.8", "SecurityGroupIds": ["sg-example"]}]});
+        let raw = json!({"InstanceId": "i-example", "InstanceName": "example", "Status": "RUNNING", "VpcId": "vpc-example", "Cpus": 2, "MemorySize": 4096, "InstanceTypeId": "ecs.example", "OsName": "Ubuntu 22.04", "OsType": "Linux", "CreatedAt": "2026-01-01T00:00:00Z", "ExpiredAt": "2200-01-01T00:00:00+08:00", "InstanceChargeType": "PostPaid", "EipAddress": {"IpAddress": "192.0.2.10"}, "NetworkInterfaces": [{"Type": "primary", "SubnetId": "subnet-example", "PrimaryIpAddress": "10.0.0.8", "SecurityGroupIds": ["sg-example"]}]});
         let item = instance(&raw, "cn-guangzhou");
         assert_eq!(item["Cpu"], 2);
         assert_eq!(item["Memory"], 4096);
         assert_eq!(item["OSName"], "Ubuntu 22.04");
         assert_eq!(item["PrivateIpAddress"], "10.0.0.8");
         assert_eq!(item["PublicIpAddress"], "192.0.2.10");
+        assert_eq!(item["VpcId"], "vpc-example");
+        assert_eq!(item["SubnetId"], "subnet-example");
         assert!(item["ExpiredTime"].is_null());
         assert_eq!(item["PaymentTiming"], "Postpaid");
         assert!(item.get("InternetMaxBandwidthOut").is_none());
+    }
+
+    #[test]
+    fn normalizes_volc_vpc_network_with_subnets() {
+        let subnet = vpc_subnet(&json!({
+            "SubnetId": "subnet-1",
+            "SubnetName": "app-subnet",
+            "VpcId": "vpc-1",
+            "CidrBlock": "10.0.1.0/24",
+            "ZoneId": "cn-beijing-a",
+            "AvailableIpAddressCount": 250,
+            "TotalIpv4Count": 256
+        }));
+        let mut by_vpc = BTreeMap::new();
+        by_vpc.insert("vpc-1".to_string(), vec![subnet]);
+        let vpc = vpc_network(&json!({
+            "VpcId": "vpc-1",
+            "VpcName": "prod-vpc",
+            "CidrBlock": "10.0.0.0/16",
+            "Status": "Available",
+            "CreationTime": "2026-01-01T00:00:00Z"
+        }), "cn-beijing", "华北2 (北京)", &by_vpc);
+        assert_eq!(vpc["VpcId"], "vpc-1");
+        assert_eq!(vpc["Name"], "prod-vpc");
+        assert_eq!(vpc["CidrBlock"], "10.0.0.0/16");
+        assert_eq!(vpc["SubnetCount"], 1);
+        assert_eq!(vpc["Subnets"][0]["SubnetId"], "subnet-1");
+        assert_eq!(vpc["RegionName"], "华北2 (北京)");
     }
 
     #[tokio::test]

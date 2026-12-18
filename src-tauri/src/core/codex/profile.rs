@@ -294,8 +294,12 @@ impl Drop for TemporaryProfile {
 }
 
 pub fn cli_path() -> Option<PathBuf> {
-    // Finder-launched apps do not inherit the terminal's Homebrew/npm PATH.
-    // Prefer the desktop client's native binary, which also needs no Node runtime.
+    // Prefer the desktop client's native binary, which needs no Node runtime
+    // or PATH/version-manager shims (e.g. nvmd/nvm/Homebrew).
+    #[cfg(windows)]
+    if let Some(cli) = super::desktop::installed().and_then(|app| bundled_cli(&app)) {
+        return Some(cli);
+    }
     #[cfg(target_os = "macos")]
     if let Some(cli) = super::desktop::installed().and_then(|app| macos_bundled_cli(&app)) {
         return Some(cli);
@@ -316,16 +320,12 @@ pub fn cli_path() -> Option<PathBuf> {
         #[cfg(not(target_os = "macos"))]
         return on_path;
     }
-    #[cfg(windows)]
-    {
-        return super::desktop::installed().and_then(|app| bundled_cli(&app));
-    }
     #[cfg(target_os = "macos")]
     {
         macos_cli_candidates(dirs::home_dir().as_deref())
             .into_iter().find(|path| executable_file(path)).map(macos_native_cli)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     None
 }
 

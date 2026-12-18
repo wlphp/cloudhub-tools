@@ -3,6 +3,14 @@ import { invokeOrWeb, jsonRequest, nativeOnly, queryPath } from "./base";
 
 type CloudServerProvider = "aliyun" | "tencent" | "oracle" | "baidu" | "vultr" | "volcengine" | "ctyun";
 export type InstanceAction = "start" | "stop" | "reboot";
+export interface SecurityLocalTestResult {
+  command: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  timedOut: boolean;
+}
 
 const lightFirewallFields = ["Protocol", "Port", "CidrBlock", "Ipv6CidrBlock", "Action", "FirewallRuleDescription"] as const;
 function cleanLightFirewallRule(value: unknown): unknown {
@@ -176,5 +184,8 @@ export const serversClient = {
   mutateVultrFirewall(action: "create" | "delete", payload: Record<string, unknown>): Promise<void> {
     const command = action === "create" ? "create_vultr_firewall_rule" : "delete_vultr_firewall_rule";
     return invokeOrWeb(command, payload, { path: "/api/vultr-firewall-rules", init: jsonRequest("POST", { ...payload, action }) });
+  },
+  runSecurityLocalTest(command: string): Promise<SecurityLocalTestResult> {
+    return nativeOnly("run_security_local_test", { command });
   },
 };

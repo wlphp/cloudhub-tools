@@ -130,7 +130,161 @@ function arr(data, path) {
   return Array.isArray(value) ? value : [value];
 }
 
-function instance(item, region) { return { ...item, InstanceId: item.InstanceId || item.InstanceID, InstanceName: item.InstanceName || item.InstanceId || item.InstanceID, InstanceStatus: item.Status || item.InstanceStatus, Status: item.Status || item.InstanceStatus, PublicIpAddress: item.PublicIpAddress || item.PublicIpAddresses?.[0] || item.EipAddress || "", _region_id: region }; }
+const VOLC_REGION_NAMES = {
+  "cn-beijing": "华北2 (北京)",
+  "cn-shanghai": "华东2 (上海)",
+  "cn-guangzhou": "华南1 (广州)",
+  "cn-hongkong": "中国香港",
+  "ap-southeast-1": "亚太东南 (柔佛)",
+  "ap-southeast-3": "亚太东南 (雅加达)",
+  "cn-beijing2": "华北3 (张家口)",
+  "cn-shijiazhuang": "华北 (石家庄)",
+};
+
+function volcRegionName(region, localName = "") {
+  const trimmed = String(localName || "").trim();
+  return trimmed || VOLC_REGION_NAMES[region] || region;
+}
+
+async function discoverVolcRegions(accountId, preferredRegion) {
+  const anchor = String(preferredRegion || "cn-beijing").trim() || "cn-beijing";
+  const regionMap = new Map([[anchor, volcRegionName(anchor)]]);
+  const errors = [];
+  let nextToken = "";
+  const seen = new Set();
+  try {
+    for (let page = 0; page < 100; page += 1) {
+      const params = { MaxResults: 20 };
+      if (nextToken) params.NextToken = nextToken;
+      const data = await request(accountId, "ecs", "2020-04-01", "DescribeRegions", params, anchor);
+      for (const item of arr(data, ["Regions"])) {
+        const rid = String(item?.RegionId || "").trim();
+        if (!rid) continue;
+        if (rid !== anchor && (rid.endsWith("-selfdrive") || rid.endsWith("-autodriving"))) continue;
+        regionMap.set(rid, volcRegionName(rid, item?.LocalName));
+      }
+      nextToken = String(data?.NextToken || "").trim();
+      if (!nextToken || seen.has(nextToken)) break;
+      seen.add(nextToken);
+    }
+  } catch (error) {
+    errors.push(error?.message || String(error));
+  }
+  return { regions: [...regionMap.entries()], errors };
+}
+
+async function volcVpcPagesToken(accountId, action, field, region) {
+  const items = [];
+  let nextToken = "";
+  const seen = new Set();
+  for (let page = 0; page < 200; page += 1) {
+    const params = { MaxResults: 100 };
+    if (nextToken) params.NextToken = nextToken;
+    const data = await request(accountId, "vpc", "2020-04-01", action, params, region);
+    const list = arr(data, [field]);
+    items.push(...list);
+    nextToken = String(data?.NextToken || "").trim();
+    if (!nextToken || seen.has(nextToken)) break;
+    seen.add(nextToken);
+  }
+  return items;
+}
+
+async function volcVpcPages(accountId, action, field, region) {
+  const items = [];
+  for (let pageNumber = 1; pageNumber <= 200; pageNumber += 1) {
+    let data;
+    try {
+      data = await request(accountId, "vpc", "2020-04-01", action, { PageNumber: pageNumber, PageSize: 100 }, region);
+    } catch (error) {
+      if (pageNumber === 1 && /InvalidParameter/i.test(String(error?.message || error))) {
+        return volcVpcPagesToken(accountId, action, field, region);
+      }
+      throw error;
+    }
+    const list = arr(data, [field]);
+    items.push(...list);
+    const total = Number(data?.TotalCount);
+    if (!list.length || (Number.isFinite(total) && items.length >= total) || (!Number.isFinite(total) && list.length < 100)) {
+      break;
+    }
+  }
+  return items;
+}
+
+function normalizeVolcSubnet(item) {
+  const subnetId = String(item?.SubnetId || "").trim();
+  const name = String(item?.SubnetName || "").trim() || subnetId;
+  const cidr = String(item?.CidrBlock || "").trim();
+  const zone = String(item?.ZoneId || "").trim();
+  return {
+    SubnetId: subnetId,
+    Name: name,
+    VpcId: String(item?.VpcId || "").trim(),
+    CidrBlock: cidr,
+    ZoneId: zone,
+    AvailableIpCount: item?.AvailableIpAddressCount ?? null,
+    TotalIpCount: item?.TotalIpv4Count ?? null,
+    AvailabilityZones: zone ? [zone] : [],
+    RouteTableId: String(item?.RouteTableId || ""),
+    NetworkAclId: String(item?.NetworkAclId || ""),
+    Ipv6Cidr: String(item?.Ipv6CidrBlock || ""),
+    Status: String(item?.Status || ""),
+    Description: String(item?.Description || ""),
+    CreateAt: String(item?.CreationTime || ""),
+  };
+}
+
+function normalizeVolcVpc(item, regionId, regionName, subnetsByVpc) {
+  const vpcId = String(item?.VpcId || "").trim();
+  const name = String(item?.VpcName || "").trim() || vpcId;
+  const cidr = String(item?.CidrBlock || "").trim();
+  const subnets = subnetsByVpc.get(vpcId) || [];
+  let subnetIds = arr(item, ["SubnetIds"]).map((v) => String(v || "").trim()).filter(Boolean);
+  if (!subnetIds.length && subnets.length) subnetIds = subnets.map((s) => s.SubnetId).filter(Boolean);
+  const ipv6Cidr = String(item?.Ipv6CidrBlock || "").trim();
+  return {
+    AssetId: vpcId,
+    VpcId: vpcId,
+    Name: name,
+    Description: String(item?.Description || ""),
+    CidrBlock: cidr,
+    CIDR: cidr,
+    SecondaryCidrs: Array.isArray(item?.SecondaryCidrBlocks) ? item.SecondaryCidrBlocks : [],
+    Ipv6Enabled: Boolean(ipv6Cidr),
+    Ipv6Cidrs: ipv6Cidr ? [ipv6Cidr] : [],
+    SubnetIds: subnetIds,
+    Subnets: subnets,
+    SubnetCount: subnets.length || subnetIds.length,
+    NatGatewayIds: Array.isArray(item?.NatGatewayIds) ? item.NatGatewayIds : [],
+    IsDefault: Boolean(item?.IsDefault),
+    ProjectName: String(item?.ProjectName || "default"),
+    Status: String(item?.Status || "Available"),
+    RegionId: regionId,
+    RegionName: regionName,
+    _region_id: regionId,
+    _region_name: regionName,
+    CreateAt: String(item?.CreationTime || ""),
+  };
+}
+
+function instance(item, region) {
+  const nics = Array.isArray(item?.NetworkInterfaces) ? item.NetworkInterfaces : [];
+  const primary = nics.find((nic) => nic?.Type === "primary") || nics[0] || null;
+  return {
+    ...item,
+    InstanceId: item.InstanceId || item.InstanceID,
+    InstanceName: item.InstanceName || item.InstanceId || item.InstanceID,
+    InstanceStatus: item.Status || item.InstanceStatus,
+    Status: item.Status || item.InstanceStatus,
+    PublicIpAddress: item.EipAddress?.IpAddress || item.PublicIpAddress || item.PublicIpAddresses?.[0] || "",
+    PrivateIpAddress: item.PrivateIpAddress || primary?.PrimaryIpAddress || "",
+    SecurityGroupIds: item.SecurityGroupIds || primary?.SecurityGroupIds || [],
+    VpcId: item.VpcId || primary?.VpcId || "",
+    SubnetId: item.SubnetId || primary?.SubnetId || "",
+    _region_id: region,
+  };
+}
 function rds(item, region) { return { ...item, DBInstanceId: item.DBInstanceId || item.InstanceId || item.InstanceID, DBInstanceDescription: item.DBInstanceName || item.InstanceName || item.DBInstanceId || item.InstanceId, DBInstanceStatus: item.Status || item.DBInstanceStatus, Engine: item.Engine || "MySQL", _region_id: region }; }
 function swas(item, region) { return { ...item, InstanceId: item.InstanceId || item.InstanceID, InstanceName: item.InstanceName || item.Name || item.InstanceId || item.InstanceID, InstanceStatus: item.Status || item.InstanceStatus, Status: item.Status || item.InstanceStatus, PublicIpAddress: item.PublicIpAddress || item.PublicIp || item.PublicIpAddresses?.[0] || item.EipAddress || "", _region_id: region }; }
 function redis(item, region) { const instanceId = item.InstanceId || item.InstanceID || item.DBInstanceId || item.RedisInstanceId; return { ...item, KVStoreInstanceId: instanceId, InstanceId: instanceId, InstanceName: item.InstanceName || item.DBInstanceName || item.Name || instanceId, InstanceStatus: item.Status || item.InstanceStatus, DBInstanceStatus: item.Status || item.InstanceStatus, EngineVersion: item.EngineVersion || item.RedisVersion || "Redis", _region_id: region }; }
@@ -143,6 +297,58 @@ export async function resources(accountId, type) {
   const errors = [];
   try {
     if (type === "ecs") { const data = await request(accountId, "ecs", "2020-04-01", "DescribeInstances", { PageSize: 100, PageNumber: 1 }, region); const items = arr(data, ["Instances"]).length ? arr(data, ["Instances"]) : arr(data, ["Instances", "Instance"]); return { resource_type: type, items: items.map((item) => instance(item, region)), errors, fetched_at: Date.now() }; }
+    if (type === "network") {
+      const { regions, errors: regErrors } = await discoverVolcRegions(accountId, region);
+      errors.push(...regErrors);
+      const items = [];
+      const results = await Promise.allSettled(regions.map(async ([rid, rname]) => {
+        const [vpcs, subnets] = await Promise.all([
+          volcVpcPages(accountId, "DescribeVpcs", "Vpcs", rid),
+          volcVpcPages(accountId, "DescribeSubnets", "Subnets", rid).catch(() => []),
+        ]);
+        const byVpc = new Map();
+        for (const sub of subnets) {
+          const norm = normalizeVolcSubnet(sub);
+          if (!norm.VpcId) continue;
+          if (!byVpc.has(norm.VpcId)) byVpc.set(norm.VpcId, []);
+          byVpc.get(norm.VpcId).push(norm);
+        }
+        return vpcs.map((vpc) => normalizeVolcVpc(vpc, rid, rname, byVpc));
+      }));
+      results.forEach((res, idx) => {
+        if (res.status === "fulfilled") items.push(...res.value);
+        else errors.push(`${regions[idx][0]}: ${res.reason?.message || res.reason}`);
+      });
+      return { resource_type: type, items, errors, fetched_at: Date.now() };
+    }
+    if (type === "security_group") {
+      const { regions, errors: regErrors } = await discoverVolcRegions(accountId, region);
+      errors.push(...regErrors);
+      const items = [];
+      const results = await Promise.allSettled(regions.map(async ([rid, rname]) => {
+        const groups = await volcVpcPages(accountId, "DescribeSecurityGroups", "SecurityGroups", rid);
+        return groups.map((g) => ({
+          SecurityGroupId: g.SecurityGroupId,
+          SecurityGroupName: g.SecurityGroupName || g.SecurityGroupId,
+          Description: g.Description || "",
+          VpcId: g.VpcId || "",
+          RegionId: rid,
+          RegionName: rname,
+          _region_id: rid,
+          _region_name: rname,
+          ProjectName: g.ProjectName || "default",
+          CreateTime: g.CreationTime || "",
+          Status: g.Status || "",
+          Type: g.Type || "",
+          NicType: "intranet",
+        })).filter((g) => g.SecurityGroupId);
+      }));
+      results.forEach((res, idx) => {
+        if (res.status === "fulfilled") items.push(...res.value);
+        else errors.push(`${regions[idx][0]}: ${res.reason?.message || res.reason}`);
+      });
+      return { resource_type: type, items, errors, fetched_at: Date.now() };
+    }
     if (type === "oss") return { resource_type: type, items: await tosBuckets(accountId), errors, fetched_at: Date.now() };
     if (type === "domain") { const data = await jsonRequest(accountId, "dns", "2018-08-01", "ListZones", { PageSize: 100, PageNumber: 1 }, region); return { resource_type: type, items: arr(data, ["Zones"]).map(dnsZone), errors, fetched_at: Date.now() }; }
     const definitions = { rds: ["rds_mysql", "2018-01-01", "DescribeDBInstances", rds, "DBInstances", "Items"], swas: ["lighthouse", "2020-04-01", "DescribeInstances", swas, "Instances", "InstanceSet"], redis: ["Redis", "2020-12-07", "DescribeDBInstances", redis, "DBInstances", "Items"], esa: ["cdn", "2021-03-01", "ListCdnDomains", edgeDomain, "Domains", "DomainList"] };

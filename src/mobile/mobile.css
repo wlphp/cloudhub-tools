@@ -6834,6 +6834,7 @@ body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="ID"]
 body:has(.mobile-shell) .account-sg-dialog .account-sg-id-cell {
   max-width: 100%;
 }
+body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="所属 VPC"],
 body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="描述"],
 body:has(.mobile-shell) .account-sg-dialog .account-sg-table td[data-label="创建时间"] {
   grid-column: 1 / -1;
@@ -6907,9 +6908,52 @@ body:has(.mobile-shell) .security-group-manager .security-egress-bar {
   background: var(--mobile-surface);
   font-size: 12px;
 }
+body:has(.mobile-shell) .security-group-manager .security-direction-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+}
 body:has(.mobile-shell) .security-group-manager .security-direction-tabs {
   gap: 20px;
-  margin-bottom: 12px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--mobile-border);
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ips {
+  flex: none;
+  justify-content: flex-start;
+  padding: 0;
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ips-label,
+body:has(.mobile-shell) .security-group-manager .security-bound-ips-empty,
+body:has(.mobile-shell) .security-group-manager .security-bound-ips-note {
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ip-list {
+  justify-content: flex-start;
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ip-chip {
+  background: var(--mobile-surface);
+  border-color: var(--mobile-border);
+  color: var(--mobile-text);
+  min-height: 30px;
+  height: auto;
+  padding: 4px 9px;
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ip-host {
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ip-chip code {
+  color: var(--mobile-accent-strong);
+}
+body:has(.mobile-shell) .security-group-manager .security-bound-ip-more {
+  background: var(--mobile-surface);
+  border-color: var(--mobile-border);
+  color: var(--mobile-muted);
+  min-height: 30px;
+  height: auto;
 }
 body:has(.mobile-shell) .security-group-manager .security-direction-tabs button {
   padding: 9px 2px;
@@ -7692,4 +7736,28 @@ body.theme-light .mobile-panel-edition.is-enterprise {
   border-color: #383836;
   background: #474745;
   color: #e5c17b;
+}
+body:has(.mobile-shell) .shared-content-dialog.security-local-test-dialog {
+  width: min(880px, calc(100vw - 24px));
+}
+body:has(.mobile-shell) .security-local-test-dialog > .modal-form-content > .modal-body {
+  padding: 12px;
+}
+body:has(.mobile-shell) .security-local-test-dialog .security-local-test-field > select,
+body:has(.mobile-shell) .security-local-test-dialog .security-local-test-field > input {
+  height: 36px;
+  font-size: 13px;
+}
+body:has(.mobile-shell) .security-local-test-dialog .security-local-test-presets > button {
+  height: 30px;
+  padding: 0 10px;
+}
+body:has(.mobile-shell) .security-local-test-dialog .security-console-box {
+  min-height: 240px;
+}
+body:has(.mobile-shell) .shared-content-dialog.security-topology-dialog {
+  width: min(1160px, calc(100vw - 24px));
+}
+body:has(.mobile-shell) .security-topology-dialog > .modal-form-content > .modal-body {
+  padding: 12px;
 }

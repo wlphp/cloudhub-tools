@@ -6,6 +6,7 @@ import { platformErrorMessage } from "../../platform/api";
 import type { Account } from "../../shared/types";
 import { displayValue, firstAddress, formatAssetDate } from "../../shared/utils/display";
 import { LightFirewallDialog } from "./SecurityDialogs";
+import { buildTargetHostFromPayload } from "./SecurityLocalTestDialog";
 import { ServerActionBar } from "./ServerActionBar";
 import { InstanceApiLogsDialog } from "./InstanceApiLogsDialog";
 
@@ -110,7 +111,10 @@ export function SwasCard({
         onOperationLogs={instanceId ? () => setOperationLogsOpen(true) : undefined}
       />}
     </article>
-    {firewallOpen && <LightFirewallDialog account={account} regionId={regionId} instanceId={instanceId} onClose={() => setFirewallOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />}
+    {firewallOpen && (() => {
+      const host = buildTargetHostFromPayload(item, instanceName);
+      return <LightFirewallDialog account={account} regionId={regionId} instanceId={instanceId} targetHosts={host ? [host] : []} onClose={() => setFirewallOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />;
+    })()}
     {operationLogsOpen && <InstanceApiLogsDialog accountId={account.id} instanceId={instanceId} name={instanceName} onClose={() => setOperationLogsOpen(false)} />}
     </>
   );

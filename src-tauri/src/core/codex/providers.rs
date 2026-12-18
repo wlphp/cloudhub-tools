@@ -160,10 +160,32 @@ pub fn ensure_home_unbound(conn:&Connection,home:&std::path::Path)->Result<(),St
     if bound {Err("请先在模型供应商中恢复此目标的配置与登录".into())} else {Ok(())}
 }
 
+fn profile_table_has_id(conn:&Connection)->Result<bool,String> {
+    let mut stmt=conn.prepare("PRAGMA table_info(codex_profiles)").map_err(|_| "读取实例表结构失败")?;
+    let cols=stmt.query_map([],|r|r.get::<_,String>(1)).map_err(|_| "读取实例表结构失败")?
+        .collect::<rusqlite::Result<Vec<_>>>().map_err(|_| "读取实例表结构失败")?;
+    Ok(cols.iter().any(|c|c=="id"))
+}
+
 pub fn ensure_account_unbound(conn:&Connection,id:i64)->Result<(),String> {
     if super::provider_oauth::bound(conn,id)? {return Err("请先恢复关联实例的供应商配置，再删除账号".into());}
-    let bound:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM codex_provider_bindings WHERE account_id=?1 OR previous_account_id=?1) OR (EXISTS(SELECT 1 FROM codex_provider_config_backups) AND EXISTS(SELECT 1 FROM codex_profiles WHERE account_id=?1))",[id],|r|r.get(0)).map_err(|_| "读取供应商绑定失败")?;
+    let has_id=profile_table_has_id(conn)?;
+    let bound:bool=if has_id {
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM codex_provider_bindings WHERE account_id=?1 OR previous_account_id=?1) OR EXISTS(SELECT 1 FROM codex_profiles p JOIN codex_provider_config_backups b ON (b.home LIKE '%\\' || p.id OR b.home LIKE '%/' || p.id) WHERE p.account_id=?1)",[id],|r|r.get(0)).map_err(|_| "读取供应商绑定失败")?
+    } else {
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM codex_provider_bindings WHERE account_id=?1 OR previous_account_id=?1) OR (EXISTS(SELECT 1 FROM codex_provider_config_backups) AND EXISTS(SELECT 1 FROM codex_profiles WHERE account_id=?1))",[id],|r|r.get(0)).map_err(|_| "读取供应商绑定失败")?
+    };
     if bound {Err("请先恢复关联实例的供应商配置，再删除账号".into())} else {Ok(())}
+}
+
+pub fn detach_account_for_delete(conn:&Connection,id:i64)->Result<(),String> {
+    let active_provider_account:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM codex_provider_bindings WHERE account_id=?1)",[id],|r|r.get(0)).map_err(|_| "读取供应商绑定失败")?;
+    if active_provider_account {
+        return Err("此账号为当前启用的模型供应商凭据，请先在「模型供应商」恢复该目标配置后再删除".into());
+    }
+    conn.execute("DELETE FROM codex_provider_oauth WHERE account_id=?1",[id]).map_err(|_| "清理供应商 OAuth 关联失败")?;
+    conn.execute("UPDATE codex_provider_bindings SET previous_account_id=NULL WHERE previous_account_id=?1",[id]).map_err(|_| "清理供应商恢复关联失败")?;
+    Ok(())
 }
 
 fn save_encrypted(conn: &mut Connection,input:ProviderInput,encrypt:impl Fn(&str)->Result<String,String>) -> Result<Vec<Provider>,String> {
@@ -371,5 +393,22 @@ mod tests {
         db.execute_batch("DELETE FROM codex_provider_bindings; INSERT INTO codex_provider_config_backups VALUES('fixture'); INSERT INTO codex_profiles VALUES(2);").unwrap();
         assert!(ensure_account_unbound(&db,2).is_err());
         db.execute("DELETE FROM codex_provider_config_backups",[]).unwrap(); assert!(ensure_account_unbound(&db,2).is_ok());
+    }
+    #[test]
+    fn unrelated_home_backup_does_not_block_deleting_another_instance_account() {
+        let db=Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE codex_provider_bindings(home TEXT,account_id INTEGER,previous_account_id INTEGER); CREATE TABLE codex_provider_config_backups(home TEXT); CREATE TABLE codex_profiles(id TEXT,account_id INTEGER); CREATE TABLE codex_provider_oauth(account_id INTEGER);").unwrap();
+        db.execute("INSERT INTO codex_provider_config_backups VALUES('C:\\Users\\example\\.codex')",[]).unwrap();
+        db.execute("INSERT INTO codex_profiles VALUES('inst-uuid-1', 10)",[]).unwrap();
+        assert!(ensure_account_unbound(&db,10).is_ok());
+        db.execute("INSERT INTO codex_provider_config_backups VALUES('C:\\Users\\example\\codex-instances\\inst-uuid-1')",[]).unwrap();
+        assert!(ensure_account_unbound(&db,10).is_err());
+        db.execute("INSERT INTO codex_provider_bindings VALUES('C:\\Users\\example\\.codex', 99, 10)",[]).unwrap();
+        db.execute("INSERT INTO codex_provider_oauth VALUES(10)",[]).unwrap();
+        detach_account_for_delete(&db,10).unwrap();
+        let oauth_left:i64=db.query_row("SELECT COUNT(*) FROM codex_provider_oauth WHERE account_id=10",[],|r|r.get(0)).unwrap();
+        let prev_left:Option<i64>=db.query_row("SELECT previous_account_id FROM codex_provider_bindings",[],|r|r.get(0)).unwrap();
+        assert_eq!(oauth_left,0);
+        assert_eq!(prev_left,None);
     }
 }

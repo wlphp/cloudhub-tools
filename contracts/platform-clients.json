@@ -617,7 +617,8 @@
             "list_oracle_security_groups",
             "authorize_oracle_security_group_rule",
             "revoke_oracle_security_group_rule",
-            "modify_oracle_security_group_rule"
+            "modify_oracle_security_group_rule",
+            "run_security_local_test"
           ],
           "preview": [
             {

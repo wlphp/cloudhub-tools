@@ -9,6 +9,7 @@ import { displayValue } from "../../shared/utils/display";
 import { remainingValidity } from "../../shared/utils/format";
 import { cloudProvider } from "../cloud/catalog";
 import { OracleSecurityGroupDialog, SecurityGroupDialog, VultrFirewallDialog } from "./SecurityDialogs";
+import { buildTargetHostFromPayload } from "./SecurityLocalTestDialog";
 import type { OracleActionResult } from "../../platform/clients/servers";
 import { OracleResultDialog } from "./OracleOperationDialogs";
 import { InstanceApiLogsDialog } from "./InstanceApiLogsDialog";
@@ -279,6 +280,14 @@ export function ServerCard({
           <span>{account.cloud_type === "baidu" && !item.OSName ? "镜像：" : "操作系统："}</span>
           {displayValue(item.OSName || item.OSType || item.ImageId || item.imageId)}
         </div>
+        {["ctyun", "aliyun", "volcengine"].includes(account.cloud_type) && Boolean(item.VpcId) && (
+          <div>
+            <span>VPC：</span>
+            <span className="server-field-value" title={String(item.VpcId)}>
+              {displayValue(item.VpcName ? `${item.VpcName} (${item.VpcId})` : item.VpcId)}
+            </span>
+          </div>
+        )}
         <div className="server-expiry-row">
           <span>{account.cloud_type === "oracle" || account.cloud_type === "vultr" ? "创建时间：" : "时间："}</span>
           <div className="server-expiry-value">{account.cloud_type === "oracle" || account.cloud_type === "vultr" ? formatCloudDate(item.CreationTime) : <>{formatCloudDate(item.CreationTime)} ~ {["baidu", "volcengine", "ctyun"].includes(account.cloud_type) && !item.ExpiredTime && item.PaymentTiming === "Postpaid" ? "按量付费" : formatCloudDate(item.ExpiredTime)}{item.PaymentTiming !== "Postpaid" && remainingValidity(item.ExpiredTime) && <em className="server-expiry-remaining">{remainingValidity(item.ExpiredTime)}</em>}</>}</div>
@@ -354,10 +363,17 @@ export function ServerCard({
         onOperationLogs={item.InstanceId ? () => setOperationLogsOpen(true) : undefined}
       />
     </article>
-    {securityGroupOpen && (account.cloud_type === "oracle"
-      ? <OracleSecurityGroupDialog account={account} regionId={regionId} instanceId={String(item.InstanceId)} compartmentId={String(item._compartment_ocid || "")} onClose={() => setSecurityGroupOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />
-      : <SecurityGroupDialog account={account} regionId={regionId} instanceId={String(item.InstanceId)} onClose={() => setSecurityGroupOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />)}
-    {vultrFirewallOpen && <VultrFirewallDialog account={account} firewallGroupId={String(item.FirewallGroupId)} onClose={() => setVultrFirewallOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />}
+    {securityGroupOpen && (() => {
+      const host = buildTargetHostFromPayload(item, resolvedDisplayName);
+      const targetHosts = host ? [host] : [];
+      return account.cloud_type === "oracle"
+        ? <OracleSecurityGroupDialog account={account} regionId={regionId} instanceId={String(item.InstanceId)} compartmentId={String(item._compartment_ocid || "")} targetHosts={targetHosts} onClose={() => setSecurityGroupOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />
+        : <SecurityGroupDialog account={account} regionId={regionId} instanceId={String(item.InstanceId)} targetHosts={targetHosts} onClose={() => setSecurityGroupOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />;
+    })()}
+    {vultrFirewallOpen && (() => {
+      const host = buildTargetHostFromPayload(item, resolvedDisplayName);
+      return <VultrFirewallDialog account={account} firewallGroupId={String(item.FirewallGroupId)} targetHosts={host ? [host] : []} onClose={() => setVultrFirewallOpen(false)} onConfirm={onConfirm} onNotice={onNotice} />;
+    })()}
     </>
   );
 }

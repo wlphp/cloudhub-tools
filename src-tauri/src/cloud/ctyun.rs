@@ -82,10 +82,19 @@ pub(crate) fn instance(item: &Value, region: &str) -> Value {
         let created_time = item.get("CreationTime").or_else(|| item.get("createdTime")).cloned().unwrap_or(json!(""));
         let expired_time = item.get("ExpiredTime").or_else(|| item.get("expiredTime")).cloned().unwrap_or(Value::Null);
         let on_demand = item.get("onDemand").and_then(Value::as_bool).unwrap_or(false);
+        let vpc_name = item.get("addresses").and_then(Value::as_array)
+            .and_then(|addrs| addrs.iter().find_map(|addr| addr.get("vpcName").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())))
+            .map(|s| json!(s));
+        let subnet_id = item.get("subnetIDList").and_then(Value::as_array)
+            .and_then(|list| list.first().and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+            .or_else(|| item.get("networkCardList").and_then(Value::as_array).and_then(|nics| nics.first().and_then(|nic| nic.get("subnetID").and_then(Value::as_str)).map(str::trim).filter(|s| !s.is_empty())))
+            .map(|s| json!(s));
         target.insert("InstanceId".into(), instance_id); target.insert("InstanceName".into(), name); target.insert("InstanceStatus".into(), status.clone()); target.insert("Status".into(), status);
         target.insert("PublicIpAddress".into(), item.get("FloatingIP").or_else(|| item.get("floatingIP")).or_else(|| item.get("PublicIP")).or_else(|| item.get("publicIP")).cloned().unwrap_or(json!("")));
         target.insert("PrivateIpAddress".into(), item.get("PrivateIP").or_else(|| item.get("privateIP")).or_else(|| item.get("FixedIP")).or_else(|| item.get("fixedIP")).cloned().unwrap_or(json!("")));
         target.insert("VpcId".into(), item.get("VpcID").or_else(|| item.get("vpcID")).or_else(|| item.get("VpcId")).cloned().unwrap_or(json!("")));
+        if let Some(vpc_name) = vpc_name { target.insert("VpcName".into(), vpc_name); }
+        if let Some(subnet_id) = subnet_id { target.insert("SubnetId".into(), subnet_id); }
         target.insert("InstanceType".into(), flavor_name);
         if let Some(cpu) = cpu { target.insert("Cpu".into(), cpu.clone()); }
         if let Some(memory) = memory { target.insert("Memory".into(), memory.clone()); }
@@ -123,6 +132,64 @@ pub(crate) fn redis(item: &Value, region: &str) -> Value {
 pub(crate) fn bucket(item: &Value, fallback_region: &str) -> Value {
     let region = item.get("regionID").or_else(|| item.get("RegionID")).and_then(Value::as_str).unwrap_or(fallback_region);
     json!({"Name": item.get("bucket").or_else(|| item.get("Bucket")).cloned().unwrap_or(json!("")), "Location": region, "CreationDate": item.get("creationDate").or_else(|| item.get("CreationDate")).cloned().unwrap_or(json!("")), "StorageClass": item.get("storageType").or_else(|| item.get("StorageType")).cloned().unwrap_or(json!("STANDARD")), "Acl": "private", "ExtranetEndpoint": zos_endpoint(region).map(|host| format!("https://{host}")).unwrap_or_else(|| "-".into()), "IntranetEndpoint": "-", "_region_id": region, "_raw": item})
+}
+
+fn vpc_subnet(item: &Value) -> Value {
+    let subnet_id = item.get("subnetID").or_else(|| item.get("subnetId")).or_else(|| item.get("id")).and_then(Value::as_str).unwrap_or("").trim();
+    let name = item.get("name").or_else(|| item.get("subnetName")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(subnet_id);
+    let cidr = item.get("CIDR").or_else(|| item.get("cidr")).or_else(|| item.get("cidrBlock")).and_then(Value::as_str).unwrap_or("").trim();
+    let gateway = item.get("gatewayIP").or_else(|| item.get("gatewayIp")).or_else(|| item.get("gateway")).and_then(Value::as_str).unwrap_or("").trim();
+    let avail_ips = item.get("availableIPCount").or_else(|| item.get("availableIpCount")).and_then(Value::as_i64);
+    let zones = item.get("availabilityZones").and_then(Value::as_array).cloned().unwrap_or_default();
+    json!({
+        "SubnetId": subnet_id,
+        "Name": name,
+        "VpcId": item.get("vpcID").or_else(|| item.get("vpcId")).and_then(Value::as_str).unwrap_or(""),
+        "CidrBlock": cidr,
+        "GatewayIp": gateway,
+        "AvailableIpCount": avail_ips,
+        "AvailabilityZones": zones,
+        "RouteTableId": item.get("routeTableID").or_else(|| item.get("routeTableId")).and_then(Value::as_str).unwrap_or(""),
+        "NetworkAclId": item.get("networkAclID").or_else(|| item.get("networkAclId")).and_then(Value::as_str).unwrap_or(""),
+        "Ipv6Cidr": item.get("ipv6CIDR").or_else(|| item.get("ipv6Cidr")).and_then(Value::as_str).unwrap_or(""),
+        "Description": item.get("description").and_then(Value::as_str).unwrap_or(""),
+        "CreateAt": item.get("createAt").or_else(|| item.get("createdAt")).and_then(Value::as_str).unwrap_or(""),
+    })
+}
+
+pub(crate) fn vpc_network(item: &Value, region: &str, subnets_by_vpc: &BTreeMap<String, Vec<Value>>) -> Value {
+    let vpc_id = item.get("vpcID").or_else(|| item.get("vpcId")).or_else(|| item.get("id")).and_then(Value::as_str).unwrap_or("").trim();
+    let name = item.get("name").or_else(|| item.get("vpcName")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(vpc_id);
+    let cidr = item.get("CIDR").or_else(|| item.get("cidr")).or_else(|| item.get("cidrBlock")).and_then(Value::as_str).unwrap_or("").trim();
+    let subnets = subnets_by_vpc.get(vpc_id).cloned().unwrap_or_default();
+    let mut subnet_ids = item.get("subnetIDs").and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect::<Vec<_>>())
+        .unwrap_or_default();
+    if subnet_ids.is_empty() && !subnets.is_empty() {
+        subnet_ids = subnets.iter().filter_map(|s| s.get("SubnetId").and_then(Value::as_str).filter(|v| !v.is_empty()).map(String::from)).collect();
+    }
+    let subnet_count = if !subnets.is_empty() { subnets.len() } else { subnet_ids.len() };
+    let ipv6_enabled = item.get("ipv6Enabled").and_then(Value::as_bool)
+        .or_else(|| item.get("enableIpv6").and_then(Value::as_bool))
+        .unwrap_or(false);
+    json!({
+        "AssetId": vpc_id,
+        "VpcId": vpc_id,
+        "Name": name,
+        "Description": item.get("description").and_then(Value::as_str).unwrap_or(""),
+        "CidrBlock": cidr,
+        "CIDR": cidr,
+        "SecondaryCidrs": item.get("secondaryCIDRs").cloned().unwrap_or_else(|| json!([])),
+        "Ipv6Enabled": ipv6_enabled,
+        "Ipv6Cidrs": item.get("ipv6CIDRS").cloned().unwrap_or_else(|| json!([])),
+        "SubnetIds": subnet_ids,
+        "Subnets": subnets,
+        "SubnetCount": subnet_count,
+        "NatGatewayIds": item.get("natGatewayIDs").cloned().unwrap_or_else(|| json!([])),
+        "Status": "active",
+        "RegionId": region,
+        "_region_id": region,
+    })
 }
 
 fn zos_endpoint(region: &str) -> Option<&'static str> {
@@ -643,6 +710,33 @@ async fn enrich_ecs_bandwidth(items: &mut [Value], access_key_id: &str, access_k
     }
 }
 
+fn extract_ctyun_region_names(data: &Value) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let list = match data {
+        Value::Array(items) => items.iter().collect::<Vec<_>>(),
+        _ => crate::array_at(data, &["regionList"]),
+    };
+    for item in list {
+        let Some(rid) = item.get("regionID").or_else(|| item.get("RegionID")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(rname) = item.get("regionName").or_else(|| item.get("RegionName")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        map.entry(rid.to_string()).or_insert_with(|| rname.to_string());
+    }
+    map
+}
+
+fn with_region_name(mut value: Value, region: &str, region_names: &BTreeMap<String, String>) -> Value {
+    if let (Some(name), Some(obj)) = (region_names.get(region), value.as_object_mut()) {
+        if !name.is_empty() {
+            obj.insert("_region_name".into(), json!(name));
+        }
+    }
+    value
+}
+
 pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: &str, access_key_secret: &str) -> ResourceResponse {
     let now = chrono::Utc::now().timestamp_millis(); let mut items = Vec::new(); let mut errors = Vec::new();
     if resource_type == "security_group" {
@@ -653,6 +747,9 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: 
                         if let Some(region) = object.get("RegionId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
                             object.entry("_region_id".to_string()).or_insert_with(|| json!(region));
                         }
+                        if let Some(region_name) = object.get("RegionName").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) {
+                            object.entry("_region_name".to_string()).or_insert_with(|| json!(region_name));
+                        }
                     }
                     items.push(item);
                 }
@@ -662,8 +759,10 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: 
         return ResourceResponse { resource_type: resource_type.into(), items, errors, fetched_at: now };
     }
     let fallback = crate::account_region_id(id).unwrap_or_else(|_| "cn-huabei-9".into());
+    let mut region_names = BTreeMap::new();
     let regions = match request("ctecs-global.ctapi.ctyun.cn", Method::GET, "/v4/region/list-regions", None, BTreeMap::new(), access_key_id, access_key_secret).await {
         Ok(data) => {
+            region_names = extract_ctyun_region_names(&data);
             let mut values = crate::array_at(&data, &["regionList"])
                 .into_iter()
                 .filter(|item| item.get("openapiAvailable").and_then(Value::as_bool) != Some(false))
@@ -680,13 +779,98 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str, access_key_id: 
     };
     match resource_type {
         "ecs" => {
-            for region in &regions { let region_id = region.clone(); match pages(|page| request("ctecs-global.ctapi.ctyun.cn", Method::POST, "/v4/ecs/list-instances", Some(json!({"regionID": region_id, "pageNo": page, "pageSize": 50})), BTreeMap::new(), access_key_id, access_key_secret), &["results"], 50).await { Ok(values) => items.extend(values.iter().map(|item| instance(item, region))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } }
+            for region in &regions { let region_id = region.clone(); match pages(|page| request("ctecs-global.ctapi.ctyun.cn", Method::POST, "/v4/ecs/list-instances", Some(json!({"regionID": region_id, "pageNo": page, "pageSize": 50})), BTreeMap::new(), access_key_id, access_key_secret), &["results"], 50).await { Ok(values) => items.extend(values.iter().map(|item| with_region_name(instance(item, region), region, &region_names))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } }
             enrich_ecs_bandwidth(&mut items, access_key_id, access_key_secret).await;
         },
-        "domain" => for region in &regions { let region_id = region.clone(); match pages(|page| request("ctvpc-global.ctapi.ctyun.cn", Method::GET, "/v4/private-zone/list", None, crate::string_params(&[("regionID", region_id.clone()), ("pageNo", page.to_string()), ("pageSize", "50".into())]), access_key_id, access_key_secret), &["zones"], 50).await { Ok(values) => items.extend(values.iter().map(|item| domain(item, region))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } },
-        "rds" => for region in &regions { let region_id = region.clone(); match pages(|page| request_with_headers("rds2-global.ctapi.ctyun.cn", Method::POST, "/RDS2/v1/open-api/instance/instance-list", Some(json!({"pageNow": page, "pageSize": 100})), BTreeMap::new(), crate::string_params(&[("regionId", region_id.clone())]), access_key_id, access_key_secret), &["list"], 100).await { Ok(values) => items.extend(values.iter().map(|item| rds(item, region))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } },
-        "redis" => for region in &regions { let region_id = region.clone(); match pages(|page| request_with_headers("dcs2-global.ctapi.ctyun.cn", Method::GET, "/v2/instanceManageMgrServant/describeInstances", None, crate::string_params(&[("pageIndex", page.to_string()), ("pageSize", "100".into())]), crate::string_params(&[("regionId", region_id.clone())]), access_key_id, access_key_secret), &["rows"], 100).await { Ok(values) => items.extend(values.iter().map(|item| redis(item, region))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } },
-        "oss" => match request("zos-global.ctapi.ctyun.cn", Method::GET, "/v4/oss/list-regions", None, BTreeMap::new(), access_key_id, access_key_secret).await { Ok(data) => { let mut oss_regions = crate::array_at(&data, &[]).into_iter().filter_map(|item| item.get("regionID").or_else(|| item.get("RegionID")).and_then(Value::as_str).map(String::from)).collect::<Vec<_>>(); oss_regions.push("public".into()); oss_regions.sort(); oss_regions.dedup(); for region in oss_regions { match pages(|page| request("zos-global.ctapi.ctyun.cn", Method::GET, "/v4/oss/list-buckets", None, crate::string_params(&[("regionID", region.clone()), ("pageNo", page.to_string()), ("pageSize", "50".into())]), access_key_id, access_key_secret), &["bucketList"], 50).await { Ok(values) => items.extend(values.iter().map(|item| bucket(item, &region))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } } }, Err(error) => errors.push(error) },
+        "domain" => for region in &regions { let region_id = region.clone(); match pages(|page| request("ctvpc-global.ctapi.ctyun.cn", Method::GET, "/v4/private-zone/list", None, crate::string_params(&[("regionID", region_id.clone()), ("pageNo", page.to_string()), ("pageSize", "50".into())]), access_key_id, access_key_secret), &["zones"], 50).await { Ok(values) => items.extend(values.iter().map(|item| with_region_name(domain(item, region), region, &region_names))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } },
+        "rds" => for region in &regions { let region_id = region.clone(); match pages(|page| request_with_headers("rds2-global.ctapi.ctyun.cn", Method::POST, "/RDS2/v1/open-api/instance/instance-list", Some(json!({"pageNow": page, "pageSize": 100})), BTreeMap::new(), crate::string_params(&[("regionId", region_id.clone())]), access_key_id, access_key_secret), &["list"], 100).await { Ok(values) => items.extend(values.iter().map(|item| with_region_name(rds(item, region), region, &region_names))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } },
+        "redis" => for region in &regions { let region_id = region.clone(); match pages(|page| request_with_headers("dcs2-global.ctapi.ctyun.cn", Method::GET, "/v2/instanceManageMgrServant/describeInstances", None, crate::string_params(&[("pageIndex", page.to_string()), ("pageSize", "100".into())]), crate::string_params(&[("regionId", region_id.clone())]), access_key_id, access_key_secret), &["rows"], 100).await { Ok(values) => items.extend(values.iter().map(|item| with_region_name(redis(item, region), region, &region_names))), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } },
+        "oss" => match request("zos-global.ctapi.ctyun.cn", Method::GET, "/v4/oss/list-regions", None, BTreeMap::new(), access_key_id, access_key_secret).await { Ok(data) => { let oss_region_names = extract_ctyun_region_names(&data); let mut oss_regions = crate::array_at(&data, &[]).into_iter().filter_map(|item| item.get("regionID").or_else(|| item.get("RegionID")).and_then(Value::as_str).map(String::from)).collect::<Vec<_>>(); oss_regions.push("public".into()); oss_regions.sort(); oss_regions.dedup(); for region in oss_regions { match pages(|page| request("zos-global.ctapi.ctyun.cn", Method::GET, "/v4/oss/list-buckets", None, crate::string_params(&[("regionID", region.clone()), ("pageNo", page.to_string()), ("pageSize", "50".into())]), access_key_id, access_key_secret), &["bucketList"], 50).await { Ok(values) => items.extend(values.iter().map(|item| { let b = bucket(item, &region); let r = b.get("_region_id").and_then(Value::as_str).unwrap_or(&region).to_string(); with_region_name(b, &r, &oss_region_names) })), Err(error) if is_ctyun_region_unavailable(&error) => {}, Err(error) => errors.push(format!("{region}: {error}")) } } }, Err(error) => errors.push(error) },
+        "network" => {
+            let mut join_set = tokio::task::JoinSet::new();
+            let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+            for region in &regions {
+                let permit = match sem.clone().acquire_owned().await {
+                    Ok(permit) => permit,
+                    Err(_) => {
+                        errors.push(format!("{region}: 并发调度失败"));
+                        continue;
+                    }
+                };
+                let region_id = region.clone();
+                let ak_c = access_key_id.to_string();
+                let sk_c = access_key_secret.to_string();
+                join_set.spawn(async move {
+                    let _permit = permit;
+                    let vpcs = pages(
+                        |page| request(
+                            "ctvpc-global.ctapi.ctyun.cn",
+                            Method::GET,
+                            "/v4/vpc/new-list",
+                            None,
+                            crate::string_params(&[
+                                ("regionID", region_id.clone()),
+                                ("pageNumber", page.to_string()),
+                                ("pageSize", "50".into()),
+                            ]),
+                            &ak_c,
+                            &sk_c,
+                        ),
+                        &["vpcs"],
+                        50,
+                    ).await;
+                    let vpcs = match vpcs {
+                        Ok(list) => list,
+                        Err(error) => return (region_id, Err(error)),
+                    };
+                    if vpcs.is_empty() {
+                        return (region_id, Ok((vpcs, BTreeMap::new())));
+                    }
+                    let mut subnets_by_vpc: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                    if let Ok(subnets) = pages(
+                        |page| request(
+                            "ctvpc-global.ctapi.ctyun.cn",
+                            Method::GET,
+                            "/v4/vpc/new-list-subnet",
+                            None,
+                            crate::string_params(&[
+                                ("regionID", region_id.clone()),
+                                ("pageNumber", page.to_string()),
+                                ("pageSize", "50".into()),
+                            ]),
+                            &ak_c,
+                            &sk_c,
+                        ),
+                        &["subnets"],
+                        50,
+                    ).await {
+                        for subnet in subnets {
+                            let normalized = vpc_subnet(&subnet);
+                            let vpc_id = normalized.get("VpcId").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                            if !vpc_id.is_empty() {
+                                subnets_by_vpc.entry(vpc_id).or_default().push(normalized);
+                            }
+                        }
+                    }
+                    (region_id, Ok((vpcs, subnets_by_vpc)))
+                });
+            }
+            while let Some(joined) = join_set.join_next().await {
+                let Ok((region_id, outcome)) = joined else { continue };
+                match outcome {
+                    Ok((vpcs, subnets_by_vpc)) => {
+                        for vpc in vpcs {
+                            let normalized = vpc_network(&vpc, &region_id, &subnets_by_vpc);
+                            if normalized.get("VpcId").and_then(Value::as_str).is_some_and(|v| !v.is_empty()) {
+                                items.push(with_region_name(normalized, &region_id, &region_names));
+                            }
+                        }
+                    }
+                    Err(error) if is_ctyun_region_unavailable(&error) => {}
+                    Err(error) => errors.push(format!("{region_id}: {error}")),
+                }
+            }
+        }
         other => errors.push(format!("天翼云暂未提供 {other} 对应的统一只读清单 API")),
     }
     ResourceResponse { resource_type: resource_type.into(), items, errors, fetched_at: now }
@@ -1027,6 +1211,46 @@ fn is_ctyun_duplicate_rule_error(message: &str) -> bool {
         || lower.contains("conflict")
 }
 
+async fn query_region_security_groups(ak: &str, sk: &str, region_id: &str, instance_id: Option<&str>) -> Result<Vec<Value>, String> {
+    let new_res = pages(
+        |page| {
+            let mut params = crate::string_params(&[
+                ("regionID", region_id.to_string()),
+                ("pageNumber", page.to_string()),
+                ("pageSize", "50".into()),
+            ]);
+            if let Some(inst) = instance_id.filter(|s| !s.is_empty()) {
+                params.insert("instanceID".into(), inst.to_string());
+            }
+            request("ctvpc-global.ctapi.ctyun.cn", Method::GET, "/v4/vpc/new-query-security-groups", None, params, ak, sk)
+        },
+        &["securityGroups"],
+        50,
+    ).await;
+    if let Ok(items) = new_res {
+        return Ok(items);
+    }
+    let mut legacy_params = crate::string_params(&[
+        ("regionID", region_id.to_string()),
+        ("pageNo", "1".into()),
+        ("pageSize", "50".into()),
+    ]);
+    if let Some(inst) = instance_id.filter(|s| !s.is_empty()) {
+        legacy_params.insert("instanceID".into(), inst.to_string());
+    }
+    let data = request("ctvpc-global.ctapi.ctyun.cn", Method::GET, "/v4/vpc/query-security-groups", None, legacy_params, ak, sk).await?;
+    Ok(match &data {
+        Value::Array(items) => items.clone(),
+        _ => {
+            let mut items: Vec<Value> = crate::array_at(&data, &["results"]).into_iter().cloned().collect();
+            if items.is_empty() {
+                items = crate::array_at(&data, &["securityGroups"]).into_iter().cloned().collect();
+            }
+            items
+        }
+    })
+}
+
 pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: &str, security_group_id: Option<String>) -> Result<Value, String> {
     let (ak, sk) = ensure_ctyun_account(id)?;
     let trimmed_instance = instance_id.trim();
@@ -1049,7 +1273,8 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
             ).await?;
             let sg_name = attr.get("securityGroupName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(sg_id);
             let sg_desc = attr.get("description").and_then(Value::as_str).unwrap_or("");
-            let vpc_id = attr.get("vpcID").and_then(Value::as_str).unwrap_or("");
+            let vpc_id = attr.get("vpcID").or_else(|| attr.get("vpcId")).and_then(Value::as_str).unwrap_or("");
+            let vpc_name = attr.get("vpcName").and_then(Value::as_str).unwrap_or("");
             let rules = crate::array_at(&attr, &["securityGroupRuleList"])
                 .into_iter()
                 .filter(|r| r.get("direction").and_then(Value::as_str).map(|d| d.eq_ignore_ascii_case("ingress")).unwrap_or(true))
@@ -1060,6 +1285,7 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
                 "SecurityGroupName": sg_name,
                 "Description": sg_desc,
                 "VpcId": vpc_id,
+                "VpcName": vpc_name,
                 "RegionId": trimmed_region,
                 "NicType": "intranet",
             })];
@@ -1068,15 +1294,15 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
 
         // 未指定安全组 ID：列出账号下所有安全组（支持按 region_id 过滤或自动探测）
         let mut target_regions: Vec<String> = Vec::new();
-        if !trimmed_region.is_empty() {
-            target_regions.push(trimmed_region.to_string());
-        } else {
-            if let Ok(default_region) = crate::account_region_id(id) {
-                if !default_region.trim().is_empty() {
-                    target_regions.push(default_region.trim().to_string());
+        let mut region_names: BTreeMap<String, String> = BTreeMap::new();
+        if let Ok(data) = request("ctecs-global.ctapi.ctyun.cn", Method::GET, "/v4/region/list-regions", None, BTreeMap::new(), &ak, &sk).await {
+            region_names = extract_ctyun_region_names(&data);
+            if trimmed_region.is_empty() {
+                if let Ok(default_region) = crate::account_region_id(id) {
+                    if !default_region.trim().is_empty() {
+                        target_regions.push(default_region.trim().to_string());
+                    }
                 }
-            }
-            if let Ok(data) = request("ctecs-global.ctapi.ctyun.cn", Method::GET, "/v4/region/list-regions", None, BTreeMap::new(), &ak, &sk).await {
                 for r in crate::array_at(&data, &["regionList"]).into_iter()
                     .filter(|item| item.get("openapiAvailable").and_then(Value::as_bool) != Some(false))
                     .filter_map(|item| item.get("regionID").or_else(|| item.get("RegionID")).and_then(Value::as_str))
@@ -1086,6 +1312,15 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
                     }
                 }
             }
+        } else if trimmed_region.is_empty() {
+            if let Ok(default_region) = crate::account_region_id(id) {
+                if !default_region.trim().is_empty() {
+                    target_regions.push(default_region.trim().to_string());
+                }
+            }
+        }
+        if !trimmed_region.is_empty() {
+            target_regions.push(trimmed_region.to_string());
         }
 
         let mut all_groups: Vec<Value> = Vec::new();
@@ -1097,57 +1332,45 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
             let sk_c = sk.clone();
             join_set.spawn(async move {
                 let _permit = permit;
-                let data = request(
-                    "ctvpc-global.ctapi.ctyun.cn",
-                    Method::GET,
-                    "/v4/vpc/query-security-groups",
-                    None,
-                    crate::string_params(&[
-                        ("regionID", reg.clone()),
-                        ("pageNo", "1".into()),
-                        ("pageSize", "50".into()),
-                    ]),
-                    &ak_c,
-                    &sk_c,
-                ).await;
+                let data = query_region_security_groups(&ak_c, &sk_c, &reg, None).await;
                 (reg, data)
             });
         }
         while let Some(joined) = join_set.join_next().await {
-            let Ok((reg, Ok(data))) = joined else { continue };
-            let list: Vec<Value> = match &data {
-                Value::Array(items) => items.clone(),
-                _ => {
-                    let mut items: Vec<Value> = crate::array_at(&data, &["results"]).into_iter().cloned().collect();
-                    if items.is_empty() {
-                        items = crate::array_at(&data, &["securityGroups"]).into_iter().cloned().collect();
-                    }
-                    items
-                }
-            };
+            let Ok((reg, Ok(list))) = joined else { continue };
+            let reg_name = region_names.get(&reg).cloned().unwrap_or_default();
             for g in list {
                 let gid = g.get("id").or_else(|| g.get("securityGroupID")).and_then(Value::as_str).unwrap_or("");
                 if gid.is_empty() { continue; }
                 let name = g.get("securityGroupName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(gid);
                 let desc = g.get("description").and_then(Value::as_str).unwrap_or("");
-                let vpc_id = g.get("vpcID").and_then(Value::as_str).unwrap_or("");
-                let create_time = g.get("createTime").or_else(|| g.get("createdTime")).and_then(Value::as_str).unwrap_or("");
+                let vpc_id = g.get("vpcID").or_else(|| g.get("vpcId")).and_then(Value::as_str).unwrap_or("");
+                let vpc_name = g.get("vpcName").and_then(Value::as_str).unwrap_or("");
+                let create_time = g.get("creationTime").or_else(|| g.get("createTime")).or_else(|| g.get("createdTime")).and_then(Value::as_str).unwrap_or("");
                 let project_id = g.get("projectID").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("default");
                 let vm_count = g.get("vmNum")
                     .or_else(|| g.get("instanceNum"))
                     .or_else(|| g.get("instanceCount"))
                     .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()));
-                all_groups.push(json!({
+                let mut entry = json!({
                     "SecurityGroupId": gid,
                     "SecurityGroupName": name,
                     "Description": desc,
                     "VpcId": vpc_id,
+                    "VpcName": vpc_name,
                     "RegionId": reg,
                     "CreateTime": create_time,
                     "ProjectId": project_id,
                     "InstanceCount": vm_count,
                     "NicType": "intranet",
-                }));
+                });
+                if !reg_name.is_empty() {
+                    if let Some(obj) = entry.as_object_mut() {
+                        obj.insert("RegionName".into(), json!(reg_name));
+                        obj.insert("_region_name".into(), json!(reg_name));
+                    }
+                }
+                all_groups.push(entry);
             }
         }
         return Ok(json!({"groups": all_groups, "selectedSecurityGroupId": "", "rules": [], "regions": target_regions}));
@@ -1180,22 +1403,10 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
     if group_ids.is_empty() {
         return Ok(json!({"groups": [], "selectedSecurityGroupId": "", "rules": []}));
     }
-    let query_groups = request(
-        "ctvpc-global.ctapi.ctyun.cn",
-        Method::GET,
-        "/v4/vpc/query-security-groups",
-        None,
-        crate::string_params(&[("regionID", region_id.to_string()), ("instanceID", instance_id.to_string()), ("pageNo", "1".into()), ("pageSize", "50".into())]),
-        &ak,
-        &sk,
-    ).await.unwrap_or(Value::Null);
-    let queried_list = match &query_groups {
-        Value::Array(items) => items.clone(),
-        _ => crate::array_at(&query_groups, &["results"]).into_iter().cloned().collect(),
-    };
+    let queried_list = query_region_security_groups(&ak, &sk, region_id, Some(instance_id)).await.unwrap_or_default();
     let mut groups = Vec::new();
     for gid in &group_ids {
-        let matched = queried_list.iter().find(|g| g.get("id").and_then(Value::as_str) == Some(gid.as_str()));
+        let matched = queried_list.iter().find(|g| g.get("id").or_else(|| g.get("securityGroupID")).and_then(Value::as_str) == Some(gid.as_str()));
         let fallback_name = crate::array_at(&detail, &["secGroupList"])
             .into_iter()
             .find(|g| g.get("securityGroupID").and_then(Value::as_str) == Some(gid.as_str()))
@@ -1205,7 +1416,8 @@ pub(crate) async fn list_security_groups(id: i64, region_id: &str, instance_id: 
             "SecurityGroupId": gid,
             "SecurityGroupName": matched.and_then(|g| g.get("securityGroupName")).and_then(Value::as_str).unwrap_or(fallback_name),
             "Description": matched.and_then(|g| g.get("description")).and_then(Value::as_str).unwrap_or(""),
-            "VpcId": matched.and_then(|g| g.get("vpcID")).and_then(Value::as_str).unwrap_or(""),
+            "VpcId": matched.and_then(|g| g.get("vpcID").or_else(|| g.get("vpcId"))).and_then(Value::as_str).unwrap_or(""),
+            "VpcName": matched.and_then(|g| g.get("vpcName")).and_then(Value::as_str).unwrap_or(""),
             "NicType": "intranet",
         }));
     }
@@ -1436,5 +1648,41 @@ mod security_group_tests {
         assert_eq!(normalized["SourceCidrIp"], "");
         assert_eq!(normalized["SourceGroupId"], "5b69674c-9139-4879-a94a-64042e2265f5");
         assert_eq!(normalized["PortRange"], "-1/-1");
+    }
+
+    #[test]
+    fn normalizes_vpc_network_with_subnets_and_instance_vpc_fields() {
+        let subnet = vpc_subnet(&json!({
+            "subnetID": "subnet-1",
+            "name": "app-subnet",
+            "vpcID": "vpc-1",
+            "CIDR": "192.168.1.0/24",
+            "gatewayIP": "192.168.1.1",
+            "availableIPCount": 250
+        }));
+        let mut by_vpc = BTreeMap::new();
+        by_vpc.insert("vpc-1".to_string(), vec![subnet]);
+        let vpc = vpc_network(&json!({
+            "vpcID": "vpc-1",
+            "name": "prod-vpc",
+            "CIDR": "192.168.0.0/16",
+            "description": "生产专有网络"
+        }), "200000001852", &by_vpc);
+        assert_eq!(vpc["AssetId"], "vpc-1");
+        assert_eq!(vpc["VpcId"], "vpc-1");
+        assert_eq!(vpc["CidrBlock"], "192.168.0.0/16");
+        assert_eq!(vpc["SubnetCount"], 1);
+        assert_eq!(vpc["Subnets"][0]["SubnetId"], "subnet-1");
+
+        let ecs = instance(&json!({
+            "instanceID": "ecs-1",
+            "displayName": "web-01",
+            "vpcID": "vpc-1",
+            "addresses": [{ "vpcName": "prod-vpc", "addressList": [] }],
+            "subnetIDList": ["subnet-1"]
+        }), "200000001852");
+        assert_eq!(ecs["VpcId"], "vpc-1");
+        assert_eq!(ecs["VpcName"], "prod-vpc");
+        assert_eq!(ecs["SubnetId"], "subnet-1");
     }
 }

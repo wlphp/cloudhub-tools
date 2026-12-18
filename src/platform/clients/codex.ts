@@ -108,7 +108,7 @@ export const codexClient = {
   importText(content: string, force = false): Promise<CodexState> { return nativeOnly("codex_import_text", { content, force }); },
   importFile(format: CodexExportFormat = "cockpit_tools"): Promise<CodexState | null> { return nativeOnly("codex_import_file", { format }); },
   saveMetadata(input: { id: number; label: string; note: string; tags: string[] }): Promise<CodexAccount> { return nativeOnly("codex_save_metadata", { input }); },
-  deleteAccount(id: number): Promise<CodexState> { return nativeOnly("codex_delete_account", { id }); },
+  deleteAccount(id: number, force = false): Promise<CodexState> { return nativeOnly("codex_delete_account", { id, force }); },
   refreshQuota(id: number): Promise<CodexAccount> { return nativeOnly("codex_refresh_quota", { id }); },
   prepareSwitch(id: number): Promise<CodexSwitchPreview> { return nativeOnly("codex_prepare_switch", { id }); },
   confirmSwitch(token: string): Promise<CodexSwitchResult> { return nativeOnly("codex_confirm_switch", { token }); },

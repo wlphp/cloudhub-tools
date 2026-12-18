@@ -550,6 +550,7 @@ pub(crate) fn sanitize_resource_error(message: &str) -> String {
     // Keep these diagnostics stable when a resource response is sanitized twice.
     for (code, guidance) in [
         ("InvalidActionOrVersion", "云厂商接口动作或版本不匹配（InvalidActionOrVersion），请更新客户端适配"),
+        ("InvalidParameter", "云厂商请求参数不匹配（InvalidParameter），请更新客户端适配"),
         ("JsonUnMarshalFailed", "云厂商接口请求格式不匹配（JsonUnMarshalFailed），请更新客户端适配"),
         ("ServiceNotFound", "云厂商接口服务不存在（ServiceNotFound），请检查客户端适配及地域"),
         ("OperationDenied.ServiceStopped", "云厂商服务已停止（OperationDenied.ServiceStopped），请到云控制台检查服务开通及账号状态"),

@@ -75,6 +75,8 @@ pub mod domains;
 pub mod storage;
 pub mod resources;
 pub mod servers;
+#[cfg(desktop)]
+pub mod security_local_test;
 pub mod ssh;
 pub mod providers;
 pub mod summary;

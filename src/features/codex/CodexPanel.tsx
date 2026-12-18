@@ -95,6 +95,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
   const [inspecting, setInspecting] = useState<CodexAccount | null>(null);
   const [editing, setEditing] = useState<{ id: number; label: string; note: string; tags: string } | null>(null);
   const [deleting, setDeleting] = useState<CodexAccount | null>(null);
+  const [deleteForceConfirm, setDeleteForceConfirm] = useState(false);
   const [logsAccount, setLogsAccount] = useState<CodexAccount | null>(null);
   const [switching, setSwitching] = useState<CodexSwitchPreview | null>(null);
   const [closeDefaultRequest, setCloseDefaultRequest] = useState<{ retry: () => Promise<void>; inPreview: boolean } | null>(null);
@@ -303,7 +304,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
         if (next !== null) { event.preventDefault(); setActivePanel(panels[next].id); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus(); }
       }}><Icon size={16} />{label}</button>)}
     </div>
-    <ToastNotice message={error || notice} tone={error ? "error" : undefined} />
+    <ToastNotice message={deleting || deleteIds ? notice : (error || notice)} tone={!deleting && !deleteIds && error ? "error" : undefined} />
     {(busy || batch) && <ToastNotice message={`${busy || "刷新账号"}中…`} tone="progress" duration={0}>{batch && <><span>{batch.done} / {batch.total} · {batch.label}</span><progress aria-label="账号刷新进度" max={batch.total} value={batch.done} /><button disabled={batch.stopping} onClick={() => { stopBatch.current = true; setBatch(current => current ? { ...current, stopping: true } : null); }}>{batch.stopping ? "等待当前账号完成" : "停止后续刷新"}</button></>}</ToastNotice>}
     {login && <div className="codex-login" role="status"><div className="codex-login-link"><span>授权地址已生成，可在本机任意浏览器或无痕窗口打开（5 分钟内有效）</span><div className="codex-login-url"><input aria-label="授权登录地址" readOnly value={loginUrl} onFocus={event => event.target.select()} /><button disabled={!!busy || !loginUrl} onClick={() => void act("复制授权地址", async () => { await codexClient.copyLoginUrl(login); if (alive.current) setNotice("授权地址已复制，可在你选择的浏览器中打开"); })}><Copy size={14} />复制地址</button><button disabled={!!busy || !loginUrl} onClick={() => void act("打开登录页面", () => codexClient.openLoginUrl(login))}><ExternalLink size={14} />打开浏览器</button></div></div><button disabled={!!busy} onClick={() => void act("取消登录", async () => { await codexClient.cancelLogin(login); if (alive.current) { setLogin(null); setLoginUrl(""); loginToken.current = null; setNotice("已取消登录"); } })}>取消登录</button></div>}
     <section className="codex-tab-panel" id="codex-panel-providers" role="tabpanel" aria-labelledby="codex-tab-providers" hidden={activePanel !== "providers"} tabIndex={0}>{activePanel === "providers" && <ModelProviders privacy={privacy} onChanged={() => { void codexClient.state().then(v => { if (alive.current) setState(v); }).catch(() => { if (alive.current) setError("刷新账号失败"); }); void codexClient.instances().then(v => { if (alive.current) setInstances(v); }).catch(() => { if (alive.current) setError("刷新实例失败"); }); }} />}</section>
@@ -335,7 +336,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
       <button disabled={!!busy || !visible.some(account => account.lastError)} onClick={() => { setError(""); setDeleteIds(visible.filter(account => account.lastError).map(account => account.id)); }}>清理错误账号</button>
       {(Boolean(query) || planFilters.length > 0 || statusFilters.length > 0 || tagFilters.length > 0) && <button onClick={() => { setQuery(""); setPlanFilters([]); setStatusFilters([]); setTagFilters([]); }}>清除筛选</button>}
     </div></details></div></div>
-    {state && !overviewAccounts.length ? <div className="codex-empty"><Bot size={35} /><h2>添加你的第一个 Codex 账号</h2><p>导入本机登录或选择账号 JSON。账号凭据只在本机加密保存。</p></div> : !visible.length && state ? <div className="codex-empty"><Search size={28} /><h2>没有匹配的账号</h2><p>调整搜索关键词、套餐或额度状态筛选。</p></div> : viewMode === "table" ? <AccountTable accounts={paged} selected={selected} currentId={state?.currentAccountId} busy={!!busy} refreshingIds={refreshingIds} now={now} onSelect={id => setSelected(current => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next; })} onDetails={setInspecting} onSwitch={account => void act("准备切号", async () => { try { const preview = await codexClient.prepareSwitch(account.id); if (alive.current) setSwitching(preview); } catch (reason) { if (isCodexDefaultProcessBusy(reason)) { setCloseDefaultRequest({ inPreview: false, retry: async () => { const preview = await codexClient.prepareSwitch(account.id); if (alive.current) setSwitching(preview); } }); return; } throw reason; } })} onRefresh={account => void refreshOne(account.id)} onLogs={setLogsAccount} onDelete={account => { setError(""); setDeleting(account); }} /> : <div ref={gridPagination.gridRef} className={"codex-grid codex-reference-grid" + (viewMode === "list" ? " codex-list-view" : "") + (preferences.compact ? " codex-compact-view" : "")}>{preferences.showServiceEntry && <ServiceSummary accounts={accounts} state={gateway} lanUrl={summaryLanUrl} active={activePanel === "accounts"} busy={!!busy} onOpen={kind => { setActivePanel("api"); setGatewayAction(current => ({id:(current?.id ?? 0)+1,kind})); }} onInstances={() => setActivePanel("instances")} onRefresh={() => void act("刷新服务统计", async () => { const next = await codexClient.gatewayState(); if (alive.current) setGateway(next); })} />}{paged.map((account) => {
+    {state && !overviewAccounts.length ? <div className="codex-empty"><Bot size={35} /><h2>添加你的第一个 Codex 账号</h2><p>导入本机登录或选择账号 JSON。账号凭据只在本机加密保存。</p></div> : !visible.length && state ? <div className="codex-empty"><Search size={28} /><h2>没有匹配的账号</h2><p>调整搜索关键词、套餐或额度状态筛选。</p></div> : viewMode === "table" ? <AccountTable accounts={paged} selected={selected} currentId={state?.currentAccountId} busy={!!busy} refreshingIds={refreshingIds} now={now} onSelect={id => setSelected(current => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next; })} onDetails={setInspecting} onSwitch={account => void act("准备切号", async () => { try { const preview = await codexClient.prepareSwitch(account.id); if (alive.current) setSwitching(preview); } catch (reason) { if (isCodexDefaultProcessBusy(reason)) { setCloseDefaultRequest({ inPreview: false, retry: async () => { const preview = await codexClient.prepareSwitch(account.id); if (alive.current) setSwitching(preview); } }); return; } throw reason; } })} onRefresh={account => void refreshOne(account.id)} onLogs={setLogsAccount} onDelete={account => { setError(""); setDeleting(account); }} /> : <div ref={gridPagination.gridRef} className={"codex-grid codex-reference-grid" + (viewMode === "list" ? " codex-list-view" : "") + (preferences.compact ? " codex-compact-view" : "")}>{preferences.showServiceEntry && <ServiceSummary accounts={overviewAccounts} state={gateway} lanUrl={summaryLanUrl} active={activePanel === "accounts"} busy={!!busy} onOpen={kind => { setActivePanel("api"); setGatewayAction(current => ({id:(current?.id ?? 0)+1,kind})); }} onInstances={() => setActivePanel("instances")} onRefresh={() => void act("刷新服务统计", async () => { const next = await codexClient.gatewayState(); if (alive.current) setGateway(next); })} />}{paged.map((account) => {
       const identity = <>
       <div className="codex-card-title"><input type="checkbox" aria-label={`选择 ${account.label}`} checked={selected.has(account.id)} disabled={!!busy} onChange={() => setSelected((current) => { const next = new Set(current); next.has(account.id) ? next.delete(account.id) : next.add(account.id); return next; })} /><h2 title={account.label}>{account.label}</h2>{account.isWebSession && <span className="codex-badge codex-web-session-badge" title="仅支持查看额度">Web Session</span>}{state?.currentAccountId === account.id && <span className="codex-badge codex-current-badge">当前</span>}{account.lastError && <span className="codex-badge codex-error-badge">刷新失败</span>}<span className={"codex-badge codex-plan-badge" + (account.plan && account.plan !== "free" ? " is-paid" : "")}>{account.authMode === "apikey" ? "API KEY" : account.plan?.toUpperCase() ?? "未知套餐"}</span></div>
       {account.email && account.label && account.label !== account.email && <p className="codex-account-alias" title={account.email}>{account.email}</p>}
@@ -390,7 +391,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
         <button aria-busy={refreshingIds.has(account.id)} disabled={!!busy || refreshingIds.has(account.id) || account.authMode !== "chatgpt" || (!account.isWebSession && !state?.cliAvailable)} aria-label={`刷新 ${account.label} 额度`} title={refreshingIds.has(account.id) ? "此账号正在刷新" : busy ? `${busy}中，请稍候` : account.authMode !== "chatgpt" ? "仅 ChatGPT 登录账号支持额度刷新" : !account.isWebSession && !state?.cliAvailable ? "需要安装并检测到官方 Codex CLI" : account.isWebSession ? "仅刷新此账号的额度" : "刷新账号：额度百分比、额度重置时间、订阅有效期和剩余重置次数"} onClick={() => void refreshOne(account.id)}><RefreshCw className={refreshingIds.has(account.id) ? "codex-refresh-spinning" : undefined} size={15} /></button>
         <button disabled={!!busy} aria-label={`导出 ${account.label} JSON`} title="导出此账号已保存的登录凭据，无需停止服务或恢复供应商配置" onClick={() => { setError(""); setExporting({ accountId: account.id, ids: [String(account.id)], format: "cockpit_tools" }); }}><Upload size={15} /></button>
         <button disabled={!!busy} aria-label={`查看 ${account.label} 日志记录`} title="查看账号日志记录" onClick={() => setLogsAccount(account)}><History size={15} /></button>
-        <button disabled={!!busy} aria-label={`删除 ${account.label}`} title="从 CloudHub 删除账号" onClick={() => { setError(""); setDeleting(account); }}><Trash2 size={15} /></button>
+        <button disabled={!!busy} aria-label={`删除 ${account.label}`} title="从 CloudHub 删除账号" onClick={() => { setError(""); setDeleteForceConfirm(false); setDeleting(account); }}><Trash2 size={15} /></button>
       </div></div>;
       const listView = viewMode === "list";
       return <article className={`codex-card${state?.currentAccountId === account.id ? " current" : ""}`} key={account.id} aria-label={`Codex 账号 ${account.label}`}>
@@ -405,7 +406,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
     })}</div>}
     {activePanel === "accounts" && visible.length > 0 && <PaginationBar page={safePage} pageSize={pageSize} paginationPageSize={gridPagination.pageSize} total={visible.length} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />}
     </section>
-    <section className="codex-tab-panel" id="codex-panel-api" role="tabpanel" aria-labelledby="codex-tab-api" hidden={activePanel !== "api"} tabIndex={0}><CodexGateway accounts={accounts} disabled={!!busy} onStateChange={setGateway} externalPool={externalPool} onLanUrlChange={setSummaryLanUrl} actionRequest={gatewayAction} /></section>
+    <section className="codex-tab-panel" id="codex-panel-api" role="tabpanel" aria-labelledby="codex-tab-api" hidden={activePanel !== "api"} tabIndex={0}><CodexGateway accounts={overviewAccounts} disabled={!!busy} onStateChange={setGateway} externalPool={externalPool} onLanUrlChange={setSummaryLanUrl} actionRequest={gatewayAction} /></section>
     <section className="codex-tab-panel" id="codex-panel-instances" role="tabpanel" aria-labelledby="codex-tab-instances" hidden={activePanel !== "instances"} tabIndex={0}>
     <div className="codex-instances"><h2><Terminal size={18} />应用多开 <small>{instances.length}</small></h2>
       <div className="codex-instance-toolbar"><label>选择账号<select value={instanceAccount ? String(instanceAccount.id) : ""} disabled={!!busy || !accounts.length} onChange={(event) => setInstanceAccountId(event.target.value)}>{!accounts.length && <option value="">暂无账号</option>}{accounts.map((account) => <option key={account.id} value={String(account.id)}>{account.label}</option>)}</select></label><button disabled={!!busy || !instanceAccount || (!state?.cliAvailable && !state?.desktopAvailable)} onClick={() => { if (instanceAccount) { setError(""); setCreatingInstance({ accountId: instanceAccount.id, name: `${instanceAccount.label} 实例`, kind: state?.desktopAvailable ? "desktop" : "cli" }); } }}><Plus size={15} />创建独立实例</button></div>
@@ -419,7 +420,50 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
     {inspecting && <AccountDetailsDialog account={inspecting} onClose={close} onChanged={async () => { const next = await codexClient.state(); if (alive.current) { setState(next); setInspecting(next.accounts.find(a => a.id === inspecting.id) ?? null); } }} />}
     {logsAccount && <CodexAccountLogsDialog account={logsAccount} onClose={() => setLogsAccount(null)} />}
     {editing && <Modal sizeStorageKey="features/codex/codex-panel/codex-panel/3" title="编辑 Codex 账号" eyebrow="ACCOUNT" layout="form" busy={!!busy} onClose={close}><form onSubmit={(e) => { e.preventDefault(); void act("保存备注", async () => { const account = await codexClient.saveMetadata({ ...editing, tags: [...new Set(editing.tags.split(/[,，]/).map((v) => v.trim()).filter(Boolean))] }); replace(account); if (alive.current) { setEditing(null); setNotice("账号信息已保存"); } }); }}><div className="codex-dialog-form-content"><p className="codex-dialog-callout">名称、标签和备注仅更新 CloudHub 中的账号资料，不会修改 Codex 登录状态。</p><section className="codex-dialog-form-section" aria-labelledby="codex-account-profile-heading"><div className="codex-dialog-section-heading"><h3 id="codex-account-profile-heading">账号资料</h3><span>用于识别和筛选账号</span></div><label>账号名称<input autoFocus required maxLength={160} value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} /></label><label>标签（逗号分隔）<input value={editing.tags} maxLength={820} onChange={(e) => setEditing({ ...editing, tags: e.target.value })} /></label></section><section className="codex-dialog-form-section" aria-labelledby="codex-account-note-heading"><div className="codex-dialog-section-heading"><h3 id="codex-account-note-heading">备注</h3><span>最多 2000 个字符</span></div><label>账号备注<textarea value={editing.note} maxLength={2000} rows={4} onChange={(e) => setEditing({ ...editing, note: e.target.value })} /></label></section>{error && <p role="alert" className="codex-card-error">{error}</p>}</div><footer className="codex-dialog-actions"><button type="button" disabled={!!busy} onClick={close}>取消</button><button className="codex-dialog-primary" disabled={!!busy || !editing.label.trim()}>保存账号信息</button></footer></form></Modal>}
-    {deleting && <Modal sizeStorageKey="features/codex/codex-panel/codex-panel/4" title="删除 Codex 账号" busy={!!busy} onClose={close}><p>将「{deleting.label}」移入回收站，可在回收站恢复。默认客户端登录和历史会话目录会保留。</p>{error && <p role="alert" className="codex-card-error">{error}</p>}<div className="codex-dialog-actions"><button disabled={!!busy} onClick={close}>取消</button><button className="danger" disabled={!!busy} onClick={() => void act("删除账号", async () => { const next = await codexClient.deleteAccount(deleting.id); if (alive.current) { setState(next); setSelected((current) => { const ids = new Set(current); ids.delete(deleting.id); return ids; }); setDeleting(null); setNotice("账号已移入回收站"); } })}>确认删除账号</button></div></Modal>}
+    {deleting && (
+      <ConfirmDialog
+        tone="danger"
+        title="删除 Codex 账号"
+        message={`将「${deleting.label}」移入回收站，可在回收站恢复。`}
+        detail={
+          deleteForceConfirm
+            ? "该账号关联了模型供应商的 OAuth 投影或历史恢复引用；继续将解除这些供应商关联并移入回收站。"
+            : "默认客户端登录和历史会话目录会保留。"
+        }
+        confirmLabel={deleteForceConfirm ? "解除关联并移入回收站" : "移入回收站"}
+        busy={!!busy}
+        error={error || undefined}
+        onResolve={(confirmed) => {
+          if (!confirmed) {
+            setDeleteForceConfirm(false);
+            close();
+            return;
+          }
+          void act("删除账号", async () => {
+            try {
+              const next = await codexClient.deleteAccount(deleting.id, deleteForceConfirm);
+              if (alive.current) {
+                setState(next);
+                setSelected((current) => {
+                  const ids = new Set(current);
+                  ids.delete(deleting.id);
+                  return ids;
+                });
+                setDeleteForceConfirm(false);
+                setDeleting(null);
+                setNotice("账号已移入回收站");
+              }
+            } catch (reason) {
+              const msg = reason instanceof Error ? reason.message : String(reason || "");
+              if (!deleteForceConfirm && msg.includes("请先恢复关联实例的供应商配置")) {
+                setDeleteForceConfirm(true);
+              }
+              throw reason;
+            }
+          });
+        }}
+      />
+    )}
     {switching && <Modal sizeStorageKey="features/codex/codex-panel/codex-panel/5" title={switchAndLaunchCli ? "切换账号并启动 CLI" : "切换默认 Codex 账号"} className="codex-switch-dialog" busy={!!busy} onClose={close}
       footer={<><button disabled={!!busy} onClick={close}>取消</button><button className="codex-dialog-primary" disabled={!!busy} onClick={() => void act(switchAndLaunchCli ? "切换并启动 CLI" : "切换账号", async () => { const next = await codexClient.confirmSwitch(switching.token); if (!alive.current) return; setState(next); if (switchAndLaunchCli) { setSwitching(null); setSwitchAndLaunchCli(false); try { await codexClient.openDefaultCli(); } catch (reason) { throw new Error("账号已切换，CLI 启动失败。" + platformErrorMessage(reason, "请重试启动")); } setNotice("默认账号已切换并启动 Codex CLI" + (next.removedOverrides ? `；已移除第三方接管（${next.removedOverrides}），恢复官方直连与官方模型列表` : "")); } else { setSwitching(null); setNotice("默认账号已切换，请重新启动 Codex 客户端" + (next.removedOverrides ? `；已移除第三方接管（${next.removedOverrides}），恢复官方直连与官方模型列表` : "")); } })}>{switchAndLaunchCli ? "确认切换并启动 CLI" : "确认切换账号"}</button></>}>
       <section className="codex-switch-summary" aria-label="账号切换摘要">

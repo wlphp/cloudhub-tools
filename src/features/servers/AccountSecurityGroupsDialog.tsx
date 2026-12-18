@@ -1,13 +1,44 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, RefreshCw, Search, Shield, X } from "lucide-react";
+import { Copy, Network, RefreshCw, Search, Shield, X } from "lucide-react";
 import { platformErrorMessage, runningInTauri } from "../../platform/api";
 import { resourcesClient, serversClient } from "../../platform/clients";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { formatAssetDate } from "../../shared/utils/display";
+import { formatRegionName } from "../../shared/utils/regions";
 import type { Account, LocalAsset } from "../../shared/types";
 import { SecurityGroupDialog } from "./SecurityDialogs";
+import {
+  buildTargetHostFromPayload,
+  extractSecurityGroupIdsFromEcsPayload,
+  type SecurityTestTargetHost,
+} from "./SecurityLocalTestDialog";
+import { SecurityTopologyDialog } from "./SecurityTopologyDialog";
 
 const SECURITY_GROUP_SYNCED_AT_KEY = "cloudhub.account-security-group-synced-at";
+const SECURITY_GROUP_REGION_FILTER_KEY = "cloudhub.account-security-group-region";
+
+export function readAccountSecurityGroupRegionFilter(accountId: number): string {
+  try {
+    const raw = window.localStorage.getItem(SECURITY_GROUP_REGION_FILTER_KEY);
+    if (!raw) return "all";
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const value = parsed[String(accountId)];
+    return typeof value === "string" && value.trim() ? value.trim() : "all";
+  } catch {
+    return "all";
+  }
+}
+
+export function saveAccountSecurityGroupRegionFilter(accountId: number, regionId: string) {
+  try {
+    const raw = window.localStorage.getItem(SECURITY_GROUP_REGION_FILTER_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    parsed[String(accountId)] = regionId || "all";
+    window.localStorage.setItem(SECURITY_GROUP_REGION_FILTER_KEY, JSON.stringify(parsed));
+  } catch {
+    // 忽略本地存储写入失败
+  }
+}
 
 export function readAccountSecurityGroupSyncedAt(accountId: number): number | null {
   try {
@@ -36,7 +67,7 @@ export function accountSecurityGroupDefaultRegions(
   assets: LocalAsset[],
   account: Account,
 ): string[] {
-  if (account.cloud_type === "aliyun") return [];
+  if (account.cloud_type === "aliyun" || account.cloud_type === "volcengine") return [];
   return Array.from(
     new Set(
       assets
@@ -52,21 +83,12 @@ export function accountSecurityGroupDefaultRegions(
   );
 }
 
-export function buildLinkedInstancesByGroup(
+function collectGroupLinks(
   assets: LocalAsset[],
   accountId: number,
   assetDisplayNames: Record<string, string> = {},
-): Record<string, string[]> {
-  const map: Record<string, string[]> = {};
-  const addIds = (sgIds: Set<string>, raw: unknown) => {
-    if (typeof raw === "string" && raw.trim()) sgIds.add(raw.trim());
-    else if (Array.isArray(raw)) {
-      for (const item of raw) addIds(sgIds, item);
-    } else if (raw && typeof raw === "object") {
-      const nested = (raw as Record<string, unknown>).SecurityGroupId;
-      if (nested !== undefined) addIds(sgIds, nested);
-    }
-  };
+): Array<{ sgIds: string[]; hostName: string; vpcId: string; vpcName: string; targetHost: SecurityTestTargetHost | null }> {
+  const entries: Array<{ sgIds: string[]; hostName: string; vpcId: string; vpcName: string; targetHost: SecurityTestTargetHost | null }> = [];
   for (const asset of assets) {
     if (asset.account_id !== accountId || asset.resource_type !== "ecs") continue;
     const payload = (asset.payload || {}) as Record<string, unknown>;
@@ -78,30 +100,78 @@ export function buildLinkedInstancesByGroup(
         payload.instanceName ||
         asset.asset_key,
     );
-    const sgIds = new Set<string>();
-    addIds(sgIds, payload.SecurityGroupIds);
-    const netIfs = (payload.NetworkInterfaces as Record<string, unknown> | undefined)?.NetworkInterface;
-    const netIfList = Array.isArray(netIfs) ? netIfs : netIfs && typeof netIfs === "object" ? [netIfs] : [];
-    for (const iface of netIfList) {
-      if (iface && typeof iface === "object") {
-        addIds(sgIds, (iface as Record<string, unknown>).SecurityGroupIds);
-      }
+    const vpcAttrs = payload.VpcAttributes as Record<string, unknown> | undefined;
+    const vpcId = String(payload.VpcId || payload.vpcID || payload.vpcId || vpcAttrs?.VpcId || "").trim();
+    const addresses = Array.isArray(payload.addresses) ? payload.addresses : [];
+    const addrVpcName = addresses
+      .map((addr) => (addr && typeof addr === "object" ? String((addr as Record<string, unknown>).vpcName || "").trim() : ""))
+      .find(Boolean) || "";
+    const vpcName = String(payload.VpcName || payload.vpcName || addrVpcName || "").trim();
+    const sgIds = extractSecurityGroupIdsFromEcsPayload(payload);
+    if (sgIds.length > 0) {
+      entries.push({
+        sgIds,
+        hostName,
+        vpcId,
+        vpcName,
+        targetHost: buildTargetHostFromPayload(payload, hostName),
+      });
     }
-    const secGroupList = Array.isArray(payload.secGroupList) ? payload.secGroupList : [];
-    for (const entry of secGroupList) {
-      if (entry && typeof entry === "object") {
-        addIds(sgIds, (entry as Record<string, unknown>).securityGroupID);
-      }
-    }
-    const nics = Array.isArray(payload.networkCardList) ? payload.networkCardList : [];
-    for (const nic of nics) {
-      if (nic && typeof nic === "object") {
-        addIds(sgIds, (nic as Record<string, unknown>).securityGroup);
-      }
-    }
-    for (const sgId of sgIds) {
+  }
+  return entries;
+}
+
+export function buildLinkedInstancesByGroup(
+  assets: LocalAsset[],
+  accountId: number,
+  assetDisplayNames: Record<string, string> = {},
+): Record<string, string[]> {
+  const map: Record<string, string[]> = {};
+  for (const entry of collectGroupLinks(assets, accountId, assetDisplayNames)) {
+    for (const sgId of entry.sgIds) {
       if (!map[sgId]) map[sgId] = [];
-      if (!map[sgId].includes(hostName)) map[sgId].push(hostName);
+      if (!map[sgId].includes(entry.hostName)) map[sgId].push(entry.hostName);
+    }
+  }
+  return map;
+}
+
+export function buildLinkedHostsByGroup(
+  assets: LocalAsset[],
+  accountId: number,
+  assetDisplayNames: Record<string, string> = {},
+): Record<string, SecurityTestTargetHost[]> {
+  const map: Record<string, SecurityTestTargetHost[]> = {};
+  for (const entry of collectGroupLinks(assets, accountId, assetDisplayNames)) {
+    if (!entry.targetHost) continue;
+    for (const sgId of entry.sgIds) {
+      if (!map[sgId]) map[sgId] = [];
+      const exists = map[sgId].some(
+        (host) =>
+          host.name === entry.targetHost?.name &&
+          host.publicIp === entry.targetHost?.publicIp &&
+          host.privateIp === entry.targetHost?.privateIp,
+      );
+      if (!exists) map[sgId].push(entry.targetHost);
+    }
+  }
+  return map;
+}
+
+export function buildLinkedVpcsByGroup(
+  assets: LocalAsset[],
+  accountId: number,
+): Record<string, { vpcId: string; vpcName: string }> {
+  const map: Record<string, { vpcId: string; vpcName: string }> = {};
+  for (const entry of collectGroupLinks(assets, accountId)) {
+    if (!entry.vpcId) continue;
+    for (const sgId of entry.sgIds) {
+      const existing = map[sgId];
+      if (!existing) {
+        map[sgId] = { vpcId: entry.vpcId, vpcName: entry.vpcName };
+      } else if (!existing.vpcName && entry.vpcName && existing.vpcId === entry.vpcId) {
+        existing.vpcName = entry.vpcName;
+      }
     }
   }
   return map;
@@ -112,7 +182,9 @@ interface AccountSecurityGroupItem {
   SecurityGroupName: string;
   Description: string;
   VpcId: string;
+  VpcName: string;
   RegionId: string;
+  RegionName: string;
   CreateTime: string;
   ProjectId: string;
   InstanceCount: number | null;
@@ -123,8 +195,14 @@ interface AccountSecurityGroupsDialogProps {
   defaultRegions?: string[];
   /** 本地 SQLite 中缓存的安全组资产列表 */
   cachedAssets?: LocalAsset[];
+  /** 本地 SQLite 中缓存的私有网络（VPC）资产列表 */
+  cachedNetworkAssets?: LocalAsset[];
   /** 本地缓存 ECS 实例按安全组 ID 聚合的关联主机名称列表 */
   linkedInstancesByGroup?: Record<string, string[]>;
+  /** 本地缓存 ECS 实例按安全组 ID 聚合的关联主机 IP 列表 */
+  linkedHostsByGroup?: Record<string, SecurityTestTargetHost[]>;
+  /** 本地缓存 ECS 实例按安全组 ID 聚合的所属 VPC 兜底映射 */
+  linkedVpcsByGroup?: Record<string, { vpcId: string; vpcName: string }>;
   onCountChange?: (count: number) => void;
   /** 手动刷新写入本地缓存后通知父级重新加载本地资产 */
   onSynced?: () => Promise<void> | void;
@@ -143,21 +221,32 @@ const formatCreateTime = (value: string) => {
   return value;
 };
 
-function normalizeSecurityGroupList(rawList: Record<string, unknown>[]): AccountSecurityGroupItem[] {
+function normalizeSecurityGroupList(
+  rawList: Record<string, unknown>[],
+  cloudType?: string,
+): AccountSecurityGroupItem[] {
   const seen = new Set<string>();
   return rawList
     .map((raw) => {
       const countRaw = raw.InstanceCount;
       const count =
         typeof countRaw === "number" && Number.isFinite(countRaw) ? countRaw : null;
+      const regionId = text(raw.RegionId || raw._region_id);
+      const regionName = formatRegionName(
+        regionId,
+        cloudType,
+        text(raw.RegionName || raw._region_name),
+      );
       return {
         SecurityGroupId: text(raw.SecurityGroupId),
         SecurityGroupName: text(raw.SecurityGroupName || raw.SecurityGroupId),
         Description: text(raw.Description),
-        VpcId: text(raw.VpcId),
-        RegionId: text(raw.RegionId || raw._region_id),
-        CreateTime: text(raw.CreateTime),
-        ProjectId: text(raw.ProjectId || "default"),
+        VpcId: text(raw.VpcId || raw.vpcID || raw.vpcId),
+        VpcName: text(raw.VpcName || raw.vpcName),
+        RegionId: regionId,
+        RegionName: regionName || regionId,
+        CreateTime: text(raw.CreateTime || raw.CreationTime || raw.creationTime),
+        ProjectId: text(raw.ProjectId || raw.ProjectName || "default"),
         InstanceCount: count,
       };
     })
@@ -169,7 +258,10 @@ function normalizeSecurityGroupList(rawList: Record<string, unknown>[]): Account
     });
 }
 
-function groupsFromLocalAssets(assets: LocalAsset[]): { list: AccountSecurityGroupItem[]; fetchedAt: number | null } {
+function groupsFromLocalAssets(
+  assets: LocalAsset[],
+  cloudType?: string,
+): { list: AccountSecurityGroupItem[]; fetchedAt: number | null } {
   let latest: number | null = null;
   const rows = assets.map((asset) => {
     if (typeof asset.fetched_at === "number" && Number.isFinite(asset.fetched_at)) {
@@ -181,14 +273,17 @@ function groupsFromLocalAssets(assets: LocalAsset[]): { list: AccountSecurityGro
       RegionId: payload.RegionId || payload._region_id || asset.region_id || "",
     };
   });
-  return { list: normalizeSecurityGroupList(rows), fetchedAt: latest };
+  return { list: normalizeSecurityGroupList(rows, cloudType), fetchedAt: latest };
 }
 
 export function AccountSecurityGroupsDialog({
   account,
   defaultRegions = [],
   cachedAssets,
+  cachedNetworkAssets,
   linkedInstancesByGroup = {},
+  linkedHostsByGroup,
+  linkedVpcsByGroup,
   onCountChange,
   onSynced,
   onClose,
@@ -196,42 +291,132 @@ export function AccountSecurityGroupsDialog({
   onNotice,
 }: AccountSecurityGroupsDialogProps) {
   const initialCache = useMemo(
-    () => (cachedAssets ? groupsFromLocalAssets(cachedAssets) : { list: [], fetchedAt: null }),
-    [cachedAssets],
+    () => (cachedAssets ? groupsFromLocalAssets(cachedAssets, account.cloud_type) : { list: [], fetchedAt: null }),
+    [account.cloud_type, cachedAssets],
   );
   const [groups, setGroups] = useState<AccountSecurityGroupItem[]>(() => initialCache.list);
+  const [localNetworkAssets, setLocalNetworkAssets] = useState<LocalAsset[]>([]);
   const [cachedAt, setCachedAt] = useState<number | null>(() => initialCache.fetchedAt ?? readAccountSecurityGroupSyncedAt(account.id));
   const [dataSource, setDataSource] = useState<"cache" | "live">("cache");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [keyword, setKeyword] = useState("");
-  const [regionFilter, setRegionFilter] = useState("all");
+  const [regionFilter, setRegionFilter] = useState(() => readAccountSecurityGroupRegionFilter(account.id));
+  const [vpcFilter, setVpcFilter] = useState("all");
   const [activeGroup, setActiveGroup] = useState<AccountSecurityGroupItem | null>(null);
+  const [topologyOpen, setTopologyOpen] = useState(false);
+  const [fallbackHostsByGroup, setFallbackHostsByGroup] = useState<Record<string, SecurityTestTargetHost[]>>({});
+  const [fallbackVpcsByGroup, setFallbackVpcsByGroup] = useState<Record<string, { vpcId: string; vpcName: string }>>({});
   const initializedAccountRef = useRef<number | null>(null);
 
-  const provider = account.cloud_type === "aliyun" ? "aliyun" : "ctyun";
+  useEffect(() => {
+    if (cachedNetworkAssets !== undefined) return;
+    let cancelled = false;
+    void resourcesClient
+      .listLocal({ accountId: account.id, resourceType: "network" })
+      .then((rows) => {
+        if (!cancelled) setLocalNetworkAssets(rows);
+      })
+      .catch(() => {
+        // 忽略本地 VPC 缓存读取异常
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account.id, cachedNetworkAssets]);
+
+  const resolvedNetworkAssets = cachedNetworkAssets ?? localNetworkAssets;
+  const vpcLookup = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; cidr: string; subnetCount: number }>();
+    for (const asset of resolvedNetworkAssets) {
+      if (asset.account_id !== account.id || asset.resource_type !== "network") continue;
+      const payload = (asset.payload || {}) as Record<string, unknown>;
+      const id = text(payload.VpcId || payload.vpcID || payload.AssetId || asset.asset_key).trim();
+      if (!id) continue;
+      const name = text(payload.Name || payload.name || id).trim();
+      const cidr = text(payload.CidrBlock || payload.CIDR || payload.cidr).trim();
+      const subnets = Array.isArray(payload.Subnets) ? payload.Subnets : [];
+      const countRaw = Number(payload.SubnetCount);
+      const subnetCount = subnets.length || (Number.isFinite(countRaw) ? countRaw : 0);
+      map.set(id, { id, name, cidr, subnetCount });
+    }
+    return map;
+  }, [account.id, resolvedNetworkAssets]);
+
+  useEffect(() => {
+    if (linkedHostsByGroup !== undefined && linkedVpcsByGroup !== undefined) return;
+    let cancelled = false;
+    void resourcesClient
+      .listLocal({ accountId: account.id, resourceType: "ecs" })
+      .then((rows) => {
+        if (cancelled) return;
+        if (linkedHostsByGroup === undefined) setFallbackHostsByGroup(buildLinkedHostsByGroup(rows, account.id));
+        if (linkedVpcsByGroup === undefined) setFallbackVpcsByGroup(buildLinkedVpcsByGroup(rows, account.id));
+      })
+      .catch(() => {
+        // 忽略本地 ECS 主机 IP/VPC 兜底读取异常
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account.id, linkedHostsByGroup, linkedVpcsByGroup]);
+
+  const resolvedHostsByGroup = linkedHostsByGroup ?? fallbackHostsByGroup;
+  const resolvedVpcsByGroup = linkedVpcsByGroup ?? fallbackVpcsByGroup;
+
+  const resolveGroupVpc = useCallback(
+    (item: AccountSecurityGroupItem) => {
+      const linked = resolvedVpcsByGroup[item.SecurityGroupId];
+      const vpcId = item.VpcId || linked?.vpcId || "";
+      const vpcInfo = vpcId ? vpcLookup.get(vpcId) : undefined;
+      const name = vpcInfo?.name || item.VpcName || linked?.vpcName || vpcId;
+      return {
+        vpcId,
+        name,
+        cidr: vpcInfo?.cidr || "",
+        subnetCount: vpcInfo?.subnetCount ?? 0,
+      };
+    },
+    [resolvedVpcsByGroup, vpcLookup],
+  );
+
+  const provider = account.cloud_type === "aliyun" ? "aliyun" : account.cloud_type === "volcengine" ? "volcengine" : "ctyun";
   const regionKey = defaultRegions.join(",");
+
+  useEffect(() => {
+    setRegionFilter(readAccountSecurityGroupRegionFilter(account.id));
+    setVpcFilter("all");
+  }, [account.id]);
 
   const loadGroupsFromCloud = useCallback(async (manualRefresh: boolean) => {
     setLoading(true);
     setError("");
     try {
-      if (runningInTauri) {
-        const syncResult = await resourcesClient.sync(account.id, ["security_group"]);
-        const localRows = await resourcesClient.listLocal({ accountId: account.id, resourceType: "security_group" });
-        const { list, fetchedAt } = groupsFromLocalAssets(localRows);
+      const hasNetwork = account.cloud_type === "ctyun" || account.cloud_type === "volcengine";
+      if (runningInTauri || account.cloud_type === "volcengine") {
+        const syncTypes = hasNetwork ? ["security_group", "network"] : ["security_group"];
+        const syncResult = await resourcesClient.sync(account.id, syncTypes);
+        const [localRows, networkRows] = await Promise.all([
+          resourcesClient.listLocal({ accountId: account.id, resourceType: "security_group" }),
+          hasNetwork && cachedNetworkAssets === undefined
+            ? resourcesClient.listLocal({ accountId: account.id, resourceType: "network" })
+            : Promise.resolve(null),
+        ]);
+        if (networkRows) setLocalNetworkAssets(networkRows);
+        const { list, fetchedAt } = groupsFromLocalAssets(localRows, account.cloud_type);
         const now = fetchedAt ?? Date.now();
         setGroups(list);
         setCachedAt(now);
         setDataSource("live");
-        if (syncResult.errors.length === 0) {
+        const sgErrors = syncResult.errors.filter((msg) => !msg.startsWith("network:"));
+        if (sgErrors.length === 0) {
           markAccountSecurityGroupSynced(account.id, now);
         } else {
-          setError(syncResult.errors.join("；"));
+          setError(sgErrors.join("；"));
         }
         onCountChange?.(list.length);
         await onSynced?.();
-        if (manualRefresh && syncResult.errors.length === 0) {
+        if (manualRefresh && sgErrors.length === 0) {
           onNotice(`已实时同步 ${list.length} 个安全组并更新本地缓存`);
         }
         return;
@@ -250,7 +435,7 @@ export function AccountSecurityGroupsDialog({
           }),
         ),
       );
-      const list = normalizeSecurityGroupList(responses.flatMap((res) => res.groups || []));
+      const list = normalizeSecurityGroupList(responses.flatMap((res) => res.groups || []), account.cloud_type);
       const now = Date.now();
       setGroups(list);
       setCachedAt(now);
@@ -262,11 +447,11 @@ export function AccountSecurityGroupsDialog({
     } finally {
       setLoading(false);
     }
-  }, [account.id, onCountChange, onNotice, onSynced, provider, regionKey]);
+  }, [account.cloud_type, account.id, onCountChange, onNotice, onSynced, provider, regionKey]);
 
   useEffect(() => {
     if (cachedAssets === undefined) return;
-    const { list, fetchedAt } = groupsFromLocalAssets(cachedAssets);
+    const { list, fetchedAt } = groupsFromLocalAssets(cachedAssets, account.cloud_type);
     if (list.length > 0 || fetchedAt !== null) {
       setGroups(list);
       if (fetchedAt !== null) {
@@ -275,7 +460,7 @@ export function AccountSecurityGroupsDialog({
       }
       onCountChange?.(list.length);
     }
-  }, [account.id, cachedAssets, onCountChange]);
+  }, [account.cloud_type, account.id, cachedAssets, onCountChange]);
 
   useEffect(() => {
     if (initializedAccountRef.current === account.id) return;
@@ -289,7 +474,7 @@ export function AccountSecurityGroupsDialog({
         try {
           const rows = await resourcesClient.listLocal({ accountId: account.id, resourceType: "security_group" });
           if (cancelled) return;
-          const parsed = groupsFromLocalAssets(rows);
+          const parsed = groupsFromLocalAssets(rows, account.cloud_type);
           localList = parsed.list;
           localTime = parsed.fetchedAt ?? localTime;
         } catch {
@@ -310,21 +495,65 @@ export function AccountSecurityGroupsDialog({
     return () => {
       cancelled = true;
     };
-  }, [account.id, cachedAssets, initialCache.fetchedAt, initialCache.list, loadGroupsFromCloud, onCountChange]);
+  }, [account.cloud_type, account.id, cachedAssets, initialCache.fetchedAt, initialCache.list, loadGroupsFromCloud, onCountChange]);
 
   const regions = useMemo(() => {
-    const seen = new Set<string>();
+    const map = new Map<string, { id: string; label: string; count: number }>();
     for (const item of groups) {
-      if (item.RegionId) seen.add(item.RegionId);
+      if (!item.RegionId) continue;
+      const existing = map.get(item.RegionId);
+      const label = item.RegionName || item.RegionId;
+      if (existing) {
+        existing.count += 1;
+        if (existing.label === existing.id && label !== existing.id) {
+          existing.label = label;
+        }
+      } else {
+        map.set(item.RegionId, { id: item.RegionId, label, count: 1 });
+      }
     }
-    return Array.from(seen);
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
   }, [groups]);
+
+  useEffect(() => {
+    if (loading || groups.length === 0 || regionFilter === "all") return;
+    if (!regions.some((region) => region.id === regionFilter)) {
+      setRegionFilter("all");
+      saveAccountSecurityGroupRegionFilter(account.id, "all");
+    }
+  }, [account.id, groups.length, loading, regionFilter, regions]);
+
+  const vpcs = useMemo(() => {
+    const map = new Map<string, { id: string; label: string; count: number }>();
+    for (const item of groups) {
+      if (regionFilter !== "all" && item.RegionId !== regionFilter) continue;
+      const vpc = resolveGroupVpc(item);
+      if (!vpc.vpcId) continue;
+      const label = vpc.cidr ? `${vpc.name} (${vpc.cidr})` : vpc.name;
+      const existing = map.get(vpc.vpcId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(vpc.vpcId, { id: vpc.vpcId, label, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
+  }, [groups, regionFilter, resolveGroupVpc]);
+
+  useEffect(() => {
+    if (vpcFilter === "all") return;
+    if (!vpcs.some((vpc) => vpc.id === vpcFilter)) {
+      setVpcFilter("all");
+    }
+  }, [vpcFilter, vpcs]);
 
   const filteredGroups = useMemo(() => {
     const query = keyword.trim().toLowerCase();
     return groups
       .filter((item) => {
         if (regionFilter !== "all" && item.RegionId !== regionFilter) return false;
+        const vpc = resolveGroupVpc(item);
+        if (vpcFilter !== "all" && vpc.vpcId !== vpcFilter) return false;
         if (!query) return true;
         return [
           item.SecurityGroupName,
@@ -332,6 +561,10 @@ export function AccountSecurityGroupsDialog({
           item.Description,
           item.ProjectId,
           item.RegionId,
+          item.RegionName,
+          vpc.vpcId,
+          vpc.name,
+          vpc.cidr,
         ].some((field) => field.toLowerCase().includes(query));
       })
       .sort((a, b) => {
@@ -339,7 +572,7 @@ export function AccountSecurityGroupsDialog({
         const bLinked = (linkedInstancesByGroup[b.SecurityGroupId]?.length ?? 0) > 0 ? 1 : 0;
         return bLinked - aLinked;
       });
-  }, [groups, keyword, regionFilter, linkedInstancesByGroup]);
+  }, [groups, keyword, regionFilter, vpcFilter, resolveGroupVpc, linkedInstancesByGroup]);
 
   const copyId = async (id: string) => {
     try {
@@ -359,16 +592,27 @@ export function AccountSecurityGroupsDialog({
         className="account-sg-dialog"
         onClose={onClose}
         headerActions={
-          <button
-            type="button"
-            className="secondary"
-            disabled={loading}
-            onClick={() => void loadGroupsFromCloud(true)}
-            title="从云端实时拉取最新安全组并更新本地缓存"
-          >
-            <RefreshCw size={13} className={loading ? "spin" : ""} aria-hidden="true" />
-            {loading ? "拉取中…" : "实时拉取"}
-          </button>
+          <>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setTopologyOpen(true)}
+              title="查看该账号安全组并集与服务器流量拓扑图"
+            >
+              <Network size={13} aria-hidden="true" />
+              拓扑图
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={loading}
+              onClick={() => void loadGroupsFromCloud(true)}
+              title="从云端实时拉取最新安全组并更新本地缓存"
+            >
+              <RefreshCw size={13} className={loading ? "spin" : ""} aria-hidden="true" />
+              {loading ? "拉取中…" : "实时拉取"}
+            </button>
+          </>
         }
       >
         <div className="account-sg-panel">
@@ -393,12 +637,30 @@ export function AccountSecurityGroupsDialog({
                 <select
                   aria-label="按地域筛选安全组"
                   value={regionFilter}
-                  onChange={(event) => setRegionFilter(event.target.value)}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setRegionFilter(next);
+                    saveAccountSecurityGroupRegionFilter(account.id, next);
+                  }}
                 >
                   <option value="all">全部地域 ({regions.length})</option>
                   {regions.map((region) => (
-                    <option key={region} value={region}>
-                      {region}
+                    <option key={region.id} value={region.id}>
+                      {region.label} ({region.count})
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {vpcs.length > 1 ? (
+                <select
+                  aria-label="按 VPC 筛选安全组"
+                  value={vpcFilter}
+                  onChange={(event) => setVpcFilter(event.target.value)}
+                >
+                  <option value="all">全部 VPC ({vpcs.length})</option>
+                  {vpcs.map((vpc) => (
+                    <option key={vpc.id} value={vpc.id}>
+                      {vpc.label} ({vpc.count})
                     </option>
                   ))}
                 </select>
@@ -444,9 +706,10 @@ export function AccountSecurityGroupsDialog({
                   <tr>
                     <th>安全组名称</th>
                     <th>地域</th>
+                    <th>所属 VPC</th>
                     <th>ID</th>
                     <th className="is-num">相关云主机</th>
-                    <th>{account.cloud_type === "aliyun" ? "资源组" : "企业项目"}</th>
+                    <th>{account.cloud_type === "aliyun" ? "资源组" : account.cloud_type === "volcengine" ? "所属项目" : "企业项目"}</th>
                     <th>描述</th>
                     <th>创建时间</th>
                     <th className="is-ops">操作</th>
@@ -465,7 +728,34 @@ export function AccountSecurityGroupsDialog({
                           {item.SecurityGroupName}
                         </button>
                       </td>
-                      <td data-label="地域">{item.RegionId || "-"}</td>
+                      <td
+                        data-label="地域"
+                        title={
+                          item.RegionName && item.RegionName !== item.RegionId
+                            ? `${item.RegionName} (${item.RegionId})`
+                            : undefined
+                        }
+                      >
+                        {item.RegionName || item.RegionId || "-"}
+                      </td>
+                      <td data-label="所属 VPC">
+                        {(() => {
+                          const vpc = resolveGroupVpc(item);
+                          if (!vpc.vpcId) return "-";
+                          const titleParts = [
+                            vpc.name,
+                            vpc.cidr ? `网段 ${vpc.cidr}` : "",
+                            vpc.subnetCount ? `${vpc.subnetCount} 个子网` : "",
+                            `ID: ${vpc.vpcId}`,
+                          ].filter(Boolean);
+                          return (
+                            <span title={titleParts.join(" · ")}>
+                              {vpc.name}
+                              {vpc.cidr ? <small style={{ display: "block", color: "var(--jb-muted)", fontSize: "11px" }}>{vpc.cidr}</small> : null}
+                            </span>
+                          );
+                        })()}
+                      </td>
                       <td data-label="ID">
                         <div className="account-sg-id-cell">
                           <code>{item.SecurityGroupId}</code>
@@ -492,7 +782,7 @@ export function AccountSecurityGroupsDialog({
                           );
                         })()}
                       </td>
-                      <td data-label={account.cloud_type === "aliyun" ? "资源组" : "企业项目"}>{!item.ProjectId || item.ProjectId === "0" ? "default" : item.ProjectId}</td>
+                      <td data-label={account.cloud_type === "aliyun" ? "资源组" : account.cloud_type === "volcengine" ? "所属项目" : "企业项目"}>{!item.ProjectId || item.ProjectId === "0" ? "default" : item.ProjectId}</td>
                       <td className="account-sg-desc" data-label="描述" title={item.Description}>
                         {item.Description || "-"}
                       </td>
@@ -521,9 +811,21 @@ export function AccountSecurityGroupsDialog({
           regionId={activeGroup.RegionId}
           instanceId=""
           initialSecurityGroupId={activeGroup.SecurityGroupId}
+          targetHostsByGroup={resolvedHostsByGroup}
           onClose={() => setActiveGroup(null)}
           onConfirm={onConfirm}
           onNotice={onNotice}
+        />
+      ) : null}
+
+      {topologyOpen ? (
+        <SecurityTopologyDialog
+          account={account}
+          securityGroupAssets={cachedAssets}
+          networkAssets={resolvedNetworkAssets}
+          initialRegionId={regionFilter !== "all" ? regionFilter : undefined}
+          initialVpcId={vpcFilter !== "all" ? vpcFilter : undefined}
+          onClose={() => setTopologyOpen(false)}
         />
       ) : null}
     </>

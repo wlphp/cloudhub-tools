@@ -71,6 +71,12 @@ function instance(item, region) {
   const memory = item.flavor?.flavorRAM ?? item.memory ?? item.Memory;
   const osName = item.image?.imageName || item.osName || item.OSName || item.osType || "";
   const flavorName = item.InstanceType || item.instanceType || item.FlavorName || item.flavorName || item.flavor?.flavorName || "";
+  const vpcName = Array.isArray(item.addresses)
+    ? item.addresses.map((addr) => String(addr?.vpcName || "").trim()).find(Boolean) || ""
+    : "";
+  const subnetId = (Array.isArray(item.subnetIDList) && String(item.subnetIDList[0] || "").trim())
+    || (Array.isArray(item.networkCardList) && String(item.networkCardList[0]?.subnetID || "").trim())
+    || "";
   return {
     ...item,
     InstanceId: item.InstanceID || item.instanceID || item.ResourceID || item.resourceID || "",
@@ -80,6 +86,8 @@ function instance(item, region) {
     PublicIpAddress: publicIp,
     PrivateIpAddress: privateIp,
     VpcId: item.VpcID || item.vpcID || item.VpcId || "",
+    ...(vpcName ? { VpcName: vpcName } : {}),
+    ...(subnetId ? { SubnetId: subnetId } : {}),
     InstanceType: flavorName,
     ...(cpu !== undefined ? { Cpu: cpu } : {}),
     ...(memory !== undefined ? { Memory: memory } : {}),
@@ -95,6 +103,60 @@ function rds(item, region) { const running = Number(item.prodRunningStatus) === 
 function redis(item, region) { const status = Number(item.status) === 0 || String(item.statusName || "").toLowerCase() === "normal" ? "Normal" : String(item.statusName || item.status || "Unknown"); return { ...item, InstanceId: item.prodInstId || item.user || "", InstanceName: item.instanceName || item.prodInstId || "", InstanceStatus: status, InstanceType: item.archTypeName || item.archType || "", InstanceClass: item.capacityInfo || item.capacity || "", Capacity: Number(item.capacity || 0) * 1024, ConnectionDomain: item.connectionAddress || item.vip || "", Port: item.vipPort || "", EngineVersion: item.engineVersionName || item.engineVersion || "", NetworkType: item.netName || "", EndTime: item.expTime || item.expiration || "", ArchitectureType: item.archTypeName || item.archType || "", _region_id: region }; }
 function bucket(item, fallbackRegion) { const region = item.regionID || item.RegionID || fallbackRegion; return { ...item, Name: item.bucket || item.Bucket || "", Location: region, CreationDate: item.creationDate || item.CreationDate || "", StorageClass: item.storageType || item.StorageType || "STANDARD", Acl: "private", ExtranetEndpoint: "-", IntranetEndpoint: "-", _region_id: region }; }
 
+function vpcSubnet(item) {
+  const subnetId = String(item?.subnetID || item?.subnetId || item?.id || "").trim();
+  const name = String(item?.name || item?.subnetName || "").trim() || subnetId;
+  const cidr = String(item?.CIDR || item?.cidr || item?.cidrBlock || "").trim();
+  const gateway = String(item?.gatewayIP || item?.gatewayIp || item?.gateway || "").trim();
+  return {
+    SubnetId: subnetId,
+    Name: name,
+    VpcId: String(item?.vpcID || item?.vpcId || ""),
+    CidrBlock: cidr,
+    GatewayIp: gateway,
+    AvailableIpCount: Number.isFinite(Number(item?.availableIPCount ?? item?.availableIpCount))
+      ? Number(item?.availableIPCount ?? item?.availableIpCount)
+      : null,
+    AvailabilityZones: Array.isArray(item?.availabilityZones) ? item.availabilityZones : [],
+    RouteTableId: String(item?.routeTableID || item?.routeTableId || ""),
+    NetworkAclId: String(item?.networkAclID || item?.networkAclId || ""),
+    Ipv6Cidr: String(item?.ipv6CIDR || item?.ipv6Cidr || ""),
+    Description: String(item?.description || ""),
+    CreateAt: String(item?.createAt || item?.createdAt || ""),
+  };
+}
+
+function vpcNetwork(item, region, subnetsByVpc) {
+  const vpcId = String(item?.vpcID || item?.vpcId || item?.id || "").trim();
+  const name = String(item?.name || item?.vpcName || "").trim() || vpcId;
+  const cidr = String(item?.CIDR || item?.cidr || item?.cidrBlock || "").trim();
+  const subnets = subnetsByVpc.get(vpcId) || [];
+  let subnetIds = Array.isArray(item?.subnetIDs)
+    ? item.subnetIDs.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+  if (!subnetIds.length && subnets.length) {
+    subnetIds = subnets.map((s) => s.SubnetId).filter(Boolean);
+  }
+  return {
+    AssetId: vpcId,
+    VpcId: vpcId,
+    Name: name,
+    Description: String(item?.description || ""),
+    CidrBlock: cidr,
+    CIDR: cidr,
+    SecondaryCidrs: Array.isArray(item?.secondaryCIDRs) ? item.secondaryCIDRs : [],
+    Ipv6Enabled: Boolean(item?.ipv6Enabled ?? item?.enableIpv6),
+    Ipv6Cidrs: Array.isArray(item?.ipv6CIDRS) ? item.ipv6CIDRS : [],
+    SubnetIds: subnetIds,
+    Subnets: subnets,
+    SubnetCount: subnets.length || subnetIds.length,
+    NatGatewayIds: Array.isArray(item?.natGatewayIDs) ? item.natGatewayIDs : [],
+    Status: "active",
+    RegionId: region,
+    _region_id: region,
+  };
+}
+
 function isRegionUnavailableError(error) {
   const text = String(error?.message || error || "");
   const lower = text.toLowerCase();
@@ -107,16 +169,28 @@ function isRegionUnavailableError(error) {
 }
 
 async function regions(accountId, fallback) {
+  const regionNames = new Map();
   try {
     const data = await request(accountId, "ctecs-global.ctapi.ctyun.cn", "GET", "/v4/region/list-regions", null, { regionName: "" });
-    const values = arrayAt(data, ["regionList"])
+    const list = arrayAt(data, ["regionList"]);
+    for (const item of list) {
+      const id = String(item?.regionID || item?.RegionID || "").trim();
+      const name = String(item?.regionName || item?.RegionName || "").trim();
+      if (id && name && !regionNames.has(id)) regionNames.set(id, name);
+    }
+    const values = list
       .filter((item) => item?.openapiAvailable !== false)
       .map((item) => item.regionID || item.RegionID)
       .filter(Boolean);
-    if (values.length) return [...new Set(values)];
-    return fallback ? [fallback] : [];
+    if (values.length) return { regionIds: [...new Set(values)], regionNames };
+    return { regionIds: fallback ? [fallback] : [], regionNames };
   }
-  catch { return fallback ? [fallback] : []; }
+  catch { return { regionIds: fallback ? [fallback] : [], regionNames }; }
+}
+
+function withRegionName(item, region, regionNames) {
+  const name = regionNames.get(region);
+  return name ? { ...item, _region_name: name } : item;
 }
 
 async function enrichEcsBandwidth(accountId, items) {
@@ -156,16 +230,54 @@ export async function resources(accountId, type) {
   const row = getAccountSecretRecord(accountId);
   const fallbackRegion = String(row?.region_id || "cn-huabei-9");
   const errors = [];
-  const regionIds = await regions(accountId, fallbackRegion);
+  const { regionIds, regionNames } = await regions(accountId, fallbackRegion);
   const items = [];
   if (type === "ecs") {
-    for (const region of regionIds) { try { items.push(...(await pages((pageNo) => request(accountId, "ctecs-global.ctapi.ctyun.cn", "POST", "/v4/ecs/list-instances", { regionID: region, pageNo, pageSize: 50 }), ["results"], 50)).map((item) => instance(item, region))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
+    for (const region of regionIds) { try { items.push(...(await pages((pageNo) => request(accountId, "ctecs-global.ctapi.ctyun.cn", "POST", "/v4/ecs/list-instances", { regionID: region, pageNo, pageSize: 50 }), ["results"], 50)).map((item) => withRegionName(instance(item, region), region, regionNames))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
     await enrichEcsBandwidth(accountId, items);
   }
-  else if (type === "domain") for (const region of regionIds) { try { items.push(...(await pages((pageNo) => request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/private-zone/list", null, { regionID: region, pageNo, pageSize: 50 }), ["zones"], 50)).map((item) => domain(item, region))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
-  else if (type === "rds") for (const region of regionIds) { try { items.push(...(await pages((pageNow) => request(accountId, "rds2-global.ctapi.ctyun.cn", "POST", "/RDS2/v1/open-api/instance/instance-list", { pageNow, pageSize: 100 }, {}, { regionId: region }), ["list"], 100)).map((item) => rds(item, region))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
-  else if (type === "redis") for (const region of regionIds) { try { items.push(...(await pages((pageIndex) => request(accountId, "dcs2-global.ctapi.ctyun.cn", "GET", "/v2/instanceManageMgrServant/describeInstances", null, { pageIndex, pageSize: 100 }, { regionId: region }), ["rows"], 100)).map((item) => redis(item, region))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
-  else if (type === "oss") { try { const data = await request(accountId, "zos-global.ctapi.ctyun.cn", "GET", "/v4/oss/list-regions"); const ossRegions = arrayAt(data, []).map((item) => item.regionID || item.RegionID).filter(Boolean); for (const region of [...new Set([...ossRegions, "public"])]) { try { items.push(...(await pages((pageNo) => request(accountId, "zos-global.ctapi.ctyun.cn", "GET", "/v4/oss/list-buckets", null, { regionID: region, pageNo, pageSize: 50 }), ["bucketList"], 50)).map((item) => bucket(item, region))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } } } catch (error) { errors.push(error.message); } }
+  else if (type === "domain") for (const region of regionIds) { try { items.push(...(await pages((pageNo) => request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/private-zone/list", null, { regionID: region, pageNo, pageSize: 50 }), ["zones"], 50)).map((item) => withRegionName(domain(item, region), region, regionNames))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
+  else if (type === "rds") for (const region of regionIds) { try { items.push(...(await pages((pageNow) => request(accountId, "rds2-global.ctapi.ctyun.cn", "POST", "/RDS2/v1/open-api/instance/instance-list", { pageNow, pageSize: 100 }, {}, { regionId: region }), ["list"], 100)).map((item) => withRegionName(rds(item, region), region, regionNames))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
+  else if (type === "redis") for (const region of regionIds) { try { items.push(...(await pages((pageIndex) => request(accountId, "dcs2-global.ctapi.ctyun.cn", "GET", "/v2/instanceManageMgrServant/describeInstances", null, { pageIndex, pageSize: 100 }, { regionId: region }), ["rows"], 100)).map((item) => withRegionName(redis(item, region), region, regionNames))); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } }
+  else if (type === "oss") { try { const data = await request(accountId, "zos-global.ctapi.ctyun.cn", "GET", "/v4/oss/list-regions"); const ossList = arrayAt(data, []); const ossRegionNames = new Map(); for (const item of ossList) { const id = String(item?.regionID || item?.RegionID || "").trim(); const name = String(item?.regionName || item?.RegionName || "").trim(); if (id && name && !ossRegionNames.has(id)) ossRegionNames.set(id, name); } const ossRegions = ossList.map((item) => item.regionID || item.RegionID).filter(Boolean); for (const region of [...new Set([...ossRegions, "public"])]) { try { items.push(...(await pages((pageNo) => request(accountId, "zos-global.ctapi.ctyun.cn", "GET", "/v4/oss/list-buckets", null, { regionID: region, pageNo, pageSize: 50 }), ["bucketList"], 50)).map((item) => { const b = bucket(item, region); return withRegionName(b, b._region_id || region, ossRegionNames); })); } catch (error) { if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`); } } } catch (error) { errors.push(error.message); } }
+  else if (type === "network") {
+    for (const region of regionIds) {
+      try {
+        const vpcs = await pages(
+          (pageNumber) => request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/vpc/new-list", null, { regionID: region, pageNumber, pageSize: 50 }),
+          ["vpcs"],
+          50,
+        );
+        const subnetsByVpc = new Map();
+        if (vpcs.length) {
+          try {
+            const subnets = await pages(
+              (pageNumber) => request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/vpc/new-list-subnet", null, { regionID: region, pageNumber, pageSize: 50 }),
+              ["subnets"],
+              50,
+            );
+            for (const rawSubnet of subnets) {
+              const normalized = vpcSubnet(rawSubnet);
+              if (!normalized.VpcId) continue;
+              const list = subnetsByVpc.get(normalized.VpcId) || [];
+              list.push(normalized);
+              subnetsByVpc.set(normalized.VpcId, list);
+            }
+          } catch { /* 子网读取失败时保留 VPC 主信息 */ }
+        }
+        for (const vpc of vpcs) {
+          const normalized = vpcNetwork(vpc, region, subnetsByVpc);
+          if (normalized.VpcId) items.push(withRegionName(normalized, region, regionNames));
+        }
+      } catch (error) {
+        if (!isRegionUnavailableError(error)) errors.push(`${region}: ${error.message}`);
+      }
+    }
+  }
+  else if (type === "security_group") {
+    const res = await listSecurityGroups(accountId, "", "", "");
+    for (const g of res.groups || []) items.push({ ...g, _region_id: g.RegionId || "" });
+  }
   else errors.push(`天翼云暂未提供 ${type} 对应的统一只读清单 API`);
   const unique = type === "oss" ? Array.from(new Map(items.map((item) => [item.Name, item])).values()) : items;
   return { resource_type: type, items: unique, errors, fetched_at: Date.now() };
@@ -174,7 +286,7 @@ export async function resources(accountId, type) {
 export async function verify(accountId) {
   const row = getAccountSecretRecord(accountId);
   if (!row) throw new Error("云账号不存在");
-  const regionIds = await regions(accountId, String(row.region_id || "cn-huabei-9"));
+  const { regionIds } = await regions(accountId, String(row.region_id || "cn-huabei-9"));
   if (!regionIds.length) throw new Error("未读取到可用地域，请检查 AccessKey、SecretKey 与 EOP 权限");
   return { provider: "ctyun", verified: true, region_count: regionIds.length, regions: regionIds, default_region: row.region_id || regionIds[0] };
 }
@@ -375,7 +487,84 @@ async function createCtyunIngressRule(accountId, regionId, securityGroupId, spec
   return res?.sgRuleIds?.[0] || "";
 }
 
+async function queryRegionSecurityGroups(accountId, regionId, instanceId = "") {
+  try {
+    return await pages(
+      (pageNumber) => request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/vpc/new-query-security-groups", null, {
+        regionID: regionId,
+        ...(instanceId ? { instanceID: instanceId } : {}),
+        pageNumber,
+        pageSize: 50,
+      }),
+      ["securityGroups"],
+      50,
+    );
+  } catch {
+    const res = await request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/vpc/query-security-groups", null, {
+      regionID: regionId,
+      ...(instanceId ? { instanceID: instanceId } : {}),
+      pageNo: 1,
+      pageSize: 50,
+    });
+    return Array.isArray(res) ? res : arrayAt(res, ["results"]).length ? arrayAt(res, ["results"]) : arrayAt(res, ["securityGroups"]);
+  }
+}
+
 export async function listSecurityGroups(accountId, regionId, instanceId, securityGroupId) {
+  const trimmedRegion = String(regionId || "").trim();
+  const trimmedInstance = String(instanceId || "").trim();
+  const requestedSg = String(securityGroupId || "").trim();
+  if (!trimmedInstance) {
+    if (requestedSg) {
+      validateCtyunTarget(trimmedRegion, requestedSg);
+      const attr = await request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/vpc/describe-security-group-attribute", null, { regionID: trimmedRegion, securityGroupID: requestedSg, direction: "ingress" });
+      const rules = arrayAt(attr, ["securityGroupRuleList"])
+        .filter((r) => !r.direction || String(r.direction).toLowerCase() === "ingress")
+        .map(normalizeCtyunRule);
+      return {
+        groups: [{
+          SecurityGroupId: requestedSg,
+          SecurityGroupName: attr?.securityGroupName || requestedSg,
+          Description: attr?.description || "",
+          VpcId: attr?.vpcID || attr?.vpcId || "",
+          VpcName: attr?.vpcName || "",
+          RegionId: trimmedRegion,
+          NicType: "intranet",
+        }],
+        selectedSecurityGroupId: requestedSg,
+        rules,
+      };
+    }
+    const row = getAccountSecretRecord(accountId);
+    const { regionIds, regionNames } = trimmedRegion
+      ? { regionIds: [trimmedRegion], regionNames: new Map() }
+      : await regions(accountId, String(row?.region_id || "cn-huabei-9"));
+    const allGroups = [];
+    for (const reg of regionIds) {
+      try {
+        const list = await queryRegionSecurityGroups(accountId, reg);
+        const regName = regionNames.get(reg) || "";
+        for (const g of list) {
+          const gid = g?.id || g?.securityGroupID || "";
+          if (!gid) continue;
+          allGroups.push({
+            SecurityGroupId: gid,
+            SecurityGroupName: g.securityGroupName || gid,
+            Description: g.description || "",
+            VpcId: g.vpcID || g.vpcId || "",
+            VpcName: g.vpcName || "",
+            RegionId: reg,
+            CreateTime: g.creationTime || g.createTime || g.createdTime || "",
+            ProjectId: g.projectID || "default",
+            InstanceCount: Number.isFinite(Number(g.vmNum ?? g.instanceNum ?? g.instanceCount)) ? Number(g.vmNum ?? g.instanceNum ?? g.instanceCount) : null,
+            NicType: "intranet",
+            ...(regName ? { RegionName: regName, _region_name: regName } : {}),
+          });
+        }
+      } catch { /* ignore unavailable region */ }
+    }
+    return { groups: allGroups, selectedSecurityGroupId: "", rules: [], regions: regionIds };
+  }
   validateCtyunTarget(regionId, instanceId);
   const detail = await request(accountId, "ctecs-global.ctapi.ctyun.cn", "GET", "/v4/ecs/instance-details", null, { regionID: regionId, instanceID: instanceId });
   const groupIds = [...new Set([
@@ -385,17 +574,17 @@ export async function listSecurityGroups(accountId, regionId, instanceId, securi
   if (!groupIds.length) return { groups: [], selectedSecurityGroupId: "", rules: [] };
   let queried = [];
   try {
-    const res = await request(accountId, "ctvpc-global.ctapi.ctyun.cn", "GET", "/v4/vpc/query-security-groups", null, { regionID: regionId, instanceID: instanceId, pageNo: 1, pageSize: 50 });
-    queried = Array.isArray(res) ? res : arrayAt(res, ["results"]);
+    queried = await queryRegionSecurityGroups(accountId, regionId, instanceId);
   } catch { queried = []; }
   const groups = groupIds.map((gid) => {
-    const matched = queried.find((g) => g.id === gid);
+    const matched = queried.find((g) => (g.id || g.securityGroupID) === gid);
     const fallback = arrayAt(detail, ["secGroupList"]).find((g) => g.securityGroupID === gid);
     return {
       SecurityGroupId: gid,
       SecurityGroupName: matched?.securityGroupName || fallback?.securityGroupName || gid,
       Description: matched?.description || "",
-      VpcId: matched?.vpcID || "",
+      VpcId: matched?.vpcID || matched?.vpcId || "",
+      VpcName: matched?.vpcName || "",
       NicType: "intranet",
     };
   });

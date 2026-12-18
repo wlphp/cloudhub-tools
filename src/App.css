@@ -90,12 +90,12 @@ main{flex:1 1 auto;min-width:0;padding:36px 48px;max-width:none;margin:0;width:1
 .account-provider-filter-toggle{min-width:104px;height:36px;display:inline-flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;border:1px solid var(--jb-border-strong);border-radius:6px;background:var(--jb-bg);color:var(--jb-text);font-size:13px;cursor:pointer}
 .account-provider-filter-toggle:hover,.account-provider-filter-toggle.is-open{border-color:var(--jb-accent)}
 .account-provider-filter-toggle.has-selection{border-color:var(--jb-accent);color:var(--jb-accent)}
-.account-provider-filter-menu{position:fixed;z-index:70;width:264px;max-height:344px;overflow:auto;padding:6px;background:var(--jb-bg);border:1px solid var(--jb-border);border-radius:8px;box-shadow:0 14px 35px #0008}
-.account-provider-filter-head{display:flex;align-items:center;gap:9px;padding:8px;border-bottom:1px solid var(--jb-border);color:var(--jb-muted);font-size:12px;cursor:pointer}
-.account-provider-filter-list{margin-top:4px}
-.account-provider-filter-row{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;color:var(--jb-text);font-size:13px;cursor:pointer}
-.account-provider-filter-row:hover{background:var(--jb-surface-2)}
-.account-provider-filter-head input,.account-provider-filter-row input{width:14px!important;min-width:0!important;max-width:none!important;height:14px!important;margin:0!important;padding:0!important;border:0;background:none;accent-color:var(--jb-accent);cursor:pointer;flex:none}
+.account-provider-filter-menu{position:fixed;z-index:70;width:248px;max-height:320px;overflow:auto;padding:5px;background:var(--jb-surface);border:1px solid var(--jb-border);border-radius:8px;box-shadow:0 12px 28px color-mix(in srgb,var(--jb-text) 16%,transparent)}
+.account-provider-filter-menu label.account-provider-filter-head{display:flex;align-items:center;gap:9px;margin:0;padding:6px 8px;border-bottom:1px solid var(--jb-border);color:var(--jb-muted);font-size:12px;cursor:pointer}
+.account-provider-filter-list{margin-top:4px;display:grid;gap:2px}
+.account-provider-filter-menu label.account-provider-filter-row{display:flex;align-items:center;gap:9px;margin:0;padding:6px 8px;border-radius:6px;color:var(--jb-text);font-size:12.5px;cursor:pointer}
+.account-provider-filter-menu label.account-provider-filter-row:hover{background:var(--jb-surface-2)}
+.account-provider-filter-menu label.account-provider-filter-head input,.account-provider-filter-menu label.account-provider-filter-row input{width:14px!important;min-width:0!important;min-height:14px!important;max-width:none!important;height:14px!important;margin:0!important;padding:0!important;border:0;background:none;accent-color:var(--jb-accent);cursor:pointer;flex:none}
 .account-provider-filter-row .avatar{width:22px;height:22px;border-radius:6px;font-size:11px;flex:none}
 .account-provider-filter-row .avatar.has-logo .cloud-avatar-logo{width:13px;height:13px}
 .account-provider-filter-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--jb-text)}

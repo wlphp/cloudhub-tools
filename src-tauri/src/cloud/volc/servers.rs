@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use super::{request, json_request, valid_region};
+use super::{discover_regions, json_request, request, valid_region, volc_region_name, vpc_pages};
 
 fn validate_target(region: &str, id: &str, prefix: &str) -> Result<(), String> {
     if !valid_region(region) || !id.starts_with(prefix) || id.len() <= prefix.len() || id.len() > 128
@@ -74,6 +74,19 @@ async fn bound_groups(id: i64, region: &str, instance: &str) -> Result<(String, 
     Ok((ak, sk, groups.into_iter().collect()))
 }
 
+async fn resolve_group_credentials(id: i64, region: &str, instance: &str, group: &str) -> Result<(String, String), String> {
+    let trimmed_instance = instance.trim();
+    if trimmed_instance.is_empty() {
+        validate_target(region, group, "sg-")?;
+        return credentials(id);
+    }
+    let (ak, sk, groups) = bound_groups(id, region, trimmed_instance).await?;
+    if !groups.iter().any(|value| value == group) {
+        return Err("安全组未绑定当前服务器，请刷新后重试".into());
+    }
+    Ok((ak, sk))
+}
+
 fn traditional_rule(rule: &Value) -> bool {
     ["LocalCidrIp"].iter().all(|key| rule.get(*key).and_then(Value::as_str).unwrap_or("").is_empty())
         && ["SourcePortStart", "SourcePortEnd"].iter().all(|key| rule.get(*key).and_then(Value::as_i64).is_none_or(|port| port <= 0))
@@ -135,8 +148,7 @@ pub(crate) async fn update_rule(id: i64, region: &str, instance: &str, group: &s
     validate_target(region, rule_id, "sgr-")?;
     let mut replacement = replacement_params(region, group, &updated)?;
     let original_params = replacement_params(region, group, &original)?;
-    let (ak, sk, groups) = bound_groups(id, region, instance).await?;
-    if !groups.iter().any(|value| value == group) { return Err("安全组未绑定当前服务器，请刷新后重试".into()); }
+    let (ak, sk) = resolve_group_credentials(id, region, instance, group).await?;
     let data = request("vpc", "2020-04-01", "DescribeSecurityGroupAttributes", crate::string_params(&[("SecurityGroupId", group.into())]), region, &ak, &sk).await?;
     let rules = data.get("Permissions").and_then(Value::as_array).ok_or("火山引擎安全组响应格式不兼容")?;
     ensure_unchanged(rules, rule_id, &original)?;
@@ -175,14 +187,99 @@ where F: FnMut(&'static str, BTreeMap<String, String>) -> Fut, Fut: std::future:
 }
 
 pub(crate) async fn list_security_groups(id: i64, region: &str, instance: &str, selected: Option<String>) -> Result<Value, String> {
-    let (ak, sk, ids) = bound_groups(id, region, instance).await?;
+    let trimmed_instance = instance.trim();
+    let trimmed_region = region.trim();
+    let requested_sg = selected.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    // 账号级安全组管理模式：instance_id 为空
+    if trimmed_instance.is_empty() {
+        let (ak, sk) = credentials(id)?;
+        if let Some(sg_id) = requested_sg {
+            validate_target(trimmed_region, sg_id, "sg-")?;
+            let data = request("vpc", "2020-04-01", "DescribeSecurityGroupAttributes", crate::string_params(&[("SecurityGroupId", sg_id.to_string())]), trimmed_region, &ak, &sk).await?;
+            let rules = data.get("Permissions").and_then(Value::as_array)
+                .ok_or("火山引擎安全组响应格式不兼容")?
+                .iter().map(normalize_rule).collect::<Vec<_>>();
+            let groups = vec![json!({
+                "SecurityGroupId": sg_id,
+                "SecurityGroupName": data.get("SecurityGroupName"),
+                "Description": data.get("Description"),
+                "VpcId": data.get("VpcId"),
+                "RegionId": trimmed_region,
+                "RegionName": volc_region_name(trimmed_region),
+                "ProjectName": data.get("ProjectName").and_then(Value::as_str).unwrap_or("default"),
+                "CreateTime": data.get("CreationTime"),
+                "NicType": "intranet",
+            })];
+            return Ok(json!({"groups": groups, "selectedSecurityGroupId": sg_id, "rules": rules}));
+        }
+
+        let preferred = crate::account_region_id(id).ok().filter(|r| valid_region(r)).unwrap_or_else(|| "cn-beijing".into());
+        let (target_regions, region_names, mut region_errors) = if trimmed_region.is_empty() {
+            discover_regions(&preferred, &ak, &sk).await
+        } else {
+            if !valid_region(trimmed_region) { return Err("火山引擎地域参数无效".into()); }
+            let mut map = BTreeMap::new();
+            map.insert(trimmed_region.to_string(), volc_region_name(trimmed_region));
+            (vec![trimmed_region.to_string()], map, Vec::new())
+        };
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for reg in target_regions {
+            let ak_c = ak.clone();
+            let sk_c = sk.clone();
+            let r_name = region_names.get(&reg).cloned().unwrap_or_else(|| volc_region_name(&reg));
+            tasks.spawn(async move {
+                let res = vpc_pages("DescribeSecurityGroups", "SecurityGroups", &reg, &ak_c, &sk_c).await;
+                (reg, r_name, res)
+            });
+        }
+
+        let mut all_groups = Vec::new();
+        while let Some(joined) = tasks.join_next().await {
+            match joined {
+                Ok((reg, r_name, Ok(items))) => {
+                    for item in items {
+                        let sg_id = item.get("SecurityGroupId").and_then(Value::as_str).unwrap_or("").trim();
+                        if sg_id.is_empty() { continue; }
+                        let sg_name = item.get("SecurityGroupName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(sg_id);
+                        all_groups.push(json!({
+                            "SecurityGroupId": sg_id,
+                            "SecurityGroupName": sg_name,
+                            "Description": item.get("Description").and_then(Value::as_str).unwrap_or(""),
+                            "VpcId": item.get("VpcId").and_then(Value::as_str).unwrap_or(""),
+                            "RegionId": reg,
+                            "RegionName": r_name,
+                            "ProjectName": item.get("ProjectName").and_then(Value::as_str).unwrap_or("default"),
+                            "CreateTime": item.get("CreationTime").and_then(Value::as_str).unwrap_or(""),
+                            "Status": item.get("Status").and_then(Value::as_str).unwrap_or(""),
+                            "Type": item.get("Type").and_then(Value::as_str).unwrap_or(""),
+                            "NicType": "intranet",
+                        }));
+                    }
+                }
+                Ok((reg, _, Err(error))) => region_errors.push(format!("{reg}: {error}")),
+                Err(error) => region_errors.push(format!("安全组查询任务异常: {error}")),
+            }
+        }
+        if all_groups.is_empty() && !region_errors.is_empty() {
+            return Err(region_errors.join("；"));
+        }
+        all_groups.sort_by(|a, b| {
+            a["RegionId"].as_str().unwrap_or("").cmp(b["RegionId"].as_str().unwrap_or(""))
+                .then_with(|| a["SecurityGroupName"].as_str().unwrap_or("").cmp(b["SecurityGroupName"].as_str().unwrap_or("")))
+        });
+        return Ok(json!({"groups": all_groups, "selectedSecurityGroupId": "", "rules": [], "errors": region_errors}));
+    }
+
+    let (ak, sk, ids) = bound_groups(id, trimmed_region, trimmed_instance).await?;
     if ids.is_empty() { return Ok(json!({"groups": [], "selectedSecurityGroupId": "", "rules": []})); }
     if selected.as_ref().is_some_and(|group| !ids.contains(group)) { return Err("安全组未绑定当前服务器，请刷新后重试".into()); }
     let selected = selected.unwrap_or_else(|| ids[0].clone());
     let mut groups = Vec::new();
     for group in ids {
-        let data = request("vpc", "2020-04-01", "DescribeSecurityGroupAttributes", crate::string_params(&[("SecurityGroupId", group.clone())]), region, &ak, &sk).await?;
-        groups.push(json!({"SecurityGroupId": group, "SecurityGroupName": data.get("SecurityGroupName"), "Description": data.get("Description"), "VpcId": data.get("VpcId"), "NicType": "intranet", "_permissions": data.get("Permissions")}));
+        let data = request("vpc", "2020-04-01", "DescribeSecurityGroupAttributes", crate::string_params(&[("SecurityGroupId", group.clone())]), trimmed_region, &ak, &sk).await?;
+        groups.push(json!({"SecurityGroupId": group, "SecurityGroupName": data.get("SecurityGroupName"), "Description": data.get("Description"), "VpcId": data.get("VpcId"), "RegionId": trimmed_region, "NicType": "intranet", "_permissions": data.get("Permissions")}));
     }
     let rules = groups.iter().find(|group| group["SecurityGroupId"] == selected).and_then(|group| group.get("_permissions")).and_then(Value::as_array).ok_or("火山引擎安全组响应格式不兼容")?.iter().map(normalize_rule).collect::<Vec<_>>();
     for group in &mut groups { group.as_object_mut().unwrap().remove("_permissions"); }
@@ -212,8 +309,7 @@ pub(crate) async fn mutate_rule(id: i64, region: &str, instance: &str, group: &s
     let mut params = rule_params(region, group, protocol, ports, cidr, policy, priority)?;
     let description = description.unwrap_or_default();
     if description.chars().count() > 80 || description.chars().any(char::is_control) { return Err("安全组说明参数无效".into()); }
-    let (ak, sk, groups) = bound_groups(id, region, instance).await?;
-    if !groups.iter().any(|value| value == group) { return Err("安全组未绑定当前服务器，请刷新后重试".into()); }
+    let (ak, sk) = resolve_group_credentials(id, region, instance, group).await?;
     let data = request("vpc", "2020-04-01", "DescribeSecurityGroupAttributes", crate::string_params(&[("SecurityGroupId", group.into())]), region, &ak, &sk).await?;
     let rules = data.get("Permissions").and_then(Value::as_array).ok_or("火山引擎安全组响应格式不兼容")?;
     let matching = rules.iter().any(|rule| traditional_rule(rule) && rule.get("Direction").and_then(Value::as_str) == Some("ingress") && {

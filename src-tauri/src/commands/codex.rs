@@ -455,6 +455,7 @@ pub(crate) async fn codex_save_metadata(
 pub(crate) async fn codex_delete_account(
     app: tauri::AppHandle,
     id: i64,
+    force: Option<bool>,
 ) -> PlatformResult<CodexState> {
     tauri::async_runtime::spawn_blocking(move || -> Result<CodexState, String> {
         if id <= 0 {
@@ -468,7 +469,11 @@ pub(crate) async fn codex_delete_account(
             return Err(super::codex_instances::account_busy_error(&app.state::<super::codex_runtime::CodexRuntimeStore>(), id, "删除账号")?);
         }
         let conn = open_db()?;
-        crate::core::codex::providers::ensure_account_unbound(&conn, id)?;
+        if force.unwrap_or(false) {
+            crate::core::codex::providers::detach_account_for_delete(&conn, id)?;
+        } else {
+            crate::core::codex::providers::ensure_account_unbound(&conn, id)?;
+        }
         super::codex_instances::clear_account_projections(&conn, id)?;
         if conn
             .execute("UPDATE codex_accounts SET deleted_at=?2 WHERE id=?1 AND deleted_at IS NULL", rusqlite::params![id, chrono::Utc::now().timestamp_millis()])
