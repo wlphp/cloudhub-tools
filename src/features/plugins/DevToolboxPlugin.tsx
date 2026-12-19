@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDown,
   Check,
   Copy,
   Edit3,
+  Globe,
   Hash,
   History,
   KeyRound,
@@ -11,6 +13,7 @@ import {
   Plus,
   QrCode,
   Radar,
+  RefreshCw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -19,6 +22,9 @@ import {
   Unlock,
   Upload,
 } from "lucide-react";
+import { useDialogDocument } from "../../shared/DialogDocument";
+import { ipLocationClient } from "../../platform/clients/ip-location";
+import { PLUGIN_PAGE_HEAD_EXTRA_ID } from "./PluginSurface";
 import { PlainTransferDialog, type ImportPreview } from "../../shared/PlainTransferDialog";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { SecretField } from "../../shared/SecretField";
@@ -415,6 +421,11 @@ function writeHashHistory(records: HashHistoryRecord[]) {
 }
 
 export function DevToolboxPlugin() {
+  const actionDocument = useDialogDocument();
+  const [headExtraTarget, setHeadExtraTarget] = useState<HTMLElement | null>(null);
+  const [egressInfo, setEgressInfo] = useState<{ ip: string; location: string } | null>(null);
+  const [egressLoading, setEgressLoading] = useState(false);
+  const [egressError, setEgressError] = useState("");
   const [activeTab, setActiveTab] = useState<ActiveTab>("aes");
 
   // AES 规则库
@@ -466,6 +477,36 @@ export function DevToolboxPlugin() {
   const [aesTransferOpen, setAesTransferOpen] = useState(false);
   const [hashTransferOpen, setHashTransferOpen] = useState(false);
   const [transferNotice, setTransferNotice] = useState("");
+
+  useEffect(() => {
+    setHeadExtraTarget(actionDocument.getElementById(PLUGIN_PAGE_HEAD_EXTRA_ID));
+  }, [actionDocument]);
+
+  const loadEgressIp = useCallback(async () => {
+    setEgressLoading(true);
+    setEgressError("");
+    try {
+      const report = await ipLocationClient.probeEgress();
+      const valid = (report.results || []).filter(item => item.ok && item.ip?.trim());
+      const domestic = valid.filter(item => item.region === "domestic");
+      const ordered = [...domestic, ...valid.filter(item => item.region !== "domestic")];
+      const best = ordered.find(item => item.ip && !item.ip.includes(":")) || ordered[0];
+      if (best?.ip) {
+        const location = [best.location, best.isp].filter(Boolean).join(" · ");
+        setEgressInfo({ ip: best.ip.trim(), location: location || "未知归属地" });
+      } else {
+        setEgressError("未能获取出口 IP");
+      }
+    } catch (error) {
+      setEgressError(error instanceof Error ? error.message : "出口 IP 探测失败");
+    } finally {
+      setEgressLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEgressIp();
+  }, [loadEgressIp]);
   const pendingAesImportRef = useRef<{ token: string; rules: PlainAesRuleRecord[] } | null>(null);
   const pendingHashImportRef = useRef<{ token: string; rules: PlainHashRuleRecord[] } | null>(null);
 
@@ -1065,6 +1106,46 @@ export function DevToolboxPlugin() {
 
   return (
     <section className="dev-toolbox">
+      {headExtraTarget && createPortal(
+        <div className="dev-toolbox-egress-pill" title={egressInfo ? `本机出口 IP：${egressInfo.ip}（${egressInfo.location}）` : "本机流量出口 IP 与归属地"}>
+          <Globe size={13} className="dev-toolbox-egress-icon" aria-hidden="true" />
+          <span className="dev-toolbox-egress-label">本机出口</span>
+          {egressLoading && !egressInfo ? (
+            <span className="dev-toolbox-egress-muted">探测中…</span>
+          ) : egressInfo ? (
+            <>
+              <button
+                type="button"
+                className="dev-toolbox-egress-ip"
+                onClick={() => {
+                  void navigator.clipboard.writeText(egressInfo.ip).then(
+                    () => setTransferNotice(`已复制出口 IP：${egressInfo.ip}`),
+                    () => setTransferNotice("复制出口 IP 失败"),
+                  );
+                }}
+                title="点击复制出口 IP"
+              >
+                <code>{egressInfo.ip}</code>
+                <Copy size={11} aria-hidden="true" />
+              </button>
+              <span className="dev-toolbox-egress-loc">{egressInfo.location}</span>
+            </>
+          ) : (
+            <span className="dev-toolbox-egress-muted">{egressError || "暂未获取"}</span>
+          )}
+          <button
+            type="button"
+            className="dev-toolbox-egress-refresh"
+            disabled={egressLoading}
+            onClick={() => void loadEgressIp()}
+            title="刷新本机出口 IP"
+            aria-label="刷新本机出口 IP"
+          >
+            <RefreshCw size={12} className={egressLoading ? "is-spinning" : undefined} aria-hidden="true" />
+          </button>
+        </div>,
+        headExtraTarget,
+      )}
       <header className="dev-toolbox-header">
         <div className="dev-toolbox-tabs" role="tablist" aria-label="编程工具箱功能切换">
           <button

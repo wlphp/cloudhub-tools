@@ -1,0 +1,242 @@
+.workspace-tabs-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  height: var(--workspace-tabs-height, 36px);
+  min-width: 0;
+  background: var(--jb-surface);
+  border-bottom: 1px solid var(--jb-border);
+  user-select: none;
+  z-index: 20;
+}
+
+.workspace-tabs-nav-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--jb-border);
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: pointer;
+}
+
+.workspace-tabs-nav-btn:hover:not(:disabled) {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+
+.workspace-tabs-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.workspace-tabs-scroller {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.workspace-tabs-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.workspace-tab {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  max-width: 210px;
+  border-right: 1px solid var(--jb-border);
+  background: transparent;
+  color: var(--jb-muted);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.workspace-tab:hover {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+
+.workspace-tab.is-active {
+  background: var(--jb-bg);
+  color: var(--jb-accent);
+  font-weight: 600;
+}
+
+.workspace-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--jb-accent);
+}
+
+.workspace-tab-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.workspace-tab-home-icon {
+  flex: 0 0 auto;
+}
+
+.workspace-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-tab-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: auto 6px auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.workspace-tab-close:hover {
+  background: var(--jb-surface-3);
+  color: var(--jb-text);
+  opacity: 1;
+}
+
+.workspace-tabs-actions {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+}
+
+.workspace-tabs-actions .workspace-tabs-nav-btn {
+  border-right: 0;
+  border-left: 1px solid var(--jb-border);
+}
+
+.workspace-tabs-menu {
+  position: absolute;
+  z-index: 90;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.workspace-tabs-menu button {
+  appearance: none;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-tabs-menu button:hover:not(:disabled) {
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.workspace-tabs-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.workspace-tabs-menu-sep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--jb-border);
+}
+
+.workspace-main-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 20px 32px 36px;
+}
+
+.workspace-tabs-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 360px;
+  padding: 40px 20px;
+  border: 1px dashed var(--jb-border-strong);
+  border-radius: 10px;
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  text-align: center;
+}
+
+.workspace-tabs-empty h2 {
+  margin: 0;
+  color: var(--jb-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.workspace-tabs-empty p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.workspace-tabs-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 650px) {
+  .workspace-tabs-bar {
+    display: none;
+  }
+
+  .workspace-main-body {
+    display: contents;
+  }
+}

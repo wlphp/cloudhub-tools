@@ -141,6 +141,66 @@ pub fn annotate(conn: &Connection, input: &Annotation) -> Result<(), String> {
     Ok(())
 }
 
+pub fn upsert_device(conn: &Connection, network: &str, found: &Device) -> Result<Device, String> {
+    validate_network(network)?;
+    ensure(conn)?;
+    let mut d = found.clone();
+    let existing = devices(conn, network)?;
+    if let Some(previous) = existing
+        .iter()
+        .find(|p| device_key(p) == device_key(&d) || (p.ip == d.ip && (d.mac.is_empty() || p.mac.is_empty())))
+    {
+        d.alias = previous.alias.clone();
+        d.note = previous.note.clone();
+        d.tags = previous.tags.clone();
+        d.favorite = previous.favorite;
+        d.manual_kind = previous.manual_kind.clone();
+        d.manual_os = previous.manual_os.clone();
+        if d.mac.is_empty() && !previous.mac.is_empty() {
+            d.mac = previous.mac.clone();
+        }
+        let old_key = device_key(previous);
+        let new_key = device_key(&d);
+        if old_key != new_key {
+            let _ = conn.execute(
+                "DELETE FROM lan_devices WHERE network_key=?1 AND device_key=?2",
+                params![network, old_key],
+            );
+        }
+    }
+    conn.execute(
+        "INSERT INTO lan_devices(network_key,device_key,json) VALUES(?1,?2,?3) ON CONFLICT(network_key,device_key) DO UPDATE SET json=excluded.json",
+        params![
+            network,
+            device_key(&d),
+            serde_json::to_string(&d).map_err(|_| "设备序列化失败")?
+        ],
+    )
+    .map_err(|_| "保存设备台账失败")?;
+    Ok(d)
+}
+
+pub fn delete_device(conn: &Connection, network: &str, key: &str) -> Result<(), String> {
+    validate_network(network)?;
+    ensure(conn)?;
+    conn.execute(
+        "DELETE FROM lan_devices WHERE network_key=?1 AND device_key=?2",
+        params![network, key],
+    )
+    .map_err(|_| "删除设备台账失败")?;
+    Ok(())
+}
+
+pub fn clear_ledger(conn: &Connection, network: &str) -> Result<(), String> {
+    validate_network(network)?;
+    ensure(conn)?;
+    conn.execute("DELETE FROM lan_devices WHERE network_key=?1", [network])
+        .map_err(|_| "清空设备台账失败")?;
+    conn.execute("DELETE FROM lan_scans WHERE network_key=?1", [network])
+        .map_err(|_| "清空扫描历史失败")?;
+    Ok(())
+}
+
 pub fn csv_cell(value: &str) -> String {
     // Neutralize spreadsheet formula injection even after leading whitespace.
     let prefix = if value.trim_start().starts_with(['=', '+', '-', '@'])

@@ -16,6 +16,8 @@ pub struct Interface {
     pub network: String,
     pub network_key: String,
     pub suggested_range: String,
+    #[serde(default)]
+    pub mac: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

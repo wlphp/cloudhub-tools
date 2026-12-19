@@ -124,7 +124,7 @@ pub fn interfaces() -> Result<Vec<Interface>, String> {
     #[cfg(windows)]
     let mut rows: Vec<Interface> = {
         // Adapter/profile/gateway/subnet provide a best-effort local network identity.
-        const SCRIPT: &str = r#"$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$rows=@(Get-NetIPConfiguration | ForEach-Object { $c=$_;foreach($a in $c.IPv4Address){if($c.NetAdapter.Status -eq 'Up'){[pscustomobject]@{id=[string]$c.InterfaceIndex;name=[string]$c.InterfaceAlias;ip=[string]$a.IPAddress;prefix=[int]$a.PrefixLength;gateway=(''+($c.IPv4DefaultGateway.NextHop | Select-Object -First 1));network=([string]$c.NetAdapter.InterfaceGuid+'|'+[string]$c.NetProfile.Name);networkKey='';suggestedRange=''}}}});ConvertTo-Json -InputObject $rows -Compress -Depth 3"#;
+        const SCRIPT: &str = r#"$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$rows=@(Get-NetIPConfiguration | ForEach-Object { $c=$_;foreach($a in $c.IPv4Address){if($c.NetAdapter.Status -eq 'Up'){[pscustomobject]@{id=[string]$c.InterfaceIndex;name=[string]$c.InterfaceAlias;ip=[string]$a.IPAddress;prefix=[int]$a.PrefixLength;gateway=(''+($c.IPv4DefaultGateway.NextHop | Select-Object -First 1));network=([string]$c.NetAdapter.InterfaceGuid+'|'+[string]$c.NetProfile.Name);networkKey='';suggestedRange='';mac=[string]$c.NetAdapter.MacAddress}}}});ConvertTo-Json -InputObject $rows -Compress -Depth 3"#;
         serde_json::from_slice(&powershell(SCRIPT)?).map_err(|_| "读取网卡信息失败")?
     };
     #[cfg(target_os = "macos")]
@@ -134,6 +134,7 @@ pub fn interfaces() -> Result<Vec<Interface>, String> {
     rows.retain(|row| row.ip.parse::<Ipv4Addr>().is_ok_and(private) && row.prefix <= 32);
     for row in &mut rows {
         row.name = clean(&row.name, 120);
+        row.mac = normalize_mac(&row.mac).unwrap_or_default();
         let ip: Ipv4Addr = row.ip.parse().map_err(|_| "网卡地址无效")?;
         let (network, _) = subnet(ip, row.prefix)?;
         row.network_key = format!(
@@ -192,6 +193,7 @@ fn mac_interfaces() -> Result<Vec<Interface>, String> {
                 network: name.clone(),
                 network_key: String::new(),
                 suggested_range: String::new(),
+                mac: String::new(),
             });
         }
     }
@@ -249,23 +251,36 @@ pub fn parse_arp(text: &str) -> HashMap<String, (String, String)> {
     rows
 }
 
-pub fn neighbors(interface: &Interface) -> Result<HashMap<String, (String, String)>, String> {
+#[derive(Clone, Debug)]
+pub struct NeighborEntry {
+    pub mac: String,
+    pub hostname: String,
+    pub reachable: bool,
+}
+
+pub fn neighbors(interface: &Interface) -> Result<HashMap<String, NeighborEntry>, String> {
     #[cfg(windows)]
     {
         // ID parsed before interpolation; only an integer reaches the constant script.
         let id: u32 = interface.id.parse().map_err(|_| "网卡编号无效")?;
-        let script = format!("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$r=@(Get-NetNeighbor -AddressFamily IPv4 -InterfaceIndex {id} -ErrorAction Stop | Where-Object {{$_.State -in @('Reachable','Stale','Delay','Probe','Permanent')}} | Select-Object IPAddress,LinkLayerAddress);ConvertTo-Json -InputObject $r -Compress");
+        let script = format!("[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$r=@(Get-NetNeighbor -AddressFamily IPv4 -InterfaceIndex {id} -ErrorAction Stop | Where-Object {{$_.State -in @('Reachable','Stale','Delay','Probe','Permanent')}} | Select-Object IPAddress,LinkLayerAddress,State);ConvertTo-Json -InputObject $r -Compress");
         let rows: Vec<serde_json::Value> =
             serde_json::from_slice(&powershell(&script)?).map_err(|_| "读取邻居表失败")?;
         return Ok(rows
             .iter()
             .filter_map(|row| {
+                let state = row.get("State").and_then(|v| {
+                    v.as_str()
+                        .map(|s| s == "Reachable")
+                        .or_else(|| v.as_u64().map(|n| n == 5))
+                }).unwrap_or(false);
                 Some((
                     row.get("IPAddress")?.as_str()?.to_string(),
-                    (
-                        normalize_mac(row.get("LinkLayerAddress")?.as_str()?)?,
-                        String::new(),
-                    ),
+                    NeighborEntry {
+                        mac: normalize_mac(row.get("LinkLayerAddress")?.as_str()?)?,
+                        hostname: String::new(),
+                        reachable: state,
+                    },
                 ))
             })
             .collect());
@@ -277,12 +292,24 @@ pub fn neighbors(interface: &Interface) -> Result<HashMap<String, (String, Strin
         return Ok(parse_arp(&String::from_utf8_lossy(&output(
             command,
             Duration::from_secs(3),
-        )?)));
+        )?))
+        .into_iter()
+        .map(|(ip, (mac, hostname))| (ip, NeighborEntry { mac, hostname, reachable: false }))
+        .collect());
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = interface;
         Ok(HashMap::new())
+    }
+}
+
+/// Send a lightweight UDP datagram to nudge the kernel ARP resolver for hosts
+/// that silently drop ICMP and closed TCP ports.
+pub async fn udp_nudge(ip: Ipv4Addr, source: Ipv4Addr) {
+    if let Ok(socket) = tokio::net::UdpSocket::bind((source, 0)).await {
+        let _ = socket.send_to(b"\x00", (ip, 5353)).await;
+        let _ = socket.send_to(b"\x00", (ip, 137)).await;
     }
 }
 
@@ -435,15 +462,59 @@ pub fn classify(device: &mut Device, gateway: &str, local_ip: &str) {
     if let Some(prefix) = device.mac.get(..8) {
         device.vendor = match prefix {
             "b8:27:eb" => "Raspberry Pi Foundation",
-            "dc:a6:32" | "e4:5f:01" => "Raspberry Pi Trading",
-            "00:0c:29" | "00:50:56" => "VMware",
+            "dc:a6:32" | "e4:5f:01" | "2c:cf:67" | "d8:3a:dd" => "Raspberry Pi Trading",
+            "00:0c:29" | "00:50:56" | "00:05:69" | "00:1c:14" => "VMware",
             "08:00:27" => "PCS Systemtechnik / VirtualBox",
-            "00:1c:b3" | "00:1b:63" | "00:1e:52" | "f0:d1:a9" => "Apple",
-            "00:11:32" => "Synology",
-            "00:1a:11" => "Google",
+            "00:15:5d" => "Microsoft Hyper-V",
+            "52:54:00" => "QEMU / KVM",
+            "00:1c:b3" | "00:1b:63" | "00:1e:52" | "f0:d1:a9" | "00:03:93" | "00:0a:95" | "00:16:cb"
+            | "00:17:f2" | "00:19:e3" | "00:1d:4f" | "00:1e:c2" | "00:1f:5b" | "00:1f:f3" | "00:21:e9"
+            | "00:22:41" | "00:23:12" | "00:23:32" | "00:23:6c" | "00:23:df" | "00:24:36" | "00:25:00"
+            | "00:25:4b" | "00:25:bc" | "00:26:08" | "00:26:4a" | "00:26:b0" | "00:26:bb" | "3c:15:c2"
+            | "40:6c:8f" | "60:03:08" | "70:56:81" | "78:31:c1" | "80:ea:96" | "88:66:5a" | "98:01:a7"
+            | "a4:5e:60" | "a8:66:7f" | "ac:bc:32" | "b8:09:8a" | "c8:2a:14" | "d0:03:4b" | "dc:a9:04"
+            | "e0:b9:ba" | "f4:5c:89" => "Apple",
+            "00:11:32" | "90:09:d0" => "Synology",
+            "24:5e:be" | "00:08:9b" => "QNAP",
+            "00:1a:11" | "f4:f5:d8" | "54:60:09" | "a4:77:33" => "Google",
             "00:1a:79" => "TELE System Communications",
             "00:17:c8" => "Kyocera",
             "00:10:18" => "Broadcom",
+            "00:1e:10" | "00:25:68" | "00:46:4b" | "00:e0:fc" | "04:f9:38" | "10:1b:54" | "20:08:ed"
+            | "24:69:a5" | "28:31:52" | "48:46:fb" | "54:89:98" | "70:72:3c" | "80:fb:06" | "c8:d1:5e"
+            | "e0:24:7f" => "Huawei",
+            "00:9e:c8" | "04:cf:8c" | "14:f6:5a" | "28:6c:07" | "34:ce:00" | "50:64:2b" | "64:09:80"
+            | "78:11:dc" | "7c:49:eb" | "8c:be:be" | "98:fa:e3" | "c4:0b:cb" | "f0:b4:29" => "Xiaomi",
+            "00:23:cd" | "14:cf:92" | "18:d6:c7" | "30:b5:c2" | "50:bd:5f" | "60:e3:27" | "74:da:88"
+            | "80:89:17" | "98:da:c4" | "a8:15:4d" | "b0:4e:26" | "c0:25:e9" | "d8:0d:17" | "e8:94:f6"
+            | "f4:f2:6d" => "TP-Link",
+            "00:15:f2" | "04:92:26" | "10:bf:48" | "1c:87:2c" | "2c:56:dc" | "30:85:a9" | "38:d5:47"
+            | "40:16:7e" | "50:46:5d" | "60:45:cb" | "70:8b:cd" | "88:d7:f6" | "ac:9e:17" | "b0:6e:bf"
+            | "d4:5d:64" | "f0:2f:74" => "ASUS",
+            "00:14:22" | "14:fe:b5" | "18:03:73" | "24:b6:fd" | "34:17:eb" | "44:a8:42" | "54:9f:35"
+            | "64:00:6a" | "74:86:7a" | "84:8f:69" | "98:90:96" | "b0:83:fe" | "d4:be:d9" | "f8:b1:56" => "Dell",
+            "00:1a:4b" | "00:21:5a" | "10:1f:74" | "2c:44:fd" | "3c:d9:2b" | "5c:b9:01" | "6c:c2:17"
+            | "80:c1:6e" | "94:57:a5" | "a0:d3:c1" | "c8:cb:b8" | "d4:c9:ef" | "ec:b1:d7" => "HP",
+            "00:21:cc" | "28:d2:44" | "48:2a:e3" | "54:ee:75" | "68:f7:28" | "84:a9:38" | "98:fa:9b"
+            | "c8:5b:76" | "e8:6a:64" => "Lenovo",
+            "00:1b:21" | "00:1e:67" | "00:25:90" | "3c:fd:fe" | "68:05:ca" | "80:86:f2" | "a0:36:9f"
+            | "b4:96:91" | "d8:5e:d3" | "e4:a7:a0" => "Intel",
+            "00:e0:4c" | "52:54:4c" | "74:da:38" | "80:fa:5b" => "Realtek",
+            "18:fe:34" | "24:0a:c4" | "24:6f:28" | "30:ae:a4" | "3c:71:bf" | "4c:11:ae" | "5c:cf:7f"
+            | "60:01:94" | "84:0d:8e" | "84:f3:eb" | "a4:cf:12" | "b4:e6:2d" | "cc:50:e3" | "dc:4f:22"
+            | "ec:fa:bc" => "Espressif (ESP)",
+            "04:18:d6" | "18:e8:29" | "24:a4:3c" | "44:d9:e7" | "68:72:51" | "74:83:c2" | "80:2a:a8"
+            | "b4:fb:e4" | "dc:9f:db" | "f0:9f:c2" | "fc:ec:da" => "Ubiquiti",
+            "00:00:0c" | "00:1b:d5" | "00:26:cb" | "18:8b:9d" | "58:bc:27" | "70:ca:9b" | "c0:62:6b" => "Cisco",
+            "00:0f:e2" | "38:22:d6" | "70:f9:6d" | "c4:ca:d9" => "H3C",
+            "00:d0:f8" | "14:14:4b" | "58:69:6c" | "80:05:88" => "Ruijie",
+            "00:0c:42" | "4c:5e:0c" | "64:d1:54" | "74:4d:28" | "b8:69:f4" | "cc:2d:e0" | "d4:ca:6d" => "MikroTik",
+            "00:14:6c" | "00:1e:2a" | "20:4e:7f" | "28:c6:8e" | "44:94:fc" | "84:1b:5e" | "a0:40:a0"
+            | "c0:3f:0e" | "e0:46:9a" => "Netgear",
+            "28:57:be" | "4c:bd:8f" | "54:c4:15" | "c0:56:e3" => "Hikvision",
+            "14:a7:8b" | "3c:ef:8c" | "90:02:a9" | "a0:bd:1d" => "Dahua",
+            "00:1d:c9" | "00:24:54" | "38:16:d1" | "50:fc:9f" | "94:63:d1" | "bc:44:86" => "Samsung",
+            "00:1d:ba" | "00:24:be" | "04:5d:4b" | "70:9e:29" | "fc:0f:e6" => "Sony",
             _ => "",
         }
         .into();
@@ -468,6 +539,7 @@ mod tests {
             network: "fixture".into(),
             network_key: "a".repeat(64),
             suggested_range: String::new(),
+            mac: String::new(),
         }
     }
     #[test]

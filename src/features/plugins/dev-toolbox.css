@@ -1,3 +1,103 @@
+.dev-toolbox-egress-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--jb-border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--jb-surface, #ffffff);
+  color: var(--jb-text, #111827);
+  font-size: 12px;
+  margin-left: auto;
+}
+
+.dev-toolbox-egress-icon {
+  flex: 0 0 auto;
+  color: var(--jb-accent, #f26a21);
+}
+
+.dev-toolbox-egress-label {
+  flex: 0 0 auto;
+  color: var(--jb-muted, #6b7280);
+  font-size: 11.5px;
+}
+
+.dev-toolbox-egress-ip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--jb-surface-2, #f3f4f6);
+  color: var(--jb-text, #111827);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dev-toolbox-egress-ip:hover {
+  border-color: var(--jb-accent, #f26a21);
+  color: var(--jb-accent, #f26a21);
+}
+
+.dev-toolbox-egress-ip code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dev-toolbox-egress-loc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-muted, #6b7280);
+  font-size: 11.5px;
+}
+
+.dev-toolbox-egress-muted {
+  color: var(--jb-muted, #6b7280);
+  font-size: 11.5px;
+}
+
+.dev-toolbox-egress-refresh {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-muted, #6b7280);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.dev-toolbox-egress-refresh:hover:not(:disabled) {
+  background: var(--jb-surface-2, #f3f4f6);
+  color: var(--jb-text, #111827);
+}
+
+.dev-toolbox-egress-refresh .is-spinning {
+  animation: dev-toolbox-spin 1s linear infinite;
+}
+
+@keyframes dev-toolbox-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .dev-toolbox,
 .dev-toolbox-rules-modal,
 .dev-toolbox-key-form {

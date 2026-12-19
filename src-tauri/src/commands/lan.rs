@@ -140,11 +140,16 @@ async fn probe(
             while workers.join_next().await.is_some() {}
             break;
         }
-        while workers.len() < 16 {
+        while workers.len() < 48 {
             let Some(ip) = addresses.next() else {
                 break;
             };
             let ports = ports.clone();
+            let local_mac = if ip == source {
+                interface.mac.clone()
+            } else {
+                String::new()
+            };
             workers.spawn(async move {
                 let ping = tokio::task::spawn_blocking(move || {
                     let start = std::time::Instant::now();
@@ -157,8 +162,12 @@ async fn probe(
                 for port in ports {
                     probes.spawn(async move { (port, discovery::tcp(ip, source, port).await) });
                 }
+                if ip != source {
+                    discovery::udp_nudge(ip, source).await;
+                }
                 let mut d = Device {
                     ip: ip.to_string(),
+                    mac: local_mac,
                     last_seen: lan::now(),
                     ..Device::default()
                 };
@@ -247,10 +256,35 @@ async fn run(job: Arc<Job>, interface: Interface, targets: Vec<Ipv4Addr>, ports:
             return;
         }
     };
+    let target_ips: std::collections::HashSet<String> =
+        targets.iter().map(|ip| ip.to_string()).collect();
     let mut changed = probe(&job, &interface, source, targets, ports).await;
     let lookup = interface.clone();
     let neighbors =
         tauri::async_runtime::spawn_blocking(move || discovery::neighbors(&lookup)).await;
+    let mut arp_only_devices: Vec<Device> = Vec::new();
+    if let Ok(Ok(ref rows)) = neighbors {
+        let already: std::collections::HashSet<String> = job
+            .scan
+            .lock()
+            .map(|s| s.devices.iter().map(|d| d.ip.clone()).collect())
+            .unwrap_or_default();
+        for (ip_str, entry) in rows {
+            if entry.reachable && target_ips.contains(ip_str) && !already.contains(ip_str) {
+                let mut d = Device {
+                    ip: ip_str.clone(),
+                    mac: entry.mac.clone(),
+                    hostname: entry.hostname.clone(),
+                    last_seen: lan::now(),
+                    evidence: vec!["ARP 邻居可达（禁 Ping 或防火墙）".into()],
+                    ..Device::default()
+                };
+                fingerprint::identify(&mut d, source).await;
+                discovery::classify(&mut d, &interface.gateway, &interface.ip);
+                arp_only_devices.push(d);
+            }
+        }
+    }
     #[cfg(windows)]
     let names = if !changed && !job.cancel.load(Ordering::Relaxed) {
         let ips = job
@@ -259,6 +293,7 @@ async fn run(job: Arc<Job>, interface: Interface, targets: Vec<Ipv4Addr>, ports:
             .map(|s| {
                 s.devices
                     .iter()
+                    .chain(arp_only_devices.iter())
                     .filter_map(|d| d.ip.parse().ok())
                     .collect::<Vec<Ipv4Addr>>()
             })
@@ -287,15 +322,23 @@ async fn run(job: Arc<Job>, interface: Interface, targets: Vec<Ipv4Addr>, ports:
     }
     // Cache entries enrich responding devices; stale ARP is never counted as online evidence.
     if let Ok(mut s) = job.scan.lock() {
+        s.devices.extend(arp_only_devices);
         match neighbors {
             Ok(Ok(rows)) => {
                 for d in &mut s.devices {
-                    if let Some((mac, hostname)) = rows.get(&d.ip) {
-                        d.mac = mac.clone();
-                        d.hostname = hostname.clone();
+                    if let Some(entry) = rows.get(&d.ip) {
+                        if d.mac.is_empty() {
+                            d.mac = entry.mac.clone();
+                        }
+                        if d.hostname.is_empty() && !entry.hostname.is_empty() {
+                            d.hostname = entry.hostname.clone();
+                        }
                         discovery::classify(d, &interface.gateway, &interface.ip);
                         d.evidence.sort();
                         d.evidence.dedup();
+                    } else if d.ip == interface.ip && d.mac.is_empty() && !interface.mac.is_empty() {
+                        d.mac = interface.mac.clone();
+                        discovery::classify(d, &interface.gateway, &interface.ip);
                     }
                 }
             }
@@ -304,7 +347,9 @@ async fn run(job: Arc<Job>, interface: Interface, targets: Vec<Ipv4Addr>, ports:
         #[cfg(windows)]
         for d in &mut s.devices {
             if let Some(name) = names.get(&d.ip) {
-                d.hostname = name.clone();
+                if !name.is_empty() {
+                    d.hostname = name.clone();
+                }
             }
         }
         if changed {
@@ -479,6 +524,155 @@ pub(crate) async fn lan_export(
     .map_err(|_| "导出台账任务失败")??)
 }
 
+#[tauri::command]
+pub(crate) fn lan_delete_device(
+    window: tauri::WebviewWindow,
+    state: State<'_, LanStore>,
+    network_key: String,
+    device_key: String,
+) -> PlatformResult<()> {
+    main_window(&window)?;
+    let guard = state.job.lock().map_err(|_| "扫描状态不可用")?;
+    if let Some(job) = guard.as_ref() {
+        if job.scan.lock().map_err(|_| "扫描状态不可用")?.status == "running" {
+            return Err("请等待扫描完成后修改台账".into());
+        }
+    }
+    Ok(repository::delete_device(&open_db()?, &network_key, &device_key)?)
+}
+
+#[tauri::command]
+pub(crate) fn lan_clear_ledger(
+    window: tauri::WebviewWindow,
+    state: State<'_, LanStore>,
+    network_key: String,
+) -> PlatformResult<()> {
+    main_window(&window)?;
+    let guard = state.job.lock().map_err(|_| "扫描状态不可用")?;
+    if let Some(job) = guard.as_ref() {
+        if job.scan.lock().map_err(|_| "扫描状态不可用")?.status == "running" {
+            return Err("请等待扫描完成后清空台账".into());
+        }
+    }
+    Ok(repository::clear_ledger(&open_db()?, &network_key)?)
+}
+
+#[tauri::command]
+pub(crate) async fn lan_probe_device(
+    window: tauri::WebviewWindow,
+    state: State<'_, LanStore>,
+    interface_id: String,
+    source_ip: String,
+    network_key: String,
+    ip: String,
+    ports: Vec<u16>,
+) -> PlatformResult<Option<Device>> {
+    main_window(&window)?;
+    {
+        let guard = state.job.lock().map_err(|_| "扫描状态不可用")?;
+        if let Some(job) = guard.as_ref() {
+            if job.scan.lock().map_err(|_| "扫描状态不可用")?.status == "running" {
+                return Err("已有全网扫描正在运行，请稍后复测".into());
+            }
+        }
+    }
+    let interface = tauri::async_runtime::spawn_blocking(discovery::interfaces)
+        .await
+        .map_err(|_| "读取网卡任务失败")??
+        .into_iter()
+        .find(|i| i.id == interface_id && i.ip == source_ip && i.network_key == network_key)
+        .ok_or("网络已变化，请刷新网卡后重试")?;
+    let targets = discovery::targets(&ip, &interface)?;
+    let target_ip = *targets.first().ok_or("目标地址无效")?;
+    let source: Ipv4Addr = interface.ip.parse().map_err(|_| "网卡地址无效")?;
+    let mut ports = ports;
+    ports.sort_unstable();
+    ports.dedup();
+    if ports.is_empty() || ports.len() > 32 || ports.contains(&0) {
+        return Err("请选择 1–32 个有效 TCP 端口".into());
+    }
+    let ping = tokio::task::spawn_blocking(move || {
+        let start = std::time::Instant::now();
+        (discovery::ping(target_ip, source), start.elapsed().as_millis() as u64)
+    });
+    let mut probes = tokio::task::JoinSet::new();
+    for port in ports {
+        probes.spawn(async move { (port, discovery::tcp(target_ip, source, port).await) });
+    }
+    if target_ip != source {
+        discovery::udp_nudge(target_ip, source).await;
+    }
+    let mut d = Device {
+        ip: target_ip.to_string(),
+        mac: if target_ip == source { interface.mac.clone() } else { String::new() },
+        last_seen: lan::now(),
+        ..Device::default()
+    };
+    let mut response = target_ip == source;
+    while let Some(result) = probes.join_next().await {
+        if let Ok((port, (alive, open, elapsed))) = result {
+            if alive {
+                response = true;
+                d.latency_ms = Some(d.latency_ms.map_or(elapsed, |old| old.min(elapsed)));
+            }
+            if open {
+                d.ports.push(port);
+                d.evidence.push(format!("TCP {port} 开放"));
+            }
+        }
+    }
+    if let Ok((true, elapsed)) = ping.await {
+        response = true;
+        d.evidence.push("ICMP 响应".into());
+        if d.latency_ms.is_none() {
+            d.latency_ms = Some(elapsed);
+        }
+    }
+    let lookup = interface.clone();
+    let neighbors = tauri::async_runtime::spawn_blocking(move || discovery::neighbors(&lookup))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    if let Some(entry) = neighbors.get(&d.ip) {
+        if d.mac.is_empty() {
+            d.mac = entry.mac.clone();
+        }
+        if d.hostname.is_empty() && !entry.hostname.is_empty() {
+            d.hostname = entry.hostname.clone();
+        }
+        if !response && entry.reachable {
+            response = true;
+            d.evidence.push("ARP 邻居可达（禁 Ping 或防火墙）".into());
+        }
+    }
+    if !response {
+        return Ok(None);
+    }
+    if d.evidence.is_empty() {
+        d.evidence.push(if target_ip == source { "本机地址".into() } else { "TCP 拒绝连接响应".into() });
+    }
+    d.ports.sort_unstable();
+    fingerprint::identify(&mut d, source).await;
+    #[cfg(windows)]
+    if let Some(name) = tauri::async_runtime::spawn_blocking(move || discovery::hostnames(&[target_ip]))
+        .await
+        .unwrap_or_default()
+        .get(&d.ip)
+    {
+        if !name.is_empty() {
+            d.hostname = name.clone();
+        }
+    }
+    discovery::classify(&mut d, &interface.gateway, &interface.ip);
+    d.evidence.sort();
+    d.evidence.dedup();
+    let saved = tauri::async_runtime::spawn_blocking(move || repository::upsert_device(&open_db()?, &interface.network_key, &d))
+        .await
+        .map_err(|_| "保存复测结果失败")??;
+    Ok(Some(saved))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,6 +686,7 @@ mod tests {
             network: "fixture".into(),
             network_key: "a".repeat(64),
             suggested_range: String::new(),
+            mac: String::new(),
         };
         let s = Scan {
             id: "fixture".into(),

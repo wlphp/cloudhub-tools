@@ -203,6 +203,9 @@
     "lan_ledger",
     "lan_annotate",
     "lan_export",
+    "lan_delete_device",
+    "lan_clear_ledger",
+    "lan_probe_device",
     "speed_test_status",
     "speed_test_start",
     "speed_test_cancel",
@@ -618,7 +621,8 @@
             "authorize_oracle_security_group_rule",
             "revoke_oracle_security_group_rule",
             "modify_oracle_security_group_rule",
-            "run_security_local_test"
+            "run_security_local_test",
+            "tcp_port_probe"
           ],
           "preview": [
             {
@@ -1758,7 +1762,10 @@
             "lan_cancel",
             "lan_ledger",
             "lan_annotate",
-            "lan_export"
+            "lan_export",
+            "lan_delete_device",
+            "lan_clear_ledger",
+            "lan_probe_device"
           ],
           "preview": []
         },

@@ -7,6 +7,7 @@ import { useSortableDrag } from "./shared/useSortableDrag";
 import { useAssetRowDrag } from "./features/assets/useAssetRowDrag";
 import { DialogPage } from "./shared/DialogPage";
 import { detachablePageTitles, softwarePageDestinations } from "./features/app/pageDetachment";
+import { WorkspaceTabBar, type WorkspaceTabItem } from "./features/app/WorkspaceTabBar";
 import { CloudflareManager } from "./features/cloud/CloudflareManager";
 import { dnsProvider, usePublicNameservers } from "./features/domains/usePublicNameservers";
 import { DataImportReview } from "./features/accounts/DataImportReview";
@@ -38,6 +39,7 @@ import { DesktopHomePage, DesktopMonitorAlertsPage } from "./features/overview/D
 import "./features/overview/desktop-overview.css";
 import { assetExpiryTimestamp, assetExpiryTone, assetSearchFilters, withinAssetExpiry } from "./features/assets/aiSearch";
 import { SecretField } from "./shared/SecretField";
+import { SshPreflightDialog } from "./features/servers/SshPreflightDialog";
 import { PaginationBar, PAGE_SIZE_OPTIONS, normalizePageSize } from "./shared/PaginationBar";
 import { useGridPageSize } from "./shared/useGridPageSize";
 import {
@@ -82,7 +84,7 @@ import {
   terminalThemes,
   type TerminalThemeName,
 } from "./features/app/constants";
-import { FormEvent, PointerEvent, Suspense, lazy, type CSSProperties, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, PointerEvent, Suspense, lazy, type CSSProperties, type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -303,7 +305,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.182";
+const bundledVersion = "0.1.183";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -405,6 +407,56 @@ function createEmptyPanelInstallDraft(groupName = ""): PanelInstallDraft {
   return { ...emptyPanelInstallDraft, group_name: groupName };
 }
 
+type WorkspaceSection = "home" | "monitorAlerts" | "accounts" | "resources" | "certificates" | "authenticator" | "flow" | "frp" | "codex" | "claude" | "panels" | "servers" | "favorites" | "logs" | "api_logs" | "settings" | "plugins" | "notes";
+
+const WORKSPACE_TABS_STORAGE_KEY = "cloudhub-workspace-tabs-v1";
+
+function toWorkspaceTabKey(sec: WorkspaceSection, appId?: string): string {
+  return sec === "plugins" && appId ? `plugins:${appId}` : sec;
+}
+
+function parseWorkspaceTabKey(key: string): { section: WorkspaceSection; storeApplicationId?: string } | null {
+  if (key === "plugins") return { section: "plugins", storeApplicationId: undefined };
+  if (key.startsWith("plugins:")) {
+    const appId = key.slice("plugins:".length);
+    if (softwarePageDestinations.some((item) => item.id === appId)) {
+      return { section: "plugins", storeApplicationId: appId };
+    }
+    return null;
+  }
+  if (key in detachablePageTitles) {
+    return { section: key as WorkspaceSection, storeApplicationId: undefined };
+  }
+  return null;
+}
+
+function resolveWorkspaceTabTitle(key: string): string {
+  if (key === "plugins") return "软件商店";
+  if (key.startsWith("plugins:")) {
+    const appId = key.slice("plugins:".length);
+    return softwarePageDestinations.find((item) => item.id === appId)?.title ?? "应用";
+  }
+  return detachablePageTitles[key as keyof typeof detachablePageTitles] ?? key;
+}
+
+function readPersistedWorkspaceTabs(): { tabs: string[]; active: string | null } | null {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_TABS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { tabs?: unknown; active?: unknown };
+    if (!Array.isArray(parsed.tabs)) return null;
+    const validTabs = parsed.tabs
+      .filter((item): item is string => typeof item === "string" && parseWorkspaceTabKey(item) !== null);
+    const deduped = Array.from(new Set(validTabs));
+    const active = typeof parsed.active === "string" && deduped.includes(parsed.active)
+      ? parsed.active
+      : deduped[0] ?? null;
+    return { tabs: deduped, active };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeTerminalCommand(value: string) {
   return value.replace(/\r\n/g, "\n").trim();
 }
@@ -438,7 +490,31 @@ function App() {
     setAppLockLocked(true);
     void appLockClient.status().then((next) => setAppLockStatus(next)).catch(() => {});
   };
-  const [storeApplicationId, setStoreApplicationId] = useState<string | undefined>(() => launchOpenApplication && !launchOpenApplication.section ? launchOpenApplication.id : undefined);
+  const initialWorkspaceState = useMemo(() => {
+    if (isDetachedTerminalWindow) {
+      return { section: "servers" as WorkspaceSection, storeAppId: undefined, tabs: ["servers"], closedAll: false };
+    }
+    if (launchOpenApplication) {
+      const launchSection = (launchOpenApplication.section ?? "plugins") as WorkspaceSection;
+      const launchAppId = launchOpenApplication.section ? undefined : launchOpenApplication.id;
+      const launchKey = toWorkspaceTabKey(launchSection, launchAppId);
+      const saved = readPersistedWorkspaceTabs();
+      const tabs = saved ? (saved.tabs.includes(launchKey) ? saved.tabs : [...saved.tabs, launchKey]) : [launchKey];
+      return { section: launchSection, storeAppId: launchAppId, tabs, closedAll: false };
+    }
+    const saved = readPersistedWorkspaceTabs();
+    if (saved) {
+      if (saved.tabs.length === 0) {
+        return { section: "home" as WorkspaceSection, storeAppId: undefined, tabs: [], closedAll: true };
+      }
+      const activeParsed = parseWorkspaceTabKey(saved.active || saved.tabs[0]);
+      if (activeParsed) {
+        return { section: activeParsed.section, storeAppId: activeParsed.storeApplicationId, tabs: saved.tabs, closedAll: false };
+      }
+    }
+    return { section: "home" as WorkspaceSection, storeAppId: undefined, tabs: ["home"], closedAll: false };
+  }, []);
+  const [storeApplicationId, setStoreApplicationId] = useState<string | undefined>(initialWorkspaceState.storeAppId);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [aboutStarDismissed, setAboutStarDismissed] = useState(() => localStorage.getItem(cloudHubAboutStarDismissedStorageKey) === "1");
   const [showMobileDownload, setShowMobileDownload] = useState(false);
@@ -568,11 +644,100 @@ function App() {
     }
   });
   const [ossBucketDomains, setOssBucketDomains] = useState<Record<string, string[]>>({});
-  const [section, setSection] = useState<"home" | "monitorAlerts" | "accounts" | "resources" | "certificates" | "authenticator" | "flow" | "frp" | "codex" | "claude" | "panels" | "servers" | "favorites" | "logs" | "api_logs" | "settings" | "plugins" | "notes">(() => {
-    if (isDetachedTerminalWindow) return "servers";
-    if (launchOpenApplication) return launchOpenApplication.section ?? "plugins";
-    return "home";
-  });
+  const [section, setSectionState] = useState<WorkspaceSection>(initialWorkspaceState.section);
+  const [openTabKeys, setOpenTabKeys] = useState<string[]>(initialWorkspaceState.tabs);
+  const [workspaceClosedAll, setWorkspaceClosedAll] = useState<boolean>(initialWorkspaceState.closedAll);
+  const setSection = useCallback((next: WorkspaceSection) => {
+    setWorkspaceClosedAll(false);
+    setSectionState(next);
+  }, []);
+  const activeWorkspaceTabKey = workspaceClosedAll ? null : toWorkspaceTabKey(section, storeApplicationId);
+  useEffect(() => {
+    if (isDetachedTerminalWindow || workspaceClosedAll) return;
+    const key = toWorkspaceTabKey(section, storeApplicationId);
+    setOpenTabKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+  }, [section, storeApplicationId, workspaceClosedAll]);
+  useEffect(() => {
+    if (isDetachedTerminalWindow) return;
+    try {
+      localStorage.setItem(
+        WORKSPACE_TABS_STORAGE_KEY,
+        JSON.stringify({ tabs: openTabKeys, active: activeWorkspaceTabKey }),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [openTabKeys, activeWorkspaceTabKey]);
+  const workspaceTabItems = useMemo<WorkspaceTabItem[]>(
+    () => openTabKeys.map((key) => ({ key, title: resolveWorkspaceTabTitle(key), isHome: key === "home" })),
+    [openTabKeys],
+  );
+  const effectiveSection = workspaceClosedAll ? null : section;
+  const selectWorkspaceTab = useCallback((key: string) => {
+    const parsed = parseWorkspaceTabKey(key);
+    if (!parsed) return;
+    setWorkspaceClosedAll(false);
+    setStoreApplicationId(parsed.storeApplicationId);
+    setSectionState(parsed.section);
+  }, []);
+  const closeWorkspaceTab = useCallback((key: string) => {
+    const index = openTabKeys.indexOf(key);
+    if (index === -1) return;
+    const next = openTabKeys.filter((item) => item !== key);
+    setOpenTabKeys(next);
+    if (next.length === 0) {
+      setWorkspaceClosedAll(true);
+      return;
+    }
+    if (key === activeWorkspaceTabKey) {
+      const fallbackKey = next[Math.min(index, next.length - 1)];
+      const parsed = parseWorkspaceTabKey(fallbackKey);
+      if (parsed) {
+        setStoreApplicationId(parsed.storeApplicationId);
+        setSectionState(parsed.section);
+      }
+    }
+  }, [openTabKeys, activeWorkspaceTabKey]);
+  const closeOtherWorkspaceTabs = useCallback((key: string) => {
+    if (!openTabKeys.includes(key)) return;
+    setOpenTabKeys([key]);
+    const parsed = parseWorkspaceTabKey(key);
+    if (parsed) {
+      setWorkspaceClosedAll(false);
+      setStoreApplicationId(parsed.storeApplicationId);
+      setSectionState(parsed.section);
+    }
+  }, [openTabKeys]);
+  const closeLeftWorkspaceTabs = useCallback((key: string) => {
+    const index = openTabKeys.indexOf(key);
+    if (index <= 0) return;
+    const next = openTabKeys.slice(index);
+    setOpenTabKeys(next);
+    if (activeWorkspaceTabKey && !next.includes(activeWorkspaceTabKey)) {
+      const parsed = parseWorkspaceTabKey(key);
+      if (parsed) {
+        setStoreApplicationId(parsed.storeApplicationId);
+        setSectionState(parsed.section);
+      }
+    }
+  }, [openTabKeys, activeWorkspaceTabKey]);
+  const closeRightWorkspaceTabs = useCallback((key: string) => {
+    const index = openTabKeys.indexOf(key);
+    if (index === -1 || index >= openTabKeys.length - 1) return;
+    const next = openTabKeys.slice(0, index + 1);
+    setOpenTabKeys(next);
+    if (activeWorkspaceTabKey && !next.includes(activeWorkspaceTabKey)) {
+      const parsed = parseWorkspaceTabKey(key);
+      if (parsed) {
+        setStoreApplicationId(parsed.storeApplicationId);
+        setSectionState(parsed.section);
+      }
+    }
+  }, [openTabKeys, activeWorkspaceTabKey]);
+  const closeAllWorkspaceTabs = useCallback(() => {
+    setOpenTabKeys([]);
+    setWorkspaceClosedAll(true);
+  }, []);
   function openCatalogApplication(app: ApplicationDefinition) {
     recordRecentApplication(app.id);
     if (app.section) setSection(app.section);
@@ -640,6 +805,7 @@ function App() {
   const [managedHostImporting, setManagedHostImporting] = useState(false);
   const managedHostImportInputRef = useRef<HTMLInputElement>(null);
   const [managedHostDialog, setManagedHostDialog] = useState(false);
+  const [sshPreflight, setSshPreflight] = useState<{ asset: LocalAsset; account: Account } | null>(null);
   const [pendingDetachedAsset, setPendingDetachedAsset] = useState<{ accountId: number; assetKey: string } | null>(null);
   const [managedHostSaveError, setManagedHostSaveError] = useState("");
   const [serverAiCandidates, setServerAiCandidates] = useState<AiFields[] | null>(null);
@@ -2080,17 +2246,21 @@ function App() {
       setStatus(`打开独立终端失败：${String(error)}`);
     }
   }
-  async function openDetachedTerminalForAsset(asset: LocalAsset, account: Account) {
+  function openDetachedTerminalForAsset(asset: LocalAsset, account: Account) {
+    setSshPreflight({ asset, account });
+  }
+  async function proceedDetachedTerminalForAsset(asset: LocalAsset, account: Account, hostOverride?: string, portOverride?: number) {
+    setSshPreflight(null);
     if (!runningInTauri) { setStatus("远程连接仅支持桌面客户端"); return; }
     const payload = asset.payload || {};
     const defaultHost = firstAddress(payload.PublicIpAddress || payload.PublicAddresses || payload.PublicIp || payload.InternetIp || payload.EipAddress);
-    const linkedHost = managedHosts.find((host) => (host.source_account_id === account.id && host.source_asset_key === asset.asset_key) || host.host === defaultHost);
+    const linkedHost = managedHosts.find((host) => (host.source_account_id === account.id && host.source_asset_key === asset.asset_key) || host.host === (hostOverride || defaultHost));
     if (linkedHost) {
       openDetachedTerminalWindow(linkedHost.id, String(payload.InstanceName || asset.asset_key));
       return;
     }
     // 首次连接需要先配置凭据；不能用空密码保存后吞掉失败。
-    openTerminalConfiguration(asset, account);
+    openTerminalConfiguration(asset, account, undefined, hostOverride, portOverride);
     setPendingDetachedAsset({ accountId: account.id, assetKey: asset.asset_key });
   }
   async function detachTerminalTab(tab: TerminalWorkspaceTab) {
@@ -2400,7 +2570,7 @@ function App() {
     const remaining = favoriteAssets.map(assetFavoriteKey).filter((key) => !visibleKeySet.has(key));
     setFavoriteAssetOrder([...nextVisible, ...remaining]);
   }
-  function openTerminalConfiguration(asset: LocalAsset, account: Account, host?: ManagedHost) {
+  function openTerminalConfiguration(asset: LocalAsset, account: Account, host?: ManagedHost, hostOverride?: string, portOverride?: number) {
     setPendingDetachedAsset(null);
     setManagedHostSaveError("");
     const payload = asset.payload || {};
@@ -2412,9 +2582,9 @@ function App() {
     setManagedHostDraft({
       ...emptyManagedHost,
       name: String(payload.InstanceName || asset.asset_key),
-      host: firstAddress(payload.PublicIpAddress || payload.PublicAddresses || payload.PublicIp || payload.InternetIp || payload.EipAddress),
+      host: hostOverride || firstAddress(payload.PublicIpAddress || payload.PublicAddresses || payload.PublicIp || payload.InternetIp || payload.EipAddress),
       platform,
-      port: platform === "windows" ? 3389 : 22,
+      port: portOverride || (platform === "windows" ? 3389 : 22),
       username: platform === "windows" ? "administrator" : "root",
       group_name: account.group_name || "",
       source_account_id: account.id,
@@ -5055,27 +5225,27 @@ function App() {
               </div>
             </div>
             <nav id="app-main-navigation" aria-label="主导航">
-              <button type="button" className={section === "home" ? "nav-active" : ""} aria-current={section === "home" ? "page" : undefined} onClick={() => setSection("home")} aria-label="首页" title="首页"><House size={18} aria-hidden="true" /><span className="app-nav-label">首页</span></button>
-              <button type="button" className={section === "monitorAlerts" ? "nav-active" : ""} aria-current={section === "monitorAlerts" ? "page" : undefined} onClick={() => setSection("monitorAlerts")} aria-label="监控预警" title="监控预警"><BellRing size={18} aria-hidden="true" /><span className="app-nav-label">监控预警</span></button>
-              <button type="button" className={section === "accounts" ? "nav-active" : ""} aria-current={section === "accounts" ? "page" : undefined} onClick={() => setSection("accounts")} aria-label={t("账号管理")} title={t("账号管理")}>
+              <button type="button" className={effectiveSection === "home" ? "nav-active" : ""} aria-current={effectiveSection === "home" ? "page" : undefined} onClick={() => setSection("home")} aria-label="首页" title="首页"><House size={18} aria-hidden="true" /><span className="app-nav-label">首页</span></button>
+              <button type="button" className={effectiveSection === "monitorAlerts" ? "nav-active" : ""} aria-current={effectiveSection === "monitorAlerts" ? "page" : undefined} onClick={() => setSection("monitorAlerts")} aria-label="监控预警" title="监控预警"><BellRing size={18} aria-hidden="true" /><span className="app-nav-label">监控预警</span></button>
+              <button type="button" className={effectiveSection === "accounts" ? "nav-active" : ""} aria-current={effectiveSection === "accounts" ? "page" : undefined} onClick={() => setSection("accounts")} aria-label={t("账号管理")} title={t("账号管理")}>
                 <Database size={18} /><span className="app-nav-label">{t("账号管理")}</span></button>
-              <button type="button" className={section === "resources" ? "nav-active" : ""} aria-current={section === "resources" ? "page" : undefined} onClick={() => { setSection("resources"); void loadLocalAssets(); }} aria-label={t("资产管理")} title={t("资产管理")}>
+              <button type="button" className={effectiveSection === "resources" ? "nav-active" : ""} aria-current={effectiveSection === "resources" ? "page" : undefined} onClick={() => { setSection("resources"); void loadLocalAssets(); }} aria-label={t("资产管理")} title={t("资产管理")}>
                 <Server size={18} /><span className="app-nav-label">{t("资产管理")}</span></button>
-              <button type="button" className={section === "favorites" ? "nav-active" : ""} aria-current={section === "favorites" ? "page" : undefined} onClick={() => { setSection("favorites"); void loadLocalAssets(); }} aria-label={t("我的收藏")} title={t("我的收藏")}>
+              <button type="button" className={effectiveSection === "favorites" ? "nav-active" : ""} aria-current={effectiveSection === "favorites" ? "page" : undefined} onClick={() => { setSection("favorites"); void loadLocalAssets(); }} aria-label={t("我的收藏")} title={t("我的收藏")}>
                 <Star size={18} /><span className="app-nav-label">{t("我的收藏")}</span></button>
-              <button type="button" className={section === "panels" ? "nav-active" : ""} aria-current={section === "panels" ? "page" : undefined} onClick={() => { setSection("panels"); void loadPanelConnections(); }} aria-label={t("面板管理")} title={t("面板管理")}>
+              <button type="button" className={effectiveSection === "panels" ? "nav-active" : ""} aria-current={effectiveSection === "panels" ? "page" : undefined} onClick={() => { setSection("panels"); void loadPanelConnections(); }} aria-label={t("面板管理")} title={t("面板管理")}>
                 <Monitor size={18} /><span className="app-nav-label">{t("面板管理")}</span></button>
-              <button type="button" className={section === "servers" ? "nav-active" : ""} aria-current={section === "servers" ? "page" : undefined} onClick={() => { setSection("servers"); void loadManagedHosts(); }} aria-label={t("终端管理")} title={t("终端管理")}>
+              <button type="button" className={effectiveSection === "servers" ? "nav-active" : ""} aria-current={effectiveSection === "servers" ? "page" : undefined} onClick={() => { setSection("servers"); void loadManagedHosts(); }} aria-label={t("终端管理")} title={t("终端管理")}>
                 <Terminal size={18} /><span className="app-nav-label">{t("终端管理")}</span></button>
               {sortedApplications(applicationSettings.preferences).filter(app => applicationPreference(app, applicationSettings.preferences).sidebar).map(app => {
                 const Icon = app.icon;
-                const active = app.section ? section === app.section : section === "plugins" && storeApplicationId === app.id;
+                const active = app.section ? effectiveSection === app.section : effectiveSection === "plugins" && storeApplicationId === app.id;
                 return <button key={app.id} type="button" className={active ? "nav-active" : ""} aria-current={active ? "page" : undefined} aria-label={t(app.name)} title={t(app.name)} data-application-id={app.id} onClick={() => openCatalogApplication(app)}><Icon size={18} aria-hidden="true" /><span className="app-nav-label">{t(app.name)}</span></button>;
               })}
-              <button type="button" className={section === "plugins" && !storeApplicationId ? "nav-active" : ""} aria-current={section === "plugins" && !storeApplicationId ? "page" : undefined} onClick={() => { setStoreApplicationId(undefined); setSection("plugins"); }} aria-label={t("软件商店")} title={t("软件商店")}><Grid2X2 size={18} aria-hidden="true" /><span className="app-nav-label">{t("软件商店")}</span></button>
-              <button type="button" className={section === "logs" ? "nav-active" : ""} aria-current={section === "logs" ? "page" : undefined} onClick={() => setSection("logs")} aria-label={t("操作日志")} title={t("操作日志")}>
+              <button type="button" className={effectiveSection === "plugins" && !storeApplicationId ? "nav-active" : ""} aria-current={effectiveSection === "plugins" && !storeApplicationId ? "page" : undefined} onClick={() => { setStoreApplicationId(undefined); setSection("plugins"); }} aria-label={t("软件商店")} title={t("软件商店")}><Grid2X2 size={18} aria-hidden="true" /><span className="app-nav-label">{t("软件商店")}</span></button>
+              <button type="button" className={effectiveSection === "logs" ? "nav-active" : ""} aria-current={effectiveSection === "logs" ? "page" : undefined} onClick={() => setSection("logs")} aria-label={t("操作日志")} title={t("操作日志")}>
                 <FileText size={18} /><span className="app-nav-label">{t("操作日志")}</span></button>
-              <button type="button" className={section === "api_logs" ? "nav-active" : ""} aria-current={section === "api_logs" ? "page" : undefined} onClick={() => { setSection("api_logs"); void loadApiLogs(); }} aria-label={t("API日志")} title={t("API日志")}>
+              <button type="button" className={effectiveSection === "api_logs" ? "nav-active" : ""} aria-current={effectiveSection === "api_logs" ? "page" : undefined} onClick={() => { setSection("api_logs"); void loadApiLogs(); }} aria-label={t("API日志")} title={t("API日志")}>
                 <ScrollText size={18} /><span className="app-nav-label">{t("API日志")}</span></button>
             </nav>
             <div className="app-sidebar-footer">
@@ -5085,7 +5255,7 @@ function App() {
                 {member?.is_vip && <span className="member-vip-badge">VIP</span>}
               </button>
               <button type="button" aria-label={t("手机端下载")} title={t("手机端下载")} onClick={() => setShowMobileDownload(true)}><Smartphone size={16} aria-hidden="true" /></button>
-              <button type="button" className={section === "settings" ? "nav-active" : ""} aria-current={section === "settings" ? "page" : undefined} aria-label={t("系统设置")} title={t("系统设置")} onClick={() => setSection("settings")}><Settings size={16} aria-hidden="true" /></button>
+              <button type="button" className={effectiveSection === "settings" ? "nav-active" : ""} aria-current={effectiveSection === "settings" ? "page" : undefined} aria-label={t("系统设置")} title={t("系统设置")} onClick={() => setSection("settings")}><Settings size={16} aria-hidden="true" /></button>
             </div>
           </aside>
           {!appSidebarCollapsed && <div className="app-sidebar-resizer" role="separator" aria-label="调整主导航宽度" aria-orientation="vertical" onPointerDown={startAppSidebarResize} />}
@@ -5113,15 +5283,40 @@ function App() {
             <button type="button" aria-label={member ? "打开会员资料" : "登录"} title={member ? "打开会员资料" : "登录"} onClick={() => setShowLoginDialog(true)}>{member ? <MemberAvatar member={member} size={20} /> : <UserRound size={16} />}<span>{member ? member.nickname : "登录"}</span>{member?.is_vip && <span className="member-vip-badge">VIP</span>}</button>
           </div>
         </nav>
+        {!isDetachedTerminalWindow && workspaceTabItems.length > 0 && (
+          <WorkspaceTabBar
+            tabs={workspaceTabItems}
+            activeKey={activeWorkspaceTabKey}
+            onSelect={selectWorkspaceTab}
+            onClose={closeWorkspaceTab}
+            onCloseOthers={closeOtherWorkspaceTabs}
+            onCloseLeft={closeLeftWorkspaceTabs}
+            onCloseRight={closeRightWorkspaceTabs}
+            onCloseAll={closeAllWorkspaceTabs}
+          />
+        )}
+        <div className={isDetachedTerminalWindow ? undefined : "workspace-main-body"}>
         <ToastNotice message={status} onDismiss={() => setStatus("")} />
         {memberCenterToast && <ToastNotice message={memberCenterToast.text} tone={memberCenterToast.kind === "progress" ? "progress" : "info"} duration={memberCenterToast.kind === "progress" ? 0 : 20000} onDismiss={() => setMemberCenterToast(null)}>{memberCenterToast.kind === "handoff" && <button type="button" onClick={() => void copyMemberCenterHandoff(memberCenterToast.url)}>复制登录链接</button>}</ToastNotice>}
-        <DialogPage active={section === "home"} pageId="home" detachTitle={detachablePageTitles.home}>{() => (<DesktopHomePage accounts={accounts} assets={localAssets} applicationSettings={applicationSettings} favoriteCount={favoriteAssets.length} panelCount={panelConnections.length} serverCount={managedHosts.length} onNavigate={setSection} onOpenSoftware={id => {
+        {workspaceClosedAll && !isDetachedTerminalWindow && (
+          <section className="workspace-tabs-empty" aria-label="工作区空状态">
+            <h2>所有页面页签已关闭</h2>
+            <p>从左侧导航栏选择页面，或快捷打开常用工作区。</p>
+            <div className="workspace-tabs-empty-actions">
+              <button type="button" className="primary" onClick={() => setSection("home")}>打开首页</button>
+              <button type="button" className="secondary" onClick={() => setSection("accounts")}>云账号管理</button>
+              <button type="button" className="secondary" onClick={() => { setSection("resources"); void loadLocalAssets(); }}>资源管理</button>
+              <button type="button" className="secondary" onClick={() => { setSection("servers"); void loadManagedHosts(); }}>终端管理</button>
+            </div>
+          </section>
+        )}
+        <DialogPage active={effectiveSection === "home"} pageId="home" detachTitle={detachablePageTitles.home} keepMounted={openTabKeys.includes("home")}>{() => (<DesktopHomePage accounts={accounts} assets={localAssets} applicationSettings={applicationSettings} favoriteCount={favoriteAssets.length} panelCount={panelConnections.length} serverCount={managedHosts.length} onNavigate={setSection} onOpenSoftware={id => {
           if (!id) { setStoreApplicationId(undefined); setSection("plugins"); return; }
           const app = sortedApplications(applicationSettings.preferences).find(item => item.id === id);
           if (app) openCatalogApplication(app);
         }} />)}</DialogPage>
-        <DialogPage active={section === "monitorAlerts"} pageId="monitorAlerts" detachTitle={detachablePageTitles.monitorAlerts}>{() => (<DesktopMonitorAlertsPage accounts={accounts} onNavigate={target => { if (target === "resources") void loadLocalAssets(); if (target === "panels") void loadPanelConnections(); setSection(target); }} />)}</DialogPage>
-        <DialogPage active={section === "accounts"} pageId="accounts" detachTitle={detachablePageTitles.accounts} keepMounted>{() => (<div className="account-section">
+        <DialogPage active={effectiveSection === "monitorAlerts"} pageId="monitorAlerts" detachTitle={detachablePageTitles.monitorAlerts} keepMounted={openTabKeys.includes("monitorAlerts")}>{() => (<DesktopMonitorAlertsPage accounts={accounts} onNavigate={target => { if (target === "resources") void loadLocalAssets(); if (target === "panels") void loadPanelConnections(); setSection(target); }} />)}</DialogPage>
+        <DialogPage active={effectiveSection === "accounts"} pageId="accounts" detachTitle={detachablePageTitles.accounts} keepMounted>{() => (<div className="account-section">
         <header className="page-header-stats">
           <div>
             <span className="eyebrow">LOCAL CONSOLE</span>
@@ -5910,7 +6105,7 @@ function App() {
               )}
         </SharedDialog>}
         </div>)}</DialogPage>
-        <DialogPage active={section === "favorites"} pageId="favorites" detachTitle={detachablePageTitles.favorites}>{() => ((
+        <DialogPage active={effectiveSection === "favorites"} pageId="favorites" detachTitle={detachablePageTitles.favorites} keepMounted={openTabKeys.includes("favorites")}>{() => ((
           <section className="favorites-page">
             <header className="page-header-stats">
               <div>
@@ -5963,7 +6158,7 @@ function App() {
             {visibleFavoriteAssets.length > 0 && <PaginationBar className="favorite-pagination" page={favoritePage} pageSize={pageSize} paginationPageSize={favoriteGridPagination.pageSize} total={visibleFavoriteAssets.length} onPageChange={setFavoritePage} onPageSizeChange={setPageSize} />}
           </section>
         ))}</DialogPage>
-        <DialogPage active={section === "panels"} pageId="panels" detachTitle={detachablePageTitles.panels}>{() => ((
+        <DialogPage active={effectiveSection === "panels"} pageId="panels" detachTitle={detachablePageTitles.panels} keepMounted={openTabKeys.includes("panels")}>{() => ((
           <section className="panel-management-page">
             <header>
               <div><div className="panel-page-title-row"><h1>面板管理</h1>{renderBaotaOfficialLink("打开宝塔面板官网获取安装命令或授权信息")}</div><p>统一绑定和管理多台宝塔或 aaPanel 面板；API 密钥仅加密保存在当前设备。</p>
@@ -6100,8 +6295,8 @@ function App() {
             {visiblePanels.length > 0 && <PaginationBar page={panelPage} pageSize={pageSize} paginationPageSize={panelGridPagination.pageSize} total={visiblePanels.length} onPageChange={setPanelPage} onPageSizeChange={setPageSize} />}
           </section>
         ))}</DialogPage>
-        {(section === "servers" || terminalWorkspaceDetached) && (
-          <DetachedWorkspace enabled={!isDetachedTerminalWindow} visible={section === "servers"} onDetachedChange={setTerminalWorkspaceDetached} onDocumentChange={setTerminalWorkspaceDocument}>
+        {(effectiveSection === "servers" || terminalWorkspaceDetached) && (
+          <DetachedWorkspace enabled={!isDetachedTerminalWindow} visible={effectiveSection === "servers"} onDetachedChange={setTerminalWorkspaceDetached} onDocumentChange={setTerminalWorkspaceDocument}>
           {({ onPointerDown, action }) => <>
           <section className="managed-servers-page">
             <div ref={terminalWorkbenchRef} className={`terminal-workbench${isDetachedTerminalWindow ? " is-detached-workbench" : ""}`} style={{ gridTemplateColumns: isDetachedTerminalWindow ? "1fr" : `${terminalHostSidebarWidth}px minmax(0, 1fr)`, "--terminal-host-sidebar-width": isDetachedTerminalWindow ? "0px" : `${terminalHostSidebarWidth}px` } as CSSProperties}>
@@ -6158,13 +6353,13 @@ function App() {
           </>}
           </DetachedWorkspace>
         )}
-        {(section === "servers" || terminalWorkspaceDetached) && sshTarget && !sshSessionId && (
+        {(effectiveSection === "servers" || terminalWorkspaceDetached) && sshTarget && !sshSessionId && (
           <DialogDocument.Provider value={terminalWorkspaceDocument}><SharedDialog sizeStorageKey="app:terminal-connection" title={`连接 ${displayValue(sshTarget.asset.payload.InstanceName || sshTarget.asset.asset_key)}`} eyebrow={sshPlatform === "windows" ? "REMOTE DESKTOP" : "SSH CONNECTION"} icon={<Terminal size={18} />} className="terminal-connect-card" closeLabel="关闭连接" onClose={() => void closeSshClient()} onSubmit={(event) => { event.preventDefault(); void connectSshClient(); }} footerClassName="terminal-connect-actions" footer={<>{sshPlatform === "linux" ? <button type="button" className="secondary" disabled={sshTesting || sshConnecting} onClick={() => void testSshConnection()}>{sshTesting ? "测试中…" : "测试连接"}</button> : <span />}<button type="button" className="secondary" onClick={() => void closeSshClient()}>取消</button><button type="submit" className="primary" disabled={sshTesting || sshConnecting}>{sshConnecting ? (sshPlatform === "windows" ? "启动中…" : "连接中…") : sshPlatform === "windows" ? "打开远程桌面" : "连接"}</button></>}>
               <div className="terminal-connect-fields"><div className="ssh-choice-row ssh-platform-row"><span>操作系统</span><div className="ssh-segmented"><button type="button" className={sshPlatform === "linux" ? "active" : ""} onClick={() => void setRemotePlatform("linux")}>Linux</button><button type="button" className={sshPlatform === "windows" ? "active" : ""} onClick={() => void setRemotePlatform("windows")}>Windows</button></div></div><label>主机<input value={sshHost} onChange={(event) => setSshHost(event.target.value)} placeholder="公网 IP 或域名" autoFocus /></label><label>{sshPlatform === "windows" ? "RDP 端口" : "SSH 端口"}<input type="number" min={1} max={65535} value={sshPort} onChange={(event) => setSshPort(Number(event.target.value) || (sshPlatform === "windows" ? 3389 : 22))} /></label><label className="terminal-connect-user">{sshPlatform === "windows" ? "RDP 用户名" : "SSH 用户名"}<input value={sshUsername} onChange={(event) => setSshUsername(event.target.value)} placeholder={sshPlatform === "windows" ? "administrator" : "root"} /></label><label className="terminal-connect-password">{sshPlatform === "windows" ? "密码（可选）" : "密码"}<span className="ssh-password-wrap"><input type={showSshPassword ? "text" : "password"} value={sshPassword} onChange={(event) => setSshPassword(event.target.value)} placeholder={sshPlatform === "windows" ? (sshPasswordSaved ? "已保存本地记录" : "由 Windows 远程桌面验证") : (sshPasswordSaved ? "已保存密码，可直接连接" : "请输入 SSH 密码")} autoComplete="current-password" /><button type="button" className="ssh-password-toggle" disabled={sshPasswordRevealing} title={sshPasswordRevealing ? "正在读取密码" : showSshPassword ? "隐藏密码" : sshPasswordSaved ? "读取当前保存密码" : "显示密码"} aria-label={sshPasswordRevealing ? "正在读取密码" : showSshPassword ? "隐藏密码" : sshPasswordSaved ? "读取当前保存密码" : "显示密码"} onClick={() => void toggleSshPasswordVisibility()}>{sshPasswordRevealing ? <RefreshCw size={16} className="spin" /> : showSshPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label></div>
               {sshError && <div className="error-list ssh-error">{sshError}</div>}
           </SharedDialog></DialogDocument.Provider>
         )}
-        <DialogPage active={section === "resources"} pageId="resources" detachTitle={detachablePageTitles.resources}>{() => ((
+        <DialogPage active={effectiveSection === "resources"} pageId="resources" detachTitle={detachablePageTitles.resources} keepMounted={openTabKeys.includes("resources")}>{() => ((
           <section className="local-resource-page">
             <header className="page-header-stats">
               <div className="resource-header-main">
@@ -6281,13 +6476,13 @@ function App() {
         ))}</DialogPage>
         {cloudflareTarget && <CloudflareManager key={cloudflareTarget.account.id} account={cloudflareTarget.account} initialKind={cloudflareTarget.kind} onClose={() => setCloudflareTarget(null)} onChanged={loadLocalAssets} onConfirm={requestConfirm} />}
         {esaCertificateSite && <EsaCertificateDialog key={`${esaCertificateSite.account.id}:${esaCertificateSite.siteId}`} account={esaCertificateSite.account} siteId={esaCertificateSite.siteId} accounts={accounts} localAssets={localAssets} onClose={() => setEsaCertificateSite(null)} onStatus={setStatus} onConfirm={requestConfirm} />}
-        <DialogPage active={section === "certificates"} pageId="certificates" detachTitle={detachablePageTitles.certificates}>{() => (<CertificatePanel accounts={accounts} localAssets={localAssets} onStatus={setStatus} onConfirm={requestConfirm} alertTarget={petCertificateTarget} onAlertTargetHandled={()=>setPetCertificateTarget(null)} />)}</DialogPage>
-        <DialogPage active={section === "flow"} pageId="flow" detachTitle={detachablePageTitles.flow}>{() => (<FlowPanel />)}</DialogPage>
-        <DialogPage active={section === "codex"} pageId="codex" detachTitle={detachablePageTitles.codex}>{() => (<CodexPanel />)}</DialogPage>
-        <DialogPage active={section === "claude"} pageId="claude" detachTitle={detachablePageTitles.claude}>{() => (<section className="utility-page claude-manager-page"><header><div><span className="eyebrow">AI 工具</span><h1>Claude 终端</h1><p>管理 Claude Code 供应商、模型配置与本地路由。</p></div></header><div className="claude-providers-dialog"><ClaudeProvidersPlugin /></div></section>)}</DialogPage>
-        <DialogPage active={section === "authenticator"} pageId="authenticator" detachTitle={detachablePageTitles.authenticator}>{() => (<AuthenticatorPanel />)}</DialogPage>
-        <DialogPage active={section === "frp"} pageId="frp" detachTitle={detachablePageTitles.frp}>{() => (<FrpPanel />)}</DialogPage>
-        <DialogPage active={section === "logs"} pageId="logs" detachTitle={detachablePageTitles.logs}>{() => ((
+        <DialogPage active={effectiveSection === "certificates"} pageId="certificates" detachTitle={detachablePageTitles.certificates} keepMounted={openTabKeys.includes("certificates")}>{() => (<CertificatePanel accounts={accounts} localAssets={localAssets} onStatus={setStatus} onConfirm={requestConfirm} alertTarget={petCertificateTarget} onAlertTargetHandled={()=>setPetCertificateTarget(null)} />)}</DialogPage>
+        <DialogPage active={effectiveSection === "flow"} pageId="flow" detachTitle={detachablePageTitles.flow} keepMounted={openTabKeys.includes("flow")}>{() => (<FlowPanel />)}</DialogPage>
+        <DialogPage active={effectiveSection === "codex"} pageId="codex" detachTitle={detachablePageTitles.codex} keepMounted={openTabKeys.includes("codex")}>{() => (<CodexPanel />)}</DialogPage>
+        <DialogPage active={effectiveSection === "claude"} pageId="claude" detachTitle={detachablePageTitles.claude} keepMounted={openTabKeys.includes("claude")}>{() => (<section className="utility-page claude-manager-page"><header><div><span className="eyebrow">AI 工具</span><h1>Claude 终端</h1><p>管理 Claude Code 供应商、模型配置与本地路由。</p></div></header><div className="claude-providers-dialog"><ClaudeProvidersPlugin /></div></section>)}</DialogPage>
+        <DialogPage active={effectiveSection === "authenticator"} pageId="authenticator" detachTitle={detachablePageTitles.authenticator} keepMounted={openTabKeys.includes("authenticator")}>{() => (<AuthenticatorPanel />)}</DialogPage>
+        <DialogPage active={effectiveSection === "frp"} pageId="frp" detachTitle={detachablePageTitles.frp} keepMounted={openTabKeys.includes("frp")}>{() => (<FrpPanel />)}</DialogPage>
+        <DialogPage active={effectiveSection === "logs"} pageId="logs" detachTitle={detachablePageTitles.logs} keepMounted={openTabKeys.includes("logs")}>{() => ((
           <section className="utility-page operation-log-ai-scope">
             <header><div><span className="eyebrow">AUDIT TRAIL</span><h1>操作日志</h1><p>记录本机账号和资产管理操作，日志只保存在当前设备。</p></div><AiLogAnalysis scope=".operation-log-ai-scope .log-list" title="AI 分析选中操作日志" /></header>
             <section className="panel utility-panel"><div className="utility-toolbar log-toolbar"><input value={logFilter} onChange={(event) => setLogFilter(event.target.value)} placeholder="搜索账号、资源类型或操作" /><select value={logTypeFilter} onChange={(event) => setLogTypeFilter(event.target.value)}><option value="">全部资源类型</option>{assetTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><select><option>全部操作状态</option><option>已完成</option></select><button className="secondary" onClick={() => { setLogFilter(""); setLogTypeFilter(""); }}>重置</button><button className="clear-log-button" onClick={() => void clearLogs("operation")}>清空日志</button></div><div className="log-list"><div className="log-head"><span>操作内容</span><span>资源类型</span><span>操作时间</span><span>状态</span></div>
@@ -6297,7 +6492,7 @@ function App() {
             </div></section>
           </section>
         ))}</DialogPage>
-        <DialogPage active={section === "api_logs"} pageId="api_logs" detachTitle={detachablePageTitles.api_logs}>{() => ((
+        <DialogPage active={effectiveSection === "api_logs"} pageId="api_logs" detachTitle={detachablePageTitles.api_logs} keepMounted={openTabKeys.includes("api_logs")}>{() => ((
           <section className="utility-page">
             <header><div><span className="eyebrow">API ACTIVITY</span><h1>API日志</h1><p>记录本机客户端发起的云 API 请求与结果；代理项显示选中的配置路径，NO_PROXY、系统代理或 VPN 仍可能影响实际链路。</p></div></header>
             <section className="panel utility-panel"><div className="utility-toolbar log-toolbar"><input value={logFilter} onChange={(event) => setLogFilter(event.target.value)} placeholder="搜索账号、接口或操作" />{accounts.length > 0 && <select aria-label="按账号筛选" title="按账号筛选" value={apiLogAccountId ?? ""} onChange={(event) => { setApiLogAccountId(event.target.value ? Number(event.target.value) : null); setApiLogPage(1); }}><option value="">全部账号</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}</select>}<button className="secondary" onClick={() => { setLogFilter(""); setApiLogAccountId(null); setApiLogPage(1); }}>重置</button><button className="clear-log-button" onClick={() => void clearLogs("api")}>清空日志</button></div><div className="log-list"><div className="log-head api-log-head"><span aria-hidden="true" /><span>API操作</span><span>接口</span><span>操作时间</span><span>状态</span><span>详情</span></div>
@@ -6307,7 +6502,7 @@ function App() {
             </div></section>
           </section>
         ))}</DialogPage>
-        {softwarePageDestinations.map(destination => <DialogPage key={destination.id ?? "catalog"} active={section === "plugins" && storeApplicationId === destination.id} pageId={destination.id ? `software:${destination.id}` : "software-store"} detachTitle={destination.title}>{() => (<OfficialPluginsPage initialPluginId={destination.id} forceInitialPageMode={destination.id !== undefined} applicationSettings={applicationSettings} accounts={accounts} localAssets={localAssets} onStatus={setStatus} onConfirm={requestConfirm} onOpenSection={target => setSection(target)} onReturnCatalog={() => setStoreApplicationId(undefined)} onLanConnect={(ip, platform, name) => {
+        {softwarePageDestinations.map(destination => <DialogPage key={destination.id ?? "catalog"} active={effectiveSection === "plugins" && storeApplicationId === destination.id} pageId={destination.id ? `software:${destination.id}` : "software-store"} detachTitle={destination.title} keepMounted={openTabKeys.includes(toWorkspaceTabKey("plugins", destination.id))}>{() => (<OfficialPluginsPage initialPluginId={destination.id} forceInitialPageMode={destination.id !== undefined} applicationSettings={applicationSettings} accounts={accounts} localAssets={localAssets} onStatus={setStatus} onConfirm={requestConfirm} onOpenSection={target => setSection(target)} onReturnCatalog={() => setStoreApplicationId(undefined)} onLanConnect={(ip, platform, name) => {
           const port = platform === "windows" ? 3389 : 22;
           const existing = managedHosts.find(host => host.host === ip && host.port === port && host.platform === platform);
           if (existing) { void openManagedHostSsh(existing); return; }
@@ -6315,7 +6510,7 @@ function App() {
           setManagedHostDraft({ ...emptyManagedHost, name, host: ip, port, platform, username: platform === "windows" ? "administrator" : "root", group_name: "局域网", remark: "来自局域网设备扫描" });
           setManagedHostDialog(true);
         }} />)}</DialogPage>)}
-        <DialogPage active={section === "notes"} pageId="notes" detachTitle={detachablePageTitles.notes}>{() => (<NotesPanel />)}</DialogPage>
+        <DialogPage active={effectiveSection === "notes"} pageId="notes" detachTitle={detachablePageTitles.notes} keepMounted={openTabKeys.includes("notes")}>{() => (<NotesPanel />)}</DialogPage>
         {showTrash && <SharedDialog sizeStorageKey="app:trash" title="回收站" subtitle="删除的数据永久保留，可恢复或彻底删除" icon={<Trash2 size={20} aria-hidden="true" />} className="trash-dialog" bodyClassName="trash-dialog-body" onClose={() => setShowTrash(false)} headerActions={<button type="button" className="secondary" disabled={trashGroups.loading || trashActions.busy} onClick={() => void trashGroups.reload()}><RefreshCw size={13} className={trashGroups.loading ? "spin" : undefined} aria-hidden="true" />刷新</button>} footer={<><span className="recycle-bin-footer-summary">共 {trashTotal} 项可恢复数据</span><button type="button" className="secondary" onClick={() => setShowTrash(false)}>关闭</button></>}>
             {trashGroups.loading && !trashGroups.snapshot ? <p className="recycle-bin-empty">正在读取回收站…</p> : <RecycleBin hideHeader kinds={trashGroups_flat.map((group) => ({ id: group.kind, label: group.label, items: group.items.map((item) => ({ id: String(item.id), title: item.title, deletedAt: item.deletedAt })) }))} actions={trashActions.actions} busy={trashActions.busy}
               scrubDays={trashGroups.snapshot?.scrubDays}
@@ -6394,7 +6589,7 @@ function App() {
               </div>
             </div>
           </div>, document.body)}
-        <DialogPage active={section === "settings"} pageId="settings" detachTitle={detachablePageTitles.settings}>{() => ((
+        <DialogPage active={effectiveSection === "settings"} pageId="settings" detachTitle={detachablePageTitles.settings} keepMounted={openTabKeys.includes("settings")}>{() => ((
           <section className="utility-page">
             <header><div><span className="eyebrow">LOCAL PREFERENCES</span><h1>{t("系统设置")}</h1><p>{t("管理本地客户端的各项配置，让使用更高效，更便捷。")}</p></div></header>
             <div className="settings-tabs" role="tablist" aria-label={t("设置分类")}>
@@ -6615,6 +6810,22 @@ function App() {
           </SharedDialog>
           );
         })()}
+        {sshPreflight && (() => {
+          const payload = sshPreflight.asset.payload || {};
+          const defaultHost = firstAddress(payload.PublicIpAddress || payload.PublicAddresses || payload.PublicIp || payload.InternetIp || payload.EipAddress);
+          const linkedHost = managedHosts.find((host) => (host.source_account_id === sshPreflight.account.id && host.source_asset_key === sshPreflight.asset.asset_key) || host.host === defaultHost);
+          return (
+            <SshPreflightDialog
+              asset={sshPreflight.asset}
+              account={sshPreflight.account}
+              accounts={accounts}
+              linkedHost={linkedHost}
+              onClose={() => setSshPreflight(null)}
+              onProceedConnect={(host, port) => void proceedDetachedTerminalForAsset(sshPreflight.asset, sshPreflight.account, host, port)}
+              onNotice={setStatus}
+            />
+          );
+        })()}
         {managedHostDialog && (
           <DialogDocument.Provider value={terminalWorkspaceDocument}><SharedDialog sizeStorageKey="app:managed-host-editor" title={pendingDetachedAsset ? "配置 SSH 连接" : managedHostDraft.id ? "编辑服务器" : "添加服务器"} subtitle={pendingDetachedAsset ? "首次连接请填写 SSH 密码或私钥，保存后自动打开独立终端窗口。" : undefined} eyebrow="MANAGED SERVER" className="managed-host-modal" onSubmit={saveManagedHost} onClose={closeManagedHostDialog} closeLabel="关闭服务器配置" closeDisabled={managedHostSaving} footer={<><button type="button" className="secondary" disabled={managedHostSaving} onClick={closeManagedHostDialog}>取消</button><button type="submit" className="primary" disabled={managedHostSaving}>{managedHostSaving ? "保存中…" : pendingDetachedAsset ? "保存并打开独立窗口" : managedHostDraft.id ? "保存修改" : "加入服务器管理"}</button></>}>
               {managedHostSaveError && <p role="alert">{managedHostSaveError}</p>}
@@ -6829,6 +7040,7 @@ function App() {
         <footer>
           <span />
         </footer>
+        </div>
       </main>
       {dialog && (() => {
         const provider = cloudProvider(draft.cloud_type);

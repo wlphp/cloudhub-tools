@@ -7,6 +7,7 @@ use chrono::Utc;
 use russh::{client, ChannelMsg};
 use russh::keys::{decode_secret_key, PrivateKeyWithHashAlg};
 use rusqlite::Connection;
+use serde::Serialize;
 use std::{fs, process::Command, sync::{mpsc, Arc, Mutex}};
 use uuid::Uuid;
 
@@ -250,6 +251,84 @@ pub(crate) async fn ssh_test_connection(input: SshConnectInput) -> PlatformResul
     authenticate_ssh(&mut session, &username, &credentials, "测试").await?;
     session.disconnect(russh::Disconnect::ByApplication, "SSH connection test completed", "en").await.map_err(|error| format!("关闭测试连接失败: {error}"))?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TcpPortProbeResult {
+    pub host: String,
+    pub port: u16,
+    pub resolved_ip: Option<String>,
+    pub reachable: bool,
+    pub latency_ms: Option<u64>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn tcp_port_probe(
+    host: String,
+    port: u16,
+    timeout_ms: Option<u64>,
+) -> PlatformResult<TcpPortProbeResult> {
+    let trimmed = host.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("缺少目标主机地址".into());
+    }
+    if port == 0 {
+        return Err("端口号必须在 1 到 65535 之间".into());
+    }
+    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(2500).clamp(300, 10000));
+    let addrs: Vec<std::net::SocketAddr> = match tokio::net::lookup_host((trimmed.clone(), port)).await {
+        Ok(list) => list.collect(),
+        Err(error) => {
+            return Ok(TcpPortProbeResult {
+                host: trimmed,
+                port,
+                resolved_ip: None,
+                reachable: false,
+                latency_ms: None,
+                error: Some(format!("无法解析主机：{error}")),
+            });
+        }
+    };
+    let Some(target) = addrs.into_iter().next() else {
+        return Ok(TcpPortProbeResult {
+            host: trimmed,
+            port,
+            resolved_ip: None,
+            reachable: false,
+            latency_ms: None,
+            error: Some("主机未返回可用 IP 地址".into()),
+        });
+    };
+    let resolved_ip = Some(target.ip().to_string());
+    let started = std::time::Instant::now();
+    match tokio::time::timeout(timeout, tokio::net::TcpStream::connect(target)).await {
+        Ok(Ok(_stream)) => Ok(TcpPortProbeResult {
+            host: trimmed,
+            port,
+            resolved_ip,
+            reachable: true,
+            latency_ms: Some(started.elapsed().as_millis() as u64),
+            error: None,
+        }),
+        Ok(Err(error)) => Ok(TcpPortProbeResult {
+            host: trimmed,
+            port,
+            resolved_ip,
+            reachable: false,
+            latency_ms: None,
+            error: Some(format!("连接失败：{error}")),
+        }),
+        Err(_) => Ok(TcpPortProbeResult {
+            host: trimmed,
+            port,
+            resolved_ip,
+            reachable: false,
+            latency_ms: None,
+            error: Some(format!("连接超时（>{} ms，可能被安全组或防火墙拦截）", timeout.as_millis())),
+        }),
+    }
 }
 
 fn shell_quote(value: &str) -> String { format!("'{}'", value.replace('\'', "'\"'\"'")) }

@@ -211,6 +211,39 @@ fn apply_hints(d: &mut Device, hints: Vec<(String, String)>) {
     }
 }
 
+fn nbstat_hostname(packet: &[u8]) -> Option<String> {
+    // NetBIOS Node Status response: 12-byte DNS header + RR name (skip via `name`) + 10-byte RR header + 1-byte count + N * 18-byte entries.
+    if packet.len() < 57 || packet[2] & 0x80 == 0 {
+        return None;
+    }
+    let mut cursor = 12;
+    let _ = name(packet, &mut cursor)?;
+    let header = packet.get(cursor..cursor + 10)?;
+    let kind = u16::from_be_bytes([header[0], header[1]]);
+    let length = u16::from_be_bytes([header[8], header[9]]) as usize;
+    cursor += 10;
+    let data = packet.get(cursor..cursor + length)?;
+    if kind != 33 || data.is_empty() {
+        return None;
+    }
+    let count = data[0] as usize;
+    for i in 0..count.min(32) {
+        let entry = data.get(1 + i * 18..1 + (i + 1) * 18)?;
+        let suffix = entry[15];
+        let flags = u16::from_be_bytes([entry[16], entry[17]]);
+        let is_group = flags & 0x8000 != 0;
+        let is_active = flags & 0x0400 != 0;
+        if !is_group && is_active && (suffix == 0x00 || suffix == 0x20) {
+            let raw = std::str::from_utf8(&entry[..15]).ok()?.trim();
+            let cleaned = clean(raw, 80);
+            if !cleaned.is_empty() {
+                return Some(cleaned);
+            }
+        }
+    }
+    None
+}
+
 pub async fn identify(d: &mut Device, source: Ipv4Addr) {
     let Ok(ip) = d.ip.parse::<Ipv4Addr>() else {
         return;
@@ -253,7 +286,22 @@ pub async fn identify(d: &mut Device, source: Ipv4Addr) {
         mdns_model(&datagram(ip, source, 5353, query).await?)
     };
     let ssdp = datagram(ip, source, 1900, b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n");
-    let (ssh, http, model, ssdp) = tokio::join!(ssh, http, mdns, ssdp);
+    let nbstat = async {
+        if d.hostname.is_empty() {
+            // NetBIOS Node Status Request for CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA (*).
+            const QUERY: &[u8] = b"\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x20CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\x00\x00\x21\x00\x01";
+            nbstat_hostname(&datagram(ip, source, 137, QUERY).await?)
+        } else {
+            None
+        }
+    };
+    let (ssh, http, model, ssdp, nb_name) = tokio::join!(ssh, http, mdns, ssdp, nbstat);
+    if d.hostname.is_empty() {
+        if let Some(name) = nb_name {
+            d.hostname = name;
+            d.evidence.push("主机名依据：NetBIOS 名称查询".into());
+        }
+    }
     let mut hints = Vec::new();
     if let Some(banner) = ssh {
         if let Some(line) = banner

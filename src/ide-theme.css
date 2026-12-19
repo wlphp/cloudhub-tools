@@ -3825,6 +3825,10 @@ body.theme-light :where(.modal-backdrop, .resource-modal-backdrop, .terminal-con
 @media (min-width: 651px) {
   .ide-theme.app-shell { height: 100vh; height: 100dvh; min-height: 0; }
   .ide-theme > main { height: calc(100vh - var(--ide-topbar-height, 32px)); height: calc(100dvh - var(--ide-topbar-height, 32px)); }
+  .ide-theme:not(.detached-terminal-window) > main { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+}
+@media (max-width: 900px) and (min-width: 651px) {
+  .ide-theme:not(.detached-terminal-window) .workspace-main-body { padding: 20px 20px 30px; }
 }
 .ide-theme > .app-main-sidebar{position:relative;align-self:stretch;box-sizing:border-box;height:auto;min-height:0;margin-top:0;padding-top:calc(var(--ide-topbar-height,32px) + 10px);overflow:hidden;transition:width 240ms cubic-bezier(.22,1,.36,1),flex-basis 240ms cubic-bezier(.22,1,.36,1),padding 240ms cubic-bezier(.22,1,.36,1)}
 .ide-theme > .app-main-sidebar nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--jb-border-strong) transparent}
@@ -4182,7 +4186,7 @@ body.theme-light .ide-theme .panel-disk-volume i b.is-critical{background:#e5484
 .ide-theme .terminal-workbench .ssh-disk-io-row span:nth-child(2){border-left-color:var(--jb-border)}
 /* Cancel this theme's actual page padding without sliding beneath the title bar. */
 @media(min-width:901px){
-  .ide-theme:not(.detached-terminal-window) .managed-servers-page{margin:-20px -32px -36px;height:calc(100vh - 38px);min-height:calc(100vh - 38px)}
+  .ide-theme:not(.detached-terminal-window) .managed-servers-page{margin:-20px -32px -36px;height:calc(100vh - var(--ide-topbar-height, 32px) - var(--workspace-tabs-height, 36px));min-height:calc(100vh - var(--ide-topbar-height, 32px) - var(--workspace-tabs-height, 36px))}
 }
 .ide-theme.detached-terminal-window .terminal-session-header{display:none}
 /* The detached page occupies the space below its native title bar. */

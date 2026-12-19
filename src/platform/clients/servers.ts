@@ -11,6 +11,14 @@ export interface SecurityLocalTestResult {
   durationMs: number;
   timedOut: boolean;
 }
+export interface TcpPortProbeResult {
+  host: string;
+  port: number;
+  resolvedIp: string | null;
+  reachable: boolean;
+  latencyMs: number | null;
+  error: string | null;
+}
 
 const lightFirewallFields = ["Protocol", "Port", "CidrBlock", "Ipv6CidrBlock", "Action", "FirewallRuleDescription"] as const;
 function cleanLightFirewallRule(value: unknown): unknown {
@@ -187,5 +195,8 @@ export const serversClient = {
   },
   runSecurityLocalTest(command: string): Promise<SecurityLocalTestResult> {
     return nativeOnly("run_security_local_test", { command });
+  },
+  probeTcpPort(host: string, port: number, timeoutMs = 2500): Promise<TcpPortProbeResult> {
+    return nativeOnly("tcp_port_probe", { host, port, timeoutMs });
   },
 };
