@@ -1621,12 +1621,15 @@
 .ide-theme .ssh-file-editor-actions .primary { border-color: var(--jb-accent) !important; background: var(--jb-accent) !important; color: var(--jb-text) !important; }
 
 /* Managed-server form: keep a compact, scroll-safe modal with visible actions. */
-.ide-theme .managed-host-modal {
+.ide-theme .managed-host-modal,
+.modal-backdrop .managed-host-modal {
   box-sizing: border-box;
-  width: min(620px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 32px));
   max-height: calc(100vh - 32px) !important;
   padding: 0 !important;
-  overflow-y: auto;
+  border-color: var(--jb-border-strong) !important;
+  border-radius: 6px !important;
+  background: var(--jb-surface) !important;
 }
 .ide-theme .terminal-connect-card {
   box-sizing: border-box;
@@ -1641,12 +1644,16 @@
 .ide-theme .terminal-connect-fields input { height: 36px; margin-top: 5px; padding: 0 9px; font-size: 12px; }
 .ide-theme .terminal-connect-actions { gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--jb-border); }
 .ide-theme .terminal-connect-actions button { height: 32px; min-height: 32px; padding: 0 12px; font-size: 11px; }
-.ide-theme .managed-host-modal .modal-head {
-  min-height: 62px;
+.ide-theme .managed-host-modal .modal-head,
+.modal-backdrop .managed-host-modal .modal-head {
+  min-height: 46px;
   box-sizing: border-box;
-  padding: 12px 16px !important;
+  padding: 10px 14px !important;
+  border-bottom-color: var(--jb-border) !important;
+  background: var(--jb-surface-2) !important;
 }
-.ide-theme .managed-host-modal .modal-head h2 { font-size: 17px; }
+.ide-theme .managed-host-modal .modal-head h2,
+.modal-backdrop .managed-host-modal .modal-head h2 { margin-top: 2px; color: var(--jb-text); font-size: 15px; }
 .ide-theme .managed-host-modal .close {
   border-color: var(--jb-border-strong) !important;
   background: var(--jb-surface-3) !important;
@@ -1657,41 +1664,163 @@
   background: var(--jb-accent-soft) !important;
   color: var(--jb-text) !important;
 }
-.ide-theme .managed-host-modal > .security-tip,
-.ide-theme .managed-host-modal > label,
-.ide-theme .managed-host-modal > .form-grid,
-.ide-theme .managed-host-modal > .managed-host-choice { margin-left: 16px !important; margin-right: 16px !important; }
-.ide-theme .managed-host-modal > .security-tip { margin-top: 12px; padding: 8px 10px; font-size: 11px; line-height: 1.45; }
-.ide-theme .managed-host-modal > label { margin-top: 11px; font-size: 11px; }
-.ide-theme .managed-host-modal > label input,
-.ide-theme .managed-host-modal > label textarea { margin-top: 5px; }
-.ide-theme .managed-host-modal > label input { height: 36px; padding: 0 9px; }
-.ide-theme .managed-host-modal > label textarea { min-height: 78px; padding: 8px 9px; }
-.ide-theme .managed-host-modal > .form-grid { gap: 10px; }
-.ide-theme .managed-host-modal > .managed-host-choice { min-height: 32px; margin-top: 11px; gap: 10px; }
-.ide-theme .managed-host-modal .managed-host-choice > span { width: 58px; flex-basis: 58px; color: var(--jb-subtle); font-size: 11px; }
-.ide-theme .managed-host-modal .ssh-segmented button { height: 30px !important; min-height: 30px !important; padding: 0 11px !important; font-size: 11px; }
-.ide-theme .managed-host-modal .modal-actions {
-  min-height: 56px;
+.modal-backdrop .managed-host-modal .modal-body {
+  padding: 12px 14px;
+}
+.modal-backdrop .managed-host-modal .managed-host-top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.modal-backdrop .managed-host-modal .managed-host-top-bar .security-tip {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 6px 9px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.modal-backdrop .managed-host-modal .managed-host-top-bar .ai-assist-button {
+  flex: 0 0 auto;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.modal-backdrop .managed-host-modal .modal-body > label,
+.modal-backdrop .managed-host-modal .modal-body > .form-grid,
+.modal-backdrop .managed-host-modal .modal-body > .managed-host-choices-row {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+.modal-backdrop .managed-host-modal .modal-body label {
+  margin-top: 8px;
+  color: var(--jb-muted);
+  font-size: 12px;
+}
+.modal-backdrop .managed-host-modal .modal-body .form-grid {
+  gap: 10px;
+  margin-top: 8px;
+}
+.modal-backdrop .managed-host-modal .modal-body .form-grid > label {
+  margin-top: 0;
+}
+.modal-backdrop .managed-host-modal .managed-host-endpoint-grid {
+  grid-template-columns: minmax(0, 1.6fr) 82px minmax(92px, 0.85fr);
+}
+.modal-backdrop .managed-host-modal .modal-body label input:not([type="checkbox"]):not([type="radio"]),
+.modal-backdrop .managed-host-modal .modal-body label select {
+  height: 34px;
+  min-height: 34px;
+  margin-top: 4px;
+  padding: 0 9px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.modal-backdrop .managed-host-modal .modal-body label textarea {
+  min-height: 60px;
+  margin-top: 4px;
+  padding: 7px 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.modal-backdrop .managed-host-modal .secret-input-wrap {
+  height: 34px;
+  margin-top: 4px;
+}
+.modal-backdrop .managed-host-modal .secret-input-wrap input {
+  height: 34px !important;
+  min-height: 34px !important;
+  margin-top: 0 !important;
+  padding: 0 38px 0 9px !important;
+}
+.modal-backdrop .managed-host-modal .secret-field {
+  margin-top: 4px;
+}
+.modal-backdrop .managed-host-modal .secret-field > input {
+  height: 34px;
+  min-height: 34px;
+  margin-top: 0;
+  padding: 0 34px 0 9px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.modal-backdrop .managed-host-modal .secret-field > textarea {
+  min-height: 76px;
+  margin-top: 0;
+  padding: 7px 34px 7px 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.modal-backdrop .managed-host-modal .managed-host-choices-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+.modal-backdrop .managed-host-modal .managed-host-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin: 0 !important;
+  color: var(--jb-muted);
+  font-size: 12px;
+}
+.modal-backdrop .managed-host-modal .managed-host-choice > span {
+  flex: 0 0 auto;
+  width: auto;
+  color: var(--jb-muted);
+  font-size: 12px;
+  text-align: left;
+}
+.modal-backdrop .managed-host-modal .ssh-segmented button {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 11px !important;
+  font-size: 11.5px;
+}
+.ide-theme .managed-host-modal .modal-actions,
+.modal-backdrop .managed-host-modal .modal-actions {
+  min-height: 48px;
   box-sizing: border-box;
-  margin-top: 14px;
-  padding: 10px 16px;
+  margin-top: 0;
+  padding: 9px 14px;
   border-top-color: var(--jb-border) !important;
   background: var(--jb-surface-2) !important;
 }
-.ide-theme .managed-host-modal .modal-actions button { height: 32px; min-height: 32px; padding: 0 12px; font-size: 11px; }
+.ide-theme .managed-host-modal .modal-actions button,
+.modal-backdrop .managed-host-modal .modal-actions button {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-size: 12px;
+}
 
 @media (max-width: 650px) {
   .ide-theme .terminal-host-sidebar { max-height: 260px; }
   .ide-theme .terminal-host-card { min-height: 52px; }
   .ide-theme .terminal-host-card-main { min-height: 50px; }
-  .ide-theme .managed-host-modal { width: calc(100vw - 24px); max-height: calc(100vh - 24px) !important; }
-  .ide-theme .managed-host-modal .modal-head { padding: 10px 12px !important; }
-  .ide-theme .managed-host-modal > .security-tip,
-  .ide-theme .managed-host-modal > label,
-  .ide-theme .managed-host-modal > .form-grid,
-  .ide-theme .managed-host-modal > .managed-host-choice { margin-left: 12px !important; margin-right: 12px !important; }
-  .ide-theme .managed-host-modal .modal-actions { padding: 9px 12px; }
+  .ide-theme .managed-host-modal,
+  .modal-backdrop .managed-host-modal { width: calc(100vw - 24px); max-height: calc(100vh - 24px) !important; }
+  .ide-theme .managed-host-modal .modal-head,
+  .modal-backdrop .managed-host-modal .modal-head { padding: 10px 12px !important; }
+  .modal-backdrop .managed-host-modal .modal-body { padding: 10px 12px; }
+  .modal-backdrop .managed-host-modal .managed-host-top-bar { flex-wrap: wrap; }
+  .modal-backdrop .managed-host-modal .managed-host-endpoint-grid { grid-template-columns: minmax(0, 1fr); }
+  .ide-theme .managed-host-modal .modal-actions,
+  .modal-backdrop .managed-host-modal .modal-actions { padding: 9px 12px; }
 }
 
 /* Panel management: compact IDEA tool-window treatment. Keep these selectors
@@ -2678,6 +2807,56 @@
 }
 .ide-theme .account-section .table-wrap tr:hover td {
   background: var(--jb-border);
+}
+.ide-theme .account-section .account-name-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ide-theme .account-section .account-name-title-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ide-theme .account-section .account-proxy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid var(--jb-border-strong);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 140px;
+  flex-shrink: 0;
+}
+.ide-theme .account-section .account-proxy-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ide-theme .account-section .account-proxy-badge.is-proxy {
+  color: var(--jb-accent-strong);
+  background: color-mix(in srgb, var(--jb-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--jb-accent) 32%, var(--jb-border));
+}
+.ide-theme .account-section .account-proxy-badge.is-global {
+  color: var(--jb-muted);
+  background: var(--jb-surface-2);
+  border-color: var(--jb-border);
+}
+.ide-theme .account-section .account-proxy-badge.is-direct {
+  color: var(--jb-subtle);
+  background: transparent;
+  border-color: var(--jb-border);
+}
+.ide-theme .account-section .account-proxy-badge.is-missing {
+  color: var(--jb-red, #ef7070);
+  background: color-mix(in srgb, var(--jb-red, #ef7070) 12%, transparent);
+  border-color: color-mix(in srgb, var(--jb-red, #ef7070) 35%, var(--jb-border));
 }
 .ide-theme .account-section .account-name-meta {
   color: var(--jb-subtle);

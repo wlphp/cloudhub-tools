@@ -86,7 +86,10 @@
     "dev_toolbox_aes_transform",
     "dev_toolbox_hash_digest",
     "dev_toolbox_port_scan",
+    "dev_toolbox_ping_in_terminal",
+    "dev_toolbox_network_tool_in_terminal",
     "dev_toolbox_lookup_site_ownership",
+    "dev_toolbox_check_tls_cert",
     "fetch_sync_transfer",
     "get_flow_job_log",
     "get_flow_job_run_log",
@@ -1815,7 +1818,10 @@
             "dev_toolbox_aes_transform",
             "dev_toolbox_hash_digest",
             "dev_toolbox_port_scan",
-            "dev_toolbox_lookup_site_ownership"
+            "dev_toolbox_ping_in_terminal",
+            "dev_toolbox_network_tool_in_terminal",
+            "dev_toolbox_lookup_site_ownership",
+            "dev_toolbox_check_tls_cert"
           ],
           "preview": [
             { "method": "GET", "path": "/api/dev-toolbox-aes-keys" },

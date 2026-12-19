@@ -63,6 +63,14 @@ pub struct ProxyEntryStatus {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProxyCandidate {
+    pub url: String,
+    pub source: String,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProxyRoute {
     pub used: bool,
     pub mode: String,
@@ -86,8 +94,8 @@ fn normalize_url(raw: &str) -> Result<String, String> {
         return Err("代理地址无效".into());
     }
     let raw = raw.trim();
-    let parsed = reqwest::Url::parse(raw).map_err(|_| "请输入有效的 HTTP/HTTPS 代理地址")?;
-    if !matches!(parsed.scheme(), "http" | "https")
+    let parsed = reqwest::Url::parse(raw).map_err(|_| "请输入有效的 HTTP/HTTPS/SOCKS 代理地址")?;
+    if !matches!(parsed.scheme(), "http" | "https" | "socks5" | "socks5h" | "socks4" | "socks4a")
         || parsed.host_str().is_none()
         || parsed.port() == Some(0)
         || !parsed.username().is_empty()
@@ -96,7 +104,7 @@ fn normalize_url(raw: &str) -> Result<String, String> {
         || parsed.fragment().is_some()
         || !matches!(parsed.path(), "" | "/")
     {
-        return Err("仅支持不含认证信息的 HTTP/HTTPS 代理地址，例如 http://127.0.0.1:7890".into());
+        return Err("仅支持不含认证信息的 HTTP/HTTPS/SOCKS 代理地址，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:10808".into());
     }
     Ok(parsed.to_string())
 }
@@ -242,6 +250,54 @@ pub fn route_for_account(account_proxy: Option<&str>) -> ProxyRoute {
     current_route()
 }
 
+fn build_client_with_pool<F>(pool: Option<&ProxyPoolConfig>, proxy_id: Option<&str>, configure: F) -> Result<reqwest::Client, String>
+where
+    F: FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+{
+    let builder = match proxy_id.map(str::trim).filter(|v| !v.is_empty()) {
+        None => reqwest::Client::builder(),
+        Some("direct") => reqwest::Client::builder().no_proxy(),
+        Some(id) => {
+            let entry = pool
+                .and_then(|p| p.proxies.iter().find(|item| item.id == id))
+                .ok_or_else(|| "账号所选代理已不在代理池中，请在账号设置中重新选择".to_string())?;
+            let config = ProxyConfig {
+                enabled: true,
+                url: entry.url.clone(),
+                username: entry.username.clone(),
+                password: entry.password.clone(),
+            };
+            let proxy = reqwest::Proxy::all(proxy_url(&config)?).map_err(|_| "账号所选代理地址无效")?;
+            reqwest::Client::builder().no_proxy().proxy(proxy)
+        }
+    };
+    configure(builder).build().map_err(|error| format!("初始化 HTTP 客户端失败: {error}"))
+}
+
+pub fn http_client_for_account_with<F>(account_id: i64, configure: F) -> Result<reqwest::Client, String>
+where
+    F: FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+{
+    let proxy_id = {
+        let conn = crate::core::database::open_db()?;
+        crate::core::repositories::accounts::proxy_id(&conn, account_id)?
+    };
+    let pool = active().read().map_err(|_| "全局代理状态不可用".to_string())?.clone();
+    build_client_with_pool(pool.as_ref(), proxy_id.as_deref(), configure)
+}
+
+pub fn http_client_for_access_key_with<F>(access_key_id: &str, configure: F) -> Result<reqwest::Client, String>
+where
+    F: FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+{
+    let proxy_id = {
+        let conn = crate::core::database::open_db()?;
+        crate::core::repositories::accounts::proxy_id_by_access_key(&conn, access_key_id)?
+    };
+    let pool = active().read().map_err(|_| "全局代理状态不可用".to_string())?.clone();
+    build_client_with_pool(pool.as_ref(), proxy_id.as_deref(), configure)
+}
+
 pub async fn test(url: &str, username: &str, password: &str) -> Result<u64, String> {
     let config = ProxyConfig { enabled: true, url: normalize_url(url)?, username: username.into(), password: password.into() };
     if config.username.is_empty() != config.password.is_empty() { return Err("用户名与密码需同时填写".into()); }
@@ -256,6 +312,120 @@ pub async fn test(url: &str, username: &str, password: &str) -> Result<u64, Stri
     if response.status().is_success() { Ok(started.elapsed().as_millis().min(u64::MAX as u128) as u64) } else { Err(format!("代理已连接，但目标站点返回 HTTP {}", response.status().as_u16())) }
 }
 
+fn push_candidate(rows: &mut Vec<ProxyCandidate>, raw: &str, default_scheme: &str, source: &str, enabled: bool) {
+    if raw.len() > 512 || raw.chars().any(char::is_control) { return; }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return; }
+    let address = if trimmed.contains("://") { trimmed.to_string() } else { format!("{default_scheme}://{trimmed}") };
+    if let Ok(url) = normalize_url(&address) {
+        if !rows.iter().any(|row| row.url == url) {
+            rows.push(ProxyCandidate { url, source: source.into(), enabled });
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct WindowsProxySetting {
+    server: String,
+    enabled: bool,
+}
+
+fn collect_windows_candidates(bytes: &[u8], rows: &mut Vec<ProxyCandidate>) -> Result<(), String> {
+    if bytes.len() > 4096 { return Err("本机代理配置超过读取限制".into()); }
+    let settings: WindowsProxySetting = serde_json::from_slice(bytes)
+        .map_err(|_| "读取本机代理配置失败，请手动填写代理地址")?;
+    for item in settings.server.split(';') {
+        let trimmed = item.trim();
+        if trimmed.is_empty() { continue; }
+        match trimmed.split_once('=') {
+            Some(("http", value)) => push_candidate(rows, value, "http", "Windows 系统代理", settings.enabled),
+            Some(("https", value)) => push_candidate(rows, value, "http", "Windows 系统代理", settings.enabled),
+            Some(("socks", value)) => push_candidate(rows, value, "socks5", "Windows 系统代理 (SOCKS5)", settings.enabled),
+            Some(_) => continue,
+            None => push_candidate(rows, trimmed, "http", "Windows 系统代理", settings.enabled),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_windows_candidates(rows: &mut Vec<ProxyCandidate>) -> Result<(), String> {
+    use std::{io::Read, os::windows::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
+    const SCRIPT: &str = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); $s=Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue; ConvertTo-Json -Compress -InputObject @{server=[string]$s.ProxyServer;enabled=($s.ProxyEnable -eq 1)}"#;
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| "读取本机代理配置失败，请手动填写代理地址")?;
+    let stdout = child.stdout.take().ok_or("读取本机代理配置失败，请手动填写代理地址")?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.take(4097).read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let bytes = reader.join().map_err(|_| "读取本机代理配置失败，请手动填写代理地址")?
+        .map_err(|_| "读取本机代理配置失败，请手动填写代理地址")?;
+    if !status.is_some_and(|s| s.success()) {
+        return Err("读取本机代理配置失败，请手动填写代理地址".into());
+    }
+    collect_windows_candidates(&bytes, rows)
+}
+
+#[cfg(desktop)]
+pub fn detect_candidates() -> Result<Vec<ProxyCandidate>, String> {
+    let mut rows = Vec::new();
+    for name in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"] {
+        if let Ok(raw) = std::env::var(name) {
+            push_candidate(&mut rows, &raw, "http", &format!("环境变量 {name}"), true);
+        }
+    }
+    #[cfg(windows)]
+    let _ = read_windows_candidates(&mut rows);
+
+    const KNOWN_LOCAL_PORTS: &[(u16, &str, &str)] = &[
+        (10808, "socks5", "v2rayN (SOCKS5)"),
+        (10809, "http", "v2rayN (HTTP)"),
+        (7890, "http", "Clash / Mihomo"),
+        (7897, "http", "Clash Verge"),
+        (1080, "socks5", "本地 SOCKS5"),
+        (2080, "socks5", "sing-box / Nekoray (SOCKS5)"),
+        (2081, "http", "sing-box / Nekoray (HTTP)"),
+        (6152, "http", "Surge (HTTP)"),
+        (6153, "socks5", "Surge (SOCKS5)"),
+        (8888, "http", "本地 HTTP 代理"),
+    ];
+    let handles: Vec<_> = KNOWN_LOCAL_PORTS.iter().map(|&(port, scheme, label)| {
+        std::thread::spawn(move || {
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(80)).is_ok() {
+                Some((format!("{scheme}://127.0.0.1:{port}"), label))
+            } else {
+                None
+            }
+        })
+    }).collect();
+    for handle in handles {
+        if let Ok(Some((url, label))) = handle.join() {
+            push_candidate(&mut rows, &url, "http", label, true);
+        }
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,12 +433,24 @@ mod tests {
     #[test]
     fn validates_proxy_and_redacts_credentials_from_status() {
         assert_eq!(normalize_url("http://127.0.0.1:7890").unwrap(), "http://127.0.0.1:7890/");
-        for value in ["socks5://127.0.0.1:1080", "http://user:secret@localhost:80", "http://host:80/path", "http://host:80/?token=x"] {
+        assert_eq!(normalize_url("socks5://127.0.0.1:10808").unwrap(), "socks5://127.0.0.1:10808");
+        assert_eq!(normalize_url("socks5h://127.0.0.1:10808").unwrap(), "socks5h://127.0.0.1:10808");
+        assert_eq!(normalize_url("socks4://127.0.0.1:1080").unwrap(), "socks4://127.0.0.1:1080");
+        for value in ["ftp://127.0.0.1:21", "http://user:secret@localhost:80", "http://host:80/path", "http://host:80/?token=x"] {
             assert!(normalize_url(value).is_err());
         }
         let config = ProxyConfig { enabled: true, url: "http://127.0.0.1:7890".into(), username: "private-user".into(), password: "private-password".into() };
         let value = serde_json::to_string(&ProxyEntryStatus { id: "p1".into(), name: "测试节点".into(), url: config.url, auth_configured: !config.username.is_empty() }).unwrap();
         assert!(!value.contains("private-user") && !value.contains("private-password"));
+    }
+
+    #[test]
+    fn windows_candidates_include_http_and_socks() {
+        let mut rows = Vec::new();
+        collect_windows_candidates(br#"{"server":"http=127.0.0.1:10809;https=127.0.0.1:10809;socks=127.0.0.1:10808","enabled":true}"#, &mut rows).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].url, "http://127.0.0.1:10809/");
+        assert_eq!(rows[1].url, "socks5://127.0.0.1:10808");
     }
 
     #[test]
@@ -307,5 +489,35 @@ mod tests {
         assert!(route.used);
         assert_eq!(route.mode, "account");
         assert_eq!(route.url.as_deref(), Some("http://127.0.0.1:8899"));
+    }
+
+    #[test]
+    fn account_http_client_handles_default_direct_and_pool_entries() {
+        let pool = ProxyPoolConfig {
+            enabled: false,
+            selected_id: None,
+            proxies: vec![
+                ProxyEntry {
+                    id: "node-1".into(),
+                    name: "节点 1".into(),
+                    url: "http://127.0.0.1:7890".into(),
+                    username: String::new(),
+                    password: String::new(),
+                },
+                ProxyEntry {
+                    id: "node-socks5".into(),
+                    name: "v2rayN".into(),
+                    url: "socks5://127.0.0.1:10808".into(),
+                    username: "user".into(),
+                    password: "pass".into(),
+                },
+            ],
+            ..ProxyPoolConfig::default()
+        };
+        assert!(build_client_with_pool(Some(&pool), None, |b| b).is_ok());
+        assert!(build_client_with_pool(Some(&pool), Some("direct"), |b| b).is_ok());
+        assert!(build_client_with_pool(Some(&pool), Some("node-1"), |b| b).is_ok());
+        assert!(build_client_with_pool(Some(&pool), Some("node-socks5"), |b| b).is_ok());
+        assert!(build_client_with_pool(Some(&pool), Some("missing-id"), |b| b).is_err());
     }
 }

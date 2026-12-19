@@ -40,7 +40,7 @@ async function saveIdentityCard(member: Member, identity: MemberIdentityKind) {
   context.fillStyle = "#c7c3d1";
   context.font = "28px sans-serif";
   context.fillText(info.subtitle, 480, 350, 820);
-  context.fillText(`加入云枢工具箱 · ${member.created_at.slice(0, 10)}`, 480, 510);
+  context.fillText(`会员 ID：${member.id} · 加入云枢工具箱 · ${member.created_at.slice(0, 10)}`, 480, 510);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("身份卡图片生成失败")), "image/png"));
   const file = new File([blob], `云枢工具箱-${info.label}.png`, { type: "image/png" });
   if (navigator.share && navigator.canShare?.({ files: [file] })) {
@@ -69,7 +69,7 @@ export function MobileMemberIdentityDialog({ member, identity, onClose, desktop 
     finally { setSaving(false); }
   }
 
-  return <SharedDialog title={info.label} subtitle="你的专属身份标识" size="small" showResize={false} className={`mobile-member-identity-dialog${desktop ? " member-identity-desktop" : ""}`} onClose={onClose}>
+  return <SharedDialog title={info.label} subtitle="你的专属身份标识" size="small" showResize={false} detachable={false} className={`mobile-member-identity-dialog${desktop ? " member-identity-desktop" : ""}`} onClose={onClose}>
     <section className={`mobile-identity-card is-${identity}`} aria-label={`${info.label}身份卡`}>
       <span className="mobile-identity-confetti is-one" aria-hidden="true" />
       <span className="mobile-identity-confetti is-two" aria-hidden="true" />
@@ -79,7 +79,7 @@ export function MobileMemberIdentityDialog({ member, identity, onClose, desktop 
       <small className="mobile-identity-brand">CLOUDHUB · MEMBER</small>
       <h3>{member.nickname?.trim() || member.email}</h3>
       <p>{identity === "vip" && !member.is_vip ? "VIP 权益暂未开通" : info.subtitle}</p>
-      <time>加入日期 · {member.created_at.slice(0, 10)}</time>
+      <time>会员 ID · {member.id} &nbsp;·&nbsp; 加入日期 · {member.created_at.slice(0, 10)}</time>
       {error && <p className="mobile-identity-card-error" role="alert">{error}</p>}
       <button type="button" className="mobile-identity-save" disabled={saving} onClick={() => void save()}>{saving ? "正在准备…" : "保存到相册"}</button>
     </section>

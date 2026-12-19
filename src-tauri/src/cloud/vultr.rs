@@ -12,7 +12,8 @@ pub(crate) async fn vultr_request(id: i64, path: &str, query: &BTreeMap<String, 
     let mut url = reqwest::Url::parse(&format!("https://api.vultr.com/v2/{path}"))
         .map_err(|error| format!("Vultr URL 无效: {error}"))?;
     url.query_pairs_mut().extend_pairs(query.iter().map(|(key, value)| (key.as_str(), value.as_str())));
-    let response = reqwest::Client::new()
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client
         .get(url)
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Accept", "application/json")
@@ -37,7 +38,8 @@ pub(crate) async fn vultr_mutation(id: i64, method: reqwest::Method, path: Strin
     if account_cloud_type(id)? != "vultr" { return Err("当前账号不是 Vultr 账号".into()); }
     let (access_key_id, api_key) = account_credentials(id)?;
     let action_label = format!("{} /v2/{path}", method.as_str());
-    let response = reqwest::Client::new()
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client
         .request(method, format!("https://api.vultr.com/v2/{path}"))
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Accept", "application/json")
@@ -72,7 +74,8 @@ pub(crate) async fn vultr_instance_action(id: i64, instance_id: String, action: 
     let (access_key_id, api_key) = account_credentials(id)?;
     let path = format!("instances/{instance_id}/{endpoint}");
     let payload = json!({});
-    let response = reqwest::Client::new()
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client
         .post(format!("https://api.vultr.com/v2/{path}"))
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Accept", "application/json")
@@ -115,7 +118,8 @@ pub(crate) async fn vultr_instance_manage(id: i64, instance_id: String, action: 
     };
     let (access_key_id, api_key) = account_credentials(id)?;
     let action_label = format!("{} /v2/{path}", method.as_str());
-    let response = reqwest::Client::new()
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client
         .request(method, format!("https://api.vultr.com/v2/{path}"))
         .header("Authorization", format!("Bearer {api_key}"))
         .header("Accept", "application/json")

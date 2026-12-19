@@ -6,6 +6,7 @@ export type Account = {
   access_key_id: string;
   credential_meta?: string | null;
   region_id?: string;
+  proxy_id?: string | null;
   enabled: boolean;
   remark?: string;
   sort_order: number;
@@ -47,6 +48,7 @@ export type Draft = {
   subscription_id: string;
   project_id: string;
   region_id: string;
+  proxy_id: string;
   enabled: boolean;
   remark: string;
   sort_order: number;

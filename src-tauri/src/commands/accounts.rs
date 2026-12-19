@@ -24,7 +24,7 @@ pub(crate) fn export_accounts(account_ids: Option<Vec<i64>>) -> PlatformResult<V
     let rows = account_repository::export_records(&conn, selected_ids.as_deref())?;
     let mut result = Vec::new();
     for row in rows {
-        result.push(ExportAccount { account_name: row.account_name, cloud_type: row.cloud_type, group_name: row.group_name, access_key_id: row.access_key_id, access_key_secret: decrypt_secret(&row.secret_ciphertext)?, credential_meta: row.credential_meta, region_id: row.region_id, sort_order: row.sort_order, enabled: row.enabled, remark: row.remark });
+        result.push(ExportAccount { account_name: row.account_name, cloud_type: row.cloud_type, group_name: row.group_name, access_key_id: row.access_key_id, access_key_secret: decrypt_secret(&row.secret_ciphertext)?, credential_meta: row.credential_meta, region_id: row.region_id, sort_order: row.sort_order, enabled: row.enabled, remark: row.remark, proxy_id: row.proxy_id });
     }
     Ok(result)
 }
@@ -74,6 +74,7 @@ pub(crate) fn import_accounts(accounts: Vec<ImportAccount>) -> PlatformResult<us
             sort_order: account.sort_order,
             enabled: account.enabled.unwrap_or(true),
             remark: account.remark,
+            proxy_id: account.proxy_id,
         })?;
         imported += 1;
     }
@@ -90,6 +91,7 @@ pub(crate) fn list_accounts(keyword: Option<String>) -> PlatformResult<Vec<Cloud
 #[tauri::command]
 pub(crate) fn save_account(mut input: AccountInput) -> PlatformResult<CloudAccount> {
     if input.account_name.trim().is_empty() || input.access_key_id.trim().is_empty() { return Err("账号名称和 AccessKey ID 不能为空".into()); }
+    input.proxy_id = input.proxy_id.take().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let conn = open_db()?; let now = Utc::now().timestamp_millis();
     if input.cloud_type == "cloudflare" && (input.access_key_id.trim().len() != 32 || !input.access_key_id.trim().bytes().all(|c| c.is_ascii_hexdigit())) { return Err("Cloudflare Account ID 必须为 32 位十六进制字符".into()); }
     if input.cloud_type == "oracle" {

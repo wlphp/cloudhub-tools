@@ -45,7 +45,8 @@ pub(crate) async fn request_with_headers(endpoint: &str, method: Method, path: &
     let date_key = sign(access_key_secret.as_bytes(), &datetime)?; let ak_key = sign(&date_key, access_key_id)?; let signing_key = sign(&ak_key, &datetime[..8])?; let signature = B64.encode(sign(&signing_key, &string_to_sign)?);
     let authorization = format!("{access_key_id} Headers=ctyun-eop-request-id;eop-date Signature={signature}");
     let url = format!("https://{endpoint}{path}{}", if query.is_empty() { String::new() } else { format!("?{query}") });
-    let mut request = reqwest::Client::new().request(method, url).header("ctyun-eop-request-id", request_id).header("Eop-date", datetime).header("Eop-Authorization", authorization).timeout(std::time::Duration::from_secs(25));
+    let client = crate::core::network::http_client_for_access_key_with(access_key_id, |b| b.timeout(std::time::Duration::from_secs(25)))?;
+    let mut request = client.request(method, url).header("ctyun-eop-request-id", request_id).header("Eop-date", datetime).header("Eop-Authorization", authorization);
     for (key, value) in extra_headers { request = request.header(key, value); }
     if !body.is_empty() { request = request.header("Content-Type", "application/json").body(body); }
     let response = request.send().await.map_err(|error| format!("天翼云请求失败: {error}"))?; let status = response.status(); let text = response.text().await.map_err(|error| format!("天翼云返回读取失败: {error}"))?; let data: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"message": text}));
@@ -309,12 +310,12 @@ async fn zos_request(
         if query_text.is_empty() { String::new() } else { format!("?{query_text}") }
     );
     let is_put = method == Method::PUT;
-    let mut request = reqwest::Client::new().request(method, url)
+    let client = crate::core::network::http_client_for_access_key_with(access_key_id, |b| b.timeout(std::time::Duration::from_secs(25)))?;
+    let mut request = client.request(method, url)
         .header("Host", host)
         .header("x-amz-content-sha256", payload_hash)
         .header("x-amz-date", datetime)
-        .header("Authorization", authorization)
-        .timeout(std::time::Duration::from_secs(25));
+        .header("Authorization", authorization);
     for (key, value) in headers {
         if key != "host" && key != "x-amz-content-sha256" && key != "x-amz-date" {
             request = request.header(key, value);
@@ -393,13 +394,13 @@ pub(crate) async fn read_text_object(id: i64, bucket: &str, region: &str, key: &
     let (datetime, authorization) = zos_object_auth(
         "GET", host, &path, None, &payload_hash, &BTreeMap::new(), &access_key_id, &access_key_secret,
     )?;
-    let response = reqwest::Client::new()
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client
         .get(format!("https://{host}{path}"))
         .header("Host", host)
         .header("x-amz-content-sha256", payload_hash)
         .header("x-amz-date", datetime)
         .header("Authorization", authorization)
-        .timeout(std::time::Duration::from_secs(30))
         .send()
         .await
         .map_err(|_| "读取天翼云 ZOS 文件失败，请检查网络连接".to_string())?;
@@ -437,7 +438,8 @@ pub(crate) async fn write_text_object(id: i64, bucket: &str, region: &str, key: 
     let (datetime, authorization) = zos_object_auth(
         "PUT", host, &path, Some(content_type), &payload_hash, &BTreeMap::new(), &access_key_id, &access_key_secret,
     )?;
-    let response = reqwest::Client::new()
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client
         .put(format!("https://{host}{path}"))
         .header("Host", host)
         .header("Content-Type", content_type)
@@ -445,7 +447,6 @@ pub(crate) async fn write_text_object(id: i64, bucket: &str, region: &str, key: 
         .header("x-amz-date", datetime)
         .header("Authorization", authorization)
         .body(content.to_string())
-        .timeout(std::time::Duration::from_secs(30))
         .send()
         .await
         .map_err(|_| "保存天翼云 ZOS 文件失败，请检查网络连接".to_string())?;
@@ -487,13 +488,14 @@ pub(crate) async fn upload_object(
         &access_key_id, &access_key_secret,
     )?;
     let file = tokio::fs::File::open(source_path).await.map_err(|_| "打开本机文件失败".to_string())?;
-    let mut request = reqwest::Client::new().put(format!("https://{host}{path}"))
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(60 * 60)))?;
+    let mut request = client.put(format!("https://{host}{path}"))
         .header("Host", host).header("x-amz-content-sha256", payload_hash)
         .header("x-amz-date", datetime).header("Content-Type", "application/octet-stream")
         .header("Content-Length", metadata.len()).header("Authorization", authorization);
     for (name, value) in extra { request = request.header(name, value); }
     let response = request.body(reqwest::Body::wrap_stream(ReaderStream::new(file)))
-        .timeout(std::time::Duration::from_secs(60 * 60)).send().await
+        .send().await
         .map_err(|_| "天翼云 ZOS 上传失败，请检查网络连接".to_string())?;
     if !response.status().is_success() {
         let status = response.status();
@@ -522,11 +524,12 @@ pub(crate) async fn download_object(
         "GET", host, &path, None, &payload_hash, &BTreeMap::new(),
         &access_key_id, &access_key_secret,
     )?;
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()
-        .map_err(|_| "创建天翼云 ZOS 客户端失败".to_string())?;
+    let client = crate::core::network::http_client_for_account_with(id, |b| {
+        b.redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(60 * 60))
+    })?;
     let response = client.get(format!("https://{host}{path}")).header("Host", host)
         .header("x-amz-content-sha256", payload_hash).header("x-amz-date", datetime)
-        .header("Authorization", authorization).timeout(std::time::Duration::from_secs(60 * 60))
+        .header("Authorization", authorization)
         .send().await.map_err(|_| "天翼云 ZOS 下载失败，请检查网络连接".to_string())?;
     if !response.status().is_success() {
         let status = response.status();

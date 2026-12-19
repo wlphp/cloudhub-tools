@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { createContext, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, PanelsTopLeft } from "lucide-react";
 import { runningInTauri, runningOnPhone } from "../platform/api";
@@ -6,6 +6,9 @@ import { DialogDocument } from "./DialogDocument";
 import { openDetachedDialog, type DetachedDialog } from "./detachedDialog";
 import "./detached-workspace.css";
 import { useDialogDragging } from "./useDialogDragging";
+
+/** Lets PluginPageHost render the page detach button inline in its header row instead of a separate top bar. */
+export const PageDetachAction = createContext<ReactNode>(null);
 
 /** Move the live portal so terminal sessions and local edits keep their owner. */
 export function DetachedWorkspace({ children, enabled, visible, title = "终端管理", pageId = "servers", onDetachedChange, onDocumentChange }: {
@@ -124,6 +127,6 @@ export function DetachedWorkspace({ children, enabled, visible, title = "终端�
   return <>
     <div ref={anchor} className="detachable-workspace-anchor" />
     {detached && visible && <div className="terminal-workspace-placeholder"><p>{title}已移到独立窗口</p><button type="button" className="secondary" onClick={() => void popup.current?.native.setFocus().catch(() => {})}>显示独立窗口</button><button type="button" className="secondary" onClick={restore}>回到父页面</button></div>}
-    {createPortal(<DialogDocument.Provider value={owner}>{pageId !== "servers" && (visible || detached) && action && <div className="page-detach-tools">{action}</div>}<div className="detachable-page-body">{children({ onPointerDown, action: pageId === "servers" ? action : null })}</div>{error && <p role="alert" className="dialog-detach-error">{error}</p>}</DialogDocument.Provider>, portal)}
+    {createPortal(<DialogDocument.Provider value={owner}><PageDetachAction.Provider value={pageId !== "servers" && (visible || detached) ? action : null}>{pageId !== "servers" && (visible || detached) && action && <div className="page-detach-tools">{action}</div>}<div className="detachable-page-body">{children({ onPointerDown, action: pageId === "servers" ? action : null })}</div>{error && <p role="alert" className="dialog-detach-error">{error}</p>}</PageDetachAction.Provider></DialogDocument.Provider>, portal)}
   </>;
 }

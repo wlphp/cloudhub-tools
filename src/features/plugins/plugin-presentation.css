@@ -130,10 +130,10 @@ body:has(.mobile-shell) .plugin-page-host .plugin-page-back svg { width: 16px; h
 .plugin-page-host {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   box-sizing: border-box;
-  padding: 18px 20px 24px;
+  padding: 12px 20px 22px;
   color: var(--jb-text);
   background: var(--jb-bg);
 }
@@ -141,7 +141,7 @@ body:has(.mobile-shell) .plugin-page-host .plugin-page-back svg { width: 16px; h
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 /* 编程聚焦进入页面时不出浏览器默认外框；容器不进 Tab 序，页内控件自行显示键盘焦点 */
@@ -149,10 +149,29 @@ body:has(.mobile-shell) .plugin-page-host .plugin-page-back svg { width: 16px; h
 .plugin-page-host:focus-visible { outline: none; }
 /* 正文自带一层水平内边距的插件（电脑信息）：标题行同步缩进对齐 */
 .plugin-page-host:has(.hardware-info-body) .plugin-page-head { padding: 0 20px; }
-.plugin-page-head h1 { margin: 0; font-size: 21px; font-weight: 600; }
+.plugin-page-head h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
 @media (max-width: 600px) { .plugin-page-host:has(.hardware-info-body) .plugin-page-head { padding: 0 14px; } }
 .plugin-page-head-extra { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; }
-.plugin-page-back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 12px; }
+.plugin-page-host .plugin-page-head > :is(.terminal-workspace-popout, .plugin-page-back) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 5px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.plugin-page-host .plugin-page-head > :is(.terminal-workspace-popout, .plugin-page-back):hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
 .plugin-page-body { min-width: 0; }
 .plugin-content.plugin-content {
   display: flex;

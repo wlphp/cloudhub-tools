@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Globe,
   History,
   Layers,
@@ -16,18 +19,28 @@ import {
   Search,
   Server,
   ShieldAlert,
+  Terminal,
   Trash2,
   X,
   XCircle,
 } from "lucide-react";
-import { platformErrorMessage } from "../../platform/api";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { platformErrorMessage, runningInTauri } from "../../platform/api";
 import {
+  checkDevToolboxTlsCert,
   lookupDevToolboxSiteOwnership,
+  openDevToolboxNetworkToolInTerminal,
+  pingDevToolboxInTerminal,
   scanDevToolboxPorts,
+  type DevToolboxNetworkTool,
   type DevToolboxPortScanItem,
   type DevToolboxSiteAccountSource,
   type DevToolboxSiteOwnership,
+  type DevToolboxTlsCertReport,
 } from "../../platform/clients/devToolbox";
+import { ipLocationClient, type EgressProbeReport } from "../../platform/clients/ip-location";
+
+const PORT_SCAN_CONCURRENCY = 8;
 
 const DEFAULT_PORTS =
   "80,8888,888,8080,3128,8081,9080,1080,21,23,443,69,22,25,110,7001,9090,1521,1158,2100,1433,3306,3389,9011,7011,33890,9166,19011";
@@ -154,6 +167,23 @@ function extractDomain(raw: string): string {
   return value.toLowerCase();
 }
 
+function parseHttpsTarget(raw: string): { isHttps: boolean; port: number } {
+  const trimmed = raw.trim();
+  if (!/^https:\/\//i.test(trimmed)) return { isHttps: false, port: 443 };
+  try {
+    const parsed = new URL(trimmed);
+    const port = parsed.port ? Number(parsed.port) : 443;
+    return { isHttps: true, port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 443 };
+  } catch {
+    return { isHttps: true, port: 443 };
+  }
+}
+
+function formatCertTime(unixSeconds: number): string {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return "-";
+  return new Date(unixSeconds * 1000).toLocaleString("zh-CN", { hour12: false });
+}
+
 function parsePorts(raw: string): { ports: number[]; error?: string } {
   const tokens = raw
     .split(/[\s,，;；]+/)
@@ -223,6 +253,8 @@ const ACCOUNT_SOURCE_LABELS: Record<DevToolboxSiteAccountSource, string> = {
 
 const DOMAIN_HISTORY_STORAGE_KEY = "cloudhub.dev-toolbox.site-domain-history";
 const MAX_DOMAIN_HISTORY = 50;
+const PORT_HISTORY_STORAGE_KEY = "cloudhub.dev-toolbox.site-port-history";
+const MAX_PORT_HISTORY = 50;
 const PORT_GROUPS_STORAGE_KEY = "cloudhub.dev-toolbox.site-port-groups";
 const PORT_GROUP_SELECTED_KEY = "cloudhub.dev-toolbox.site-port-group-selected";
 const DEFAULT_PORT_GROUP_ID = "default";
@@ -393,6 +425,81 @@ function domainHistorySummary(entry: DomainHistoryEntry): string {
   return parts.join(" · ") || "-";
 }
 
+interface PortHistoryEntry {
+  id: string;
+  host: string;
+  ports: string;
+  totalPorts: number;
+  openCount: number;
+  closedCount: number;
+  timeoutCount: number;
+  openPorts: number[];
+  resolvedIp: string | null;
+  tunnelSuspected: boolean;
+  createdAt: number;
+}
+
+function loadPortHistory(): PortHistoryEntry[] {
+  try {
+    const raw = window.localStorage.getItem(PORT_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is PortHistoryEntry =>
+          Boolean(item && typeof item.host === "string" && typeof item.createdAt === "number"),
+      )
+      .map(item => ({
+        id: String(item.id ?? `${item.createdAt}`),
+        host: item.host.trim(),
+        ports: typeof item.ports === "string" && item.ports.trim() ? item.ports.trim() : DEFAULT_PORTS,
+        totalPorts: typeof item.totalPorts === "number" ? item.totalPorts : 0,
+        openCount: typeof item.openCount === "number" ? item.openCount : 0,
+        closedCount: typeof item.closedCount === "number" ? item.closedCount : 0,
+        timeoutCount: typeof item.timeoutCount === "number" ? item.timeoutCount : 0,
+        openPorts: Array.isArray(item.openPorts)
+          ? item.openPorts.filter((p): p is number => typeof p === "number" && Number.isFinite(p))
+          : [],
+        resolvedIp: typeof item.resolvedIp === "string" && item.resolvedIp.trim() ? item.resolvedIp.trim() : null,
+        tunnelSuspected: item.tunnelSuspected === true,
+        createdAt: item.createdAt,
+      }))
+      .filter(item => item.host)
+      .slice(0, MAX_PORT_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+function savePortHistory(entries: PortHistoryEntry[]) {
+  try {
+    window.localStorage.setItem(
+      PORT_HISTORY_STORAGE_KEY,
+      JSON.stringify(entries.slice(0, MAX_PORT_HISTORY)),
+    );
+  } catch {
+    // 忽略本地存储写入失败
+  }
+}
+
+function portHistorySummary(entry: PortHistoryEntry): string {
+  const parts: string[] = [];
+  if (entry.resolvedIp) parts.push(`IP ${entry.resolvedIp}`);
+  parts.push(`共 ${entry.totalPorts} 个端口`);
+  if (entry.tunnelSuspected) {
+    parts.push(`代理接管（假开放 ${entry.openCount}）`);
+  } else if (entry.openCount > 0) {
+    const preview = entry.openPorts.slice(0, 6).join(", ");
+    const suffix = entry.openPorts.length > 6 ? ` 等 ${entry.openCount} 个` : "";
+    parts.push(`开放 ${entry.openCount}${preview ? `（${preview}${suffix}）` : ""}`);
+  } else {
+    parts.push("开放 0");
+  }
+  if (entry.timeoutCount > 0) parts.push(`超时 ${entry.timeoutCount}`);
+  return parts.join(" · ");
+}
+
 function collectResolvedIps(state: DomainDetectState): string[] {
   const seen = new Set<string>();
   const ips: string[] = [];
@@ -546,10 +653,22 @@ export function DevToolboxSiteCheckSection() {
   const [scanning, setScanning] = useState(false);
   const [portError, setPortError] = useState("");
   const [portResults, setPortResults] = useState<DevToolboxPortScanItem[]>([]);
+  const [portStatusFilter, setPortStatusFilter] = useState<"all" | "open" | "closed" | "timeout">("all");
+  const [ipGeoState, setIpGeoState] = useState<{ ip: string; loading: boolean; text: string; error: string } | null>(null);
+  const [dnsIpGeoMap, setDnsIpGeoMap] = useState<Record<string, { loading: boolean; text: string; error: string }>>({});
   const [scanTotal, setScanTotal] = useState(0);
   const [scanStatusText, setScanStatusText] = useState("");
 
   const [domainInput, setDomainInput] = useState("");
+  const [parsedDomainInput, setParsedDomainInput] = useState("");
+  const [tlsCert, setTlsCert] = useState<DevToolboxTlsCertReport | null>(null);
+  const [tlsCertLoading, setTlsCertLoading] = useState(false);
+  const [tlsCertError, setTlsCertError] = useState("");
+  const [tlsCertRequested, setTlsCertRequested] = useState(false);
+  const [egressReport, setEgressReport] = useState<EgressProbeReport | null>(null);
+  const [egressLoading, setEgressLoading] = useState(false);
+  const [egressError, setEgressError] = useState("");
+  const tlsGenerationRef = useRef(0);
   const [detecting, setDetecting] = useState(false);
   const [domainError, setDomainError] = useState("");
   const [domainProgress, setDomainProgress] = useState({ percent: 0, text: "准备就绪" });
@@ -559,6 +678,9 @@ export function DevToolboxSiteCheckSection() {
   const [ownershipLoading, setOwnershipLoading] = useState(false);
   const [ownershipError, setOwnershipError] = useState("");
   const [domainHistory, setDomainHistory] = useState<DomainHistoryEntry[]>(() => loadDomainHistory());
+  const [portHistory, setPortHistory] = useState<PortHistoryEntry[]>(() => loadPortHistory());
+  const [copiedKey, setCopiedKey] = useState("");
+  const copyTimerRef = useRef<number | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const domainTimerRef = useRef<number | null>(null);
@@ -592,10 +714,68 @@ export function DevToolboxSiteCheckSection() {
       domainGenerationRef.current += 1;
       ownershipGenerationRef.current += 1;
       scanGenerationRef.current += 1;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       closeDomainSocket();
     },
     [closeDomainSocket],
   );
+
+  const handleCopyText = useCallback((key: string, text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    void navigator.clipboard?.writeText(trimmed).then(() => {
+      setCopiedKey(key);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedKey(current => (current === key ? "" : current));
+      }, 1500);
+    });
+  }, []);
+
+  const renderCopyButton = (key: string, text: string, label = "复制") => {
+    if (!text.trim()) return null;
+    const copied = copiedKey === key;
+    return (
+      <button
+        type="button"
+        className={`dev-toolbox-site-copy-btn ${copied ? "is-copied" : ""}`}
+        title={copied ? "已复制" : `${label}：${text}`}
+        aria-label={copied ? "已复制" : `${label}：${text}`}
+        onClick={event => {
+          event.stopPropagation();
+          handleCopyText(key, text);
+        }}
+      >
+        {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+        <span>{copied ? "已复制" : "复制"}</span>
+      </button>
+    );
+  };
+
+  async function handleOpenTerminalTool(tool: DevToolboxNetworkTool, target?: string) {
+    setDomainError("");
+    try {
+      if (tool === "ping") await pingDevToolboxInTerminal(target?.trim() ?? "");
+      else await openDevToolboxNetworkToolInTerminal(tool, target?.trim());
+    } catch (reason) {
+      const label = tool === "flushdns" ? "清理本机 DNS" : tool === "tracert" ? "路由追踪" : "命令行 Ping";
+      setDomainError(platformErrorMessage(reason, `打开${label}失败`));
+    }
+  }
+
+  async function handleOpenTerminalPing(target: string) {
+    const host = target.trim();
+    if (!host) return;
+    await handleOpenTerminalTool("ping", host);
+  }
+
+  function handleNavigateToPanel(panelId: number, panelName: string) {
+    window.dispatchEvent(
+      new CustomEvent("cloudhub-navigate-panel", {
+        detail: { panelId, panelName },
+      }),
+    );
+  }
 
   const resolvedIps = useMemo(() => collectResolvedIps(domainResult), [domainResult]);
   const lastSavedDomainRef = useRef("");
@@ -773,19 +953,53 @@ export function DevToolboxSiteCheckSection() {
     let open = 0;
     let closed = 0;
     let timeout = 0;
+    let tunnelSuspected = false;
+    let resolvedIp: string | null = null;
     for (const item of portResults) {
       if (item.status === "open") open += 1;
       else if (item.status === "timeout") timeout += 1;
       else closed += 1;
+      if (item.tunnelSuspected) tunnelSuspected = true;
+      if (!resolvedIp && item.resolvedIp) resolvedIp = item.resolvedIp;
     }
-    return { open, closed, timeout };
+    return { open, closed, timeout, tunnelSuspected, resolvedIp };
   }, [portResults]);
 
-  async function handlePortScan(event: FormEvent) {
+  const filteredPortResults = useMemo(() => {
+    if (portStatusFilter === "all") return portResults;
+    return portResults.filter(item => {
+      if (portStatusFilter === "open") return item.status === "open";
+      if (portStatusFilter === "timeout") return item.status === "timeout";
+      return item.status !== "open" && item.status !== "timeout";
+    });
+  }, [portResults, portStatusFilter]);
+
+  async function handleLookupResolvedIp(ip: string) {
+    if (!ip || (ipGeoState?.ip === ip && ipGeoState.loading)) return;
+    setIpGeoState({ ip, loading: true, text: "", error: "" });
+    try {
+      const result = await ipLocationClient.query(ip);
+      const loc = result?.location;
+      const parts = [loc?.country, loc?.province, loc?.city, loc?.isp].filter(Boolean);
+      const text = loc?.display || parts.join(" ") || (result?.found ? "已查询，暂无归属地详情" : "未查询到归属地");
+      setIpGeoState(current => current && current.ip === ip ? { ip, loading: false, text, error: "" } : current);
+    } catch (reason) {
+      setIpGeoState(current => current && current.ip === ip ? { ip, loading: false, text: "", error: platformErrorMessage(reason, "归属地查询失败") } : current);
+    }
+  }
+
+  function handlePortScan(event: FormEvent) {
     event.preventDefault();
     if (scanning) return;
-    const host = extractHost(portHost);
+    void runPortScan(portHost, portInput);
+  }
+
+  async function runPortScan(rawHost: string, rawPorts: string) {
+    if (scanning) return;
+    const host = extractHost(rawHost);
+    const portsText = rawPorts.trim() || DEFAULT_PORTS;
     setPortHost(host);
+    setPortInput(portsText);
     if (!host) {
       setPortError("请输入目标主机（IP 或域名）");
       return;
@@ -794,7 +1008,7 @@ export function DevToolboxSiteCheckSection() {
       setPortError("目标主机只能是 IP 或域名");
       return;
     }
-    const parsed = parsePorts(portInput);
+    const parsed = parsePorts(portsText);
     if (parsed.error) {
       setPortError(parsed.error);
       return;
@@ -803,24 +1017,69 @@ export function DevToolboxSiteCheckSection() {
     scanGenerationRef.current = generation;
     setPortError("");
     setPortResults([]);
+    setPortStatusFilter("all");
+    setIpGeoState(null);
     setScanTotal(parsed.ports.length);
     setScanning(true);
-    setScanStatusText(`准备扫描 ${parsed.ports.length} 个端口...`);
+    const workers = Math.min(PORT_SCAN_CONCURRENCY, parsed.ports.length);
+    setScanStatusText(`正在并行扫描（${workers} 并发）：0/${parsed.ports.length}...`);
     const collected: DevToolboxPortScanItem[] = [];
+    let nextIndex = 0;
+    let firstError: unknown = null;
     try {
-      for (let index = 0; index < parsed.ports.length; index += 1) {
-        if (scanGenerationRef.current !== generation) return;
-        const port = parsed.ports[index];
-        setScanStatusText(`正在扫描 ${index + 1}/${parsed.ports.length}：端口 ${port}...`);
-        const [item] = await scanDevToolboxPorts({ host, ports: [port] });
-        if (scanGenerationRef.current !== generation) return;
-        if (item) {
-          collected.push(item);
-          setPortResults([...collected]);
+      const runWorker = async () => {
+        while (true) {
+          if (scanGenerationRef.current !== generation || firstError !== null) return;
+          const currentIndex = nextIndex;
+          nextIndex += 1;
+          if (currentIndex >= parsed.ports.length) return;
+          const port = parsed.ports[currentIndex];
+          try {
+            const [item] = await scanDevToolboxPorts({ host, ports: [port] });
+            if (scanGenerationRef.current !== generation) return;
+            if (item) {
+              collected.push(item);
+              const snapshot = [...collected].sort((a, b) => a.port - b.port);
+              setPortResults(snapshot);
+              setScanStatusText(`正在并行扫描（${workers} 并发）：已完成 ${collected.length}/${parsed.ports.length}（最近：${port}）`);
+            }
+          } catch (reason) {
+            if (firstError === null) firstError = reason;
+            return;
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: workers }, () => runWorker()));
       if (scanGenerationRef.current !== generation) return;
-      setScanStatusText(`扫描完成：共 ${collected.length} 个端口`);
+      if (firstError !== null) throw firstError;
+      setScanStatusText(`扫描完成：共 ${collected.length} 个端口（${workers} 并发）`);
+      const sorted = [...collected].sort((a, b) => a.port - b.port);
+      const openPorts = sorted.filter(item => item.status === "open").map(item => item.port);
+      const timeoutCount = sorted.filter(item => item.status === "timeout").length;
+      const closedCount = sorted.length - openPorts.length - timeoutCount;
+      const resolvedIp = sorted.find(item => item.resolvedIp)?.resolvedIp ?? null;
+      const tunnelSuspected = sorted.some(item => item.tunnelSuspected);
+      const historyEntry: PortHistoryEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        host,
+        ports: portsText,
+        totalPorts: sorted.length,
+        openCount: openPorts.length,
+        closedCount,
+        timeoutCount,
+        openPorts,
+        resolvedIp,
+        tunnelSuspected,
+        createdAt: Date.now(),
+      };
+      setPortHistory(prev => {
+        const next = [historyEntry, ...prev.filter(item => item.host !== historyEntry.host)].slice(
+          0,
+          MAX_PORT_HISTORY,
+        );
+        savePortHistory(next);
+        return next;
+      });
     } catch (reason) {
       if (scanGenerationRef.current !== generation) return;
       setPortError(platformErrorMessage(reason, "端口扫描失败"));
@@ -834,25 +1093,97 @@ export function DevToolboxSiteCheckSection() {
     }
   }
 
+  function removePortHistoryEntry(id: string) {
+    setPortHistory(prev => {
+      const next = prev.filter(item => item.id !== id);
+      savePortHistory(next);
+      return next;
+    });
+  }
+
+  function clearPortHistory() {
+    setPortHistory([]);
+    savePortHistory([]);
+  }
+
   function clearPortResults() {
     scanGenerationRef.current += 1;
     setScanning(false);
     setPortResults([]);
+    setPortStatusFilter("all");
+    setIpGeoState(null);
     setScanTotal(0);
     setPortError("");
     setScanStatusText("");
   }
 
+  function handleOpenBaotaPing() {
+    const domain = extractDomain(parsedDomainInput.trim() ? parsedDomainInput : domainInput);
+    if (!domain || !DOMAIN_PATTERN.test(domain)) {
+      setDomainError("请先输入有效的域名后再打开宝塔检测");
+      return;
+    }
+    const url = `https://t.bt.cn/ping/${encodeURIComponent(domain)}.html`;
+    setDomainError("");
+    if (runningInTauri) {
+      void ipLocationClient
+        .openExternal(url)
+        .catch(() => openUrl(url))
+        .catch((error) => {
+          setDomainError(error instanceof Error ? error.message : "无法打开系统浏览器");
+        });
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function handleDomainRawChange(nextRaw: string) {
+    setDomainInput(nextRaw);
+    setParsedDomainInput(extractDomain(nextRaw));
+  }
+
+  async function runEgressProbe() {
+    if (egressLoading) return;
+    setEgressLoading(true);
+    setEgressError("");
+    try {
+      const report = await ipLocationClient.probeEgress();
+      setEgressReport(report);
+    } catch (reason) {
+      setEgressError(platformErrorMessage(reason, "出口 IP 检测失败"));
+    } finally {
+      setEgressLoading(false);
+    }
+  }
+
+  async function runTlsCertCheck(domain: string, port: number, generation: number) {
+    setTlsCertRequested(true);
+    setTlsCertLoading(true);
+    setTlsCert(null);
+    setTlsCertError("");
+    try {
+      const report = await checkDevToolboxTlsCert({ domain, port });
+      if (tlsGenerationRef.current !== generation) return;
+      setTlsCert(report);
+    } catch (reason) {
+      if (tlsGenerationRef.current !== generation) return;
+      setTlsCertError(platformErrorMessage(reason, "SSL 证书检测失败"));
+    } finally {
+      if (tlsGenerationRef.current === generation) setTlsCertLoading(false);
+    }
+  }
+
   function startDomainDetect(event: FormEvent) {
     event.preventDefault();
     if (detecting) return;
-    runDomainDetect(domainInput);
+    runDomainDetect(domainInput, parsedDomainInput);
   }
 
-  function runDomainDetect(rawInput: string) {
+  function runDomainDetect(rawInput: string, overrideDomain?: string) {
     if (detecting) return;
-    const domain = extractDomain(rawInput);
-    setDomainInput(domain);
+    const domain = extractDomain(overrideDomain?.trim() ? overrideDomain : rawInput);
+    setDomainInput(rawInput);
+    setParsedDomainInput(domain);
     if (!domain) {
       setDomainError("请输入域名，例如 baidu.com");
       return;
@@ -860,6 +1191,18 @@ export function DevToolboxSiteCheckSection() {
     if (!DOMAIN_PATTERN.test(domain)) {
       setDomainError("请输入有效的域名，例如 baidu.com");
       return;
+    }
+
+    const httpsTarget = parseHttpsTarget(rawInput);
+    const tlsGen = tlsGenerationRef.current + 1;
+    tlsGenerationRef.current = tlsGen;
+    if (httpsTarget.isHttps) {
+      void runTlsCertCheck(domain, httpsTarget.port, tlsGen);
+    } else {
+      setTlsCertRequested(false);
+      setTlsCertLoading(false);
+      setTlsCert(null);
+      setTlsCertError("");
     }
 
     closeDomainSocket();
@@ -872,6 +1215,7 @@ export function DevToolboxSiteCheckSection() {
     setOwnershipError("");
     setOwnershipLoading(false);
     setDomainError("");
+    setDnsIpGeoMap({});
     setDetecting(true);
     setDomainProgress({ percent: 10, text: "正在连接检测服务..." });
     setDomainResult(emptyDomainState(true));
@@ -958,17 +1302,61 @@ export function DevToolboxSiteCheckSection() {
     return <span className="dev-toolbox-site-pending">{detecting ? "检测中…" : "-"}</span>;
   };
 
-  const renderDnsRecords = (records: DnsRecord[], received: boolean) => {
+  async function handleLookupDnsIp(rawIp: string) {
+    const ip = rawIp.trim();
+    if (!ip || dnsIpGeoMap[ip]?.loading) return;
+    setDnsIpGeoMap(current => ({ ...current, [ip]: { loading: true, text: "", error: "" } }));
+    try {
+      const result = await ipLocationClient.query(ip);
+      const loc = result?.location;
+      const parts = [loc?.country, loc?.province, loc?.city, loc?.isp].filter(Boolean);
+      const text = loc?.display || parts.join(" ") || (result?.found ? "已查询，暂无详情" : "未查询到");
+      setDnsIpGeoMap(current => ({ ...current, [ip]: { loading: false, text, error: "" } }));
+    } catch (reason) {
+      setDnsIpGeoMap(current => ({ ...current, [ip]: { loading: false, text: "", error: platformErrorMessage(reason, "查询失败") } }));
+    }
+  }
+
+  const renderDnsRecords = (records: DnsRecord[], received: boolean, groupKey: string) => {
     if (!received) return renderReceived(false, null);
     if (records.length === 0) return "-";
     return (
       <div className="dev-toolbox-site-dns-list">
-        {records.map((record, index) => (
+        {records.map((record, index) => {
+          const isIpRecord = ["A", "AAAA"].includes((record.type || "").toUpperCase());
+          return (
           <div key={`${record.type}-${index}`} className="dev-toolbox-site-dns-item">
             <strong>{record.type || "记录"}</strong>
-            <span>{record.value.length > 0 ? record.value.join(", ") : "-"}</span>
+            {record.value.length > 0 ? (
+              <span className="dev-toolbox-site-dns-values">
+                {record.value.map((val, valIdx) => {
+                  const geo = isIpRecord ? dnsIpGeoMap[val.trim()] : undefined;
+                  return (
+                  <span key={`${val}-${valIdx}`} className="dev-toolbox-site-inline-copy">
+                    <span className="is-mono">{val}</span>
+                    {renderCopyButton(`${groupKey}-${index}-${valIdx}`, val, `复制 ${record.type || "DNS"} 记录`)}
+                    {isIpRecord ? (
+                      <button
+                        type="button"
+                        className={`dev-toolbox-site-copy-btn${geo?.text ? " is-geo" : geo?.error ? " is-geo-error" : ""}`}
+                        title={`查询 ${val} 的 IP 归属地`}
+                        disabled={geo?.loading}
+                        onClick={() => void handleLookupDnsIp(val)}
+                      >
+                        {geo?.loading ? <Loader2 size={11} className="dev-toolbox-site-spin" aria-hidden="true" /> : <Globe size={11} aria-hidden="true" />}
+                        <span>{geo?.loading ? "查询中" : geo?.text ? geo.text : geo?.error ? geo.error : "归属地"}</span>
+                      </button>
+                    ) : null}
+                  </span>
+                  );
+                })}
+              </span>
+            ) : (
+              <span>-</span>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   };
@@ -1274,13 +1662,82 @@ export function DevToolboxSiteCheckSection() {
 
           {portResults.length > 0 ? (
             <div className="dev-toolbox-site-results">
+              {portSummary.tunnelSuspected ? (
+                <div className="dev-toolbox-site-tunnel-alert" role="status">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <span>
+                    检测到本机可能开启了 <strong>TUN / 虚拟网卡透明代理</strong> 或 <strong>Fake-IP</strong>
+                    {portSummary.resolvedIp ? `（解析地址：${portSummary.resolvedIp}）` : ""}
+                    ：出站 TCP 握手被代理接管直接返回成功，以下“代理接管”结果<strong>不代表目标服务器真实开放</strong>。请临时关闭代理客户端的 TUN 模式后重试。
+                  </span>
+                </div>
+              ) : null}
               <div className="dev-toolbox-site-result-head">
                 <strong>扫描结果</strong>
                 <div className="dev-toolbox-site-counts">
-                  <span className="dev-toolbox-site-pill is-ok">开放 {portSummary.open}</span>
-                  <span className="dev-toolbox-site-pill is-bad">关闭 {portSummary.closed}</span>
+                  {portSummary.resolvedIp ? (
+                    <span className="dev-toolbox-site-inline-copy">
+                      <button
+                        type="button"
+                        className={`dev-toolbox-site-pill is-info is-mono is-clickable${ipGeoState?.ip === portSummary.resolvedIp && ipGeoState.text ? " is-active" : ""}`}
+                        title="点击查询 IP 归属地"
+                        onClick={() => void handleLookupResolvedIp(portSummary.resolvedIp!)}
+                      >
+                        {ipGeoState?.ip === portSummary.resolvedIp && ipGeoState.loading ? (
+                          <Loader2 size={11} className="dev-toolbox-site-spin" aria-hidden="true" />
+                        ) : (
+                          <Globe size={11} aria-hidden="true" />
+                        )}
+                        <span>IP {portSummary.resolvedIp}</span>
+                        {ipGeoState?.ip === portSummary.resolvedIp && ipGeoState.text ? (
+                          <span className="dev-toolbox-site-ip-geo">· {ipGeoState.text}</span>
+                        ) : ipGeoState?.ip === portSummary.resolvedIp && ipGeoState.error ? (
+                          <span className="dev-toolbox-site-ip-geo is-error">· {ipGeoState.error}</span>
+                        ) : null}
+                      </button>
+                      {renderCopyButton("port-resolved-ip", portSummary.resolvedIp, "复制解析 IP")}
+                    </span>
+                  ) : null}
+                  {portSummary.tunnelSuspected ? (
+                    <button
+                      type="button"
+                      aria-pressed={portStatusFilter === "open"}
+                      className={`dev-toolbox-site-pill is-warn is-clickable${portStatusFilter === "open" ? " is-active" : ""}`}
+                      title="点击筛选代理接管端口"
+                      onClick={() => setPortStatusFilter(current => current === "open" ? "all" : "open")}
+                    >
+                      代理接管 {portSummary.open}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-pressed={portStatusFilter === "open"}
+                      className={`dev-toolbox-site-pill is-ok is-clickable${portStatusFilter === "open" ? " is-active" : ""}`}
+                      title="点击筛选开放端口"
+                      onClick={() => setPortStatusFilter(current => current === "open" ? "all" : "open")}
+                    >
+                      开放 {portSummary.open}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={portStatusFilter === "closed"}
+                    className={`dev-toolbox-site-pill is-bad is-clickable${portStatusFilter === "closed" ? " is-active" : ""}`}
+                    title="点击筛选关闭端口"
+                    onClick={() => setPortStatusFilter(current => current === "closed" ? "all" : "closed")}
+                  >
+                    关闭 {portSummary.closed}
+                  </button>
                   {portSummary.timeout > 0 ? (
-                    <span className="dev-toolbox-site-pill is-warn">超时 {portSummary.timeout}</span>
+                    <button
+                      type="button"
+                      aria-pressed={portStatusFilter === "timeout"}
+                      className={`dev-toolbox-site-pill is-warn is-clickable${portStatusFilter === "timeout" ? " is-active" : ""}`}
+                      title="点击筛选超时端口"
+                      onClick={() => setPortStatusFilter(current => current === "timeout" ? "all" : "timeout")}
+                    >
+                      超时 {portSummary.timeout}
+                    </button>
                   ) : null}
                 </div>
               </div>
@@ -1294,11 +1751,19 @@ export function DevToolboxSiteCheckSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {portResults.map(item => (
+                    {filteredPortResults.length > 0 ? filteredPortResults.map(item => (
                       <tr key={item.port}>
                         <td className="is-mono">{item.port}</td>
                         <td>
-                          {item.status === "open" ? (
+                          {item.status === "open" && item.tunnelSuspected ? (
+                            <span
+                              className="dev-toolbox-site-pill is-warn"
+                              title={item.detail ?? "疑似本机 TUN/透明代理接管"}
+                            >
+                              <AlertTriangle size={12} aria-hidden="true" />
+                              代理接管 (假开放)
+                            </span>
+                          ) : item.status === "open" ? (
                             <span className="dev-toolbox-site-pill is-ok">
                               <CheckCircle2 size={12} aria-hidden="true" />
                               开放
@@ -1317,7 +1782,14 @@ export function DevToolboxSiteCheckSection() {
                         </td>
                         <td>{item.responseTimeMs !== null ? `${item.responseTimeMs} ms` : "-"}</td>
                       </tr>
-                    ))}
+                    )) : (
+                      <tr>
+                        <td colSpan={3} className="dev-toolbox-site-filter-empty">
+                          <span>当前筛选条件下没有端口结果</span>
+                          <button type="button" className="dev-toolbox-link-btn" onClick={() => setPortStatusFilter("all")}>显示全部</button>
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1327,29 +1799,171 @@ export function DevToolboxSiteCheckSection() {
               输入目标主机与端口后点击「开始扫描」，将在本机直接发起 TCP 连接检测。
             </p>
           ) : null}
+
+          <section className="dev-toolbox-site-history">
+            <div className="dev-toolbox-io-head">
+              <span className="dev-toolbox-site-history-heading">
+                <History size={14} aria-hidden="true" />
+                <span>检测历史（{portHistory.length}）</span>
+              </span>
+              {portHistory.length > 0 ? (
+                <button type="button" className="dev-toolbox-link-btn" onClick={clearPortHistory}>
+                  <Trash2 size={13} aria-hidden="true" />
+                  <span>清空历史</span>
+                </button>
+              ) : null}
+            </div>
+            {portHistory.length === 0 ? (
+              <div className="dev-toolbox-site-history-empty">
+                暂无检测历史，端口扫描完成后会自动记录最近 {MAX_PORT_HISTORY} 条结果
+              </div>
+            ) : (
+              <div className="dev-toolbox-table-wrap dev-toolbox-site-history-list">
+                <table className="dev-toolbox-table">
+                  <thead>
+                    <tr>
+                      <th className="is-time">时间</th>
+                      <th className="is-domain">目标主机</th>
+                      <th>结果摘要</th>
+                      <th className="is-ops">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {portHistory.map(item => (
+                      <tr key={item.id}>
+                        <td className="dev-toolbox-site-history-time">
+                          {formatSiteHistoryTime(item.createdAt)}
+                        </td>
+                        <td className="dev-toolbox-site-history-domain">
+                          <button
+                            type="button"
+                            className="dev-toolbox-site-history-domain-btn"
+                            title={`填入主机与端口并重新扫描（${item.ports}）`}
+                            disabled={scanning}
+                            onClick={() => void runPortScan(item.host, item.ports)}
+                          >
+                            {item.host}
+                          </button>
+                        </td>
+                        <td
+                          className="dev-toolbox-site-history-summary"
+                          title={portHistorySummary(item)}
+                        >
+                          {portHistorySummary(item)}
+                        </td>
+                        <td className="is-ops">
+                          <div className="dev-toolbox-row-actions">
+                            <button
+                              type="button"
+                              className="dev-toolbox-icon-btn"
+                              title="重新扫描"
+                              aria-label="重新扫描"
+                              disabled={scanning}
+                              onClick={() => void runPortScan(item.host, item.ports)}
+                            >
+                              <RotateCcw size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="dev-toolbox-icon-btn is-danger"
+                              title="删除记录"
+                              aria-label="删除记录"
+                              onClick={() => removePortHistoryEntry(item.id)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         </>
       ) : (
         <>
           <form className="dev-toolbox-site-form" onSubmit={startDomainDetect}>
-            <div className="dev-toolbox-site-domain-row">
+            <div className="dev-toolbox-site-domain-dual-row">
               <label className="dev-toolbox-form-field">
-                <span>目标域名</span>
+                <span>原始输入（支持粘贴 URL，https:// 将自动检测证书）</span>
                 <input
                   value={domainInput}
-                  onChange={event => setDomainInput(event.target.value)}
-                  placeholder="请输入域名，例如：baidu.com"
+                  onChange={event => handleDomainRawChange(event.target.value)}
+                  placeholder="例如：https://www.wlphp.com/path 或 wlphp.com"
                   autoComplete="off"
                   spellCheck={false}
                 />
               </label>
-              <button type="submit" className="dev-toolbox-btn is-primary" disabled={detecting}>
-                {detecting ? (
-                  <Loader2 size={14} className="dev-toolbox-site-spin" aria-hidden="true" />
+              <label className="dev-toolbox-form-field">
+                <span>解析域名（实际检测目标）</span>
+                <input
+                  value={parsedDomainInput}
+                  onChange={event => setParsedDomainInput(event.target.value)}
+                  placeholder="自动提取域名"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <div className="dev-toolbox-site-form-actions">
+                <button type="submit" className="dev-toolbox-btn is-primary" disabled={detecting}>
+                  {detecting ? (
+                    <Loader2 size={14} className="dev-toolbox-site-spin" aria-hidden="true" />
+                  ) : (
+                    <Search size={14} aria-hidden="true" />
+                  )}
+                  <span>{detecting ? "检测中..." : "检测"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="dev-toolbox-btn"
+                  title="打开宝塔多地 Ping 检测（https://t.bt.cn/ping/<域名>.html）"
+                  onClick={handleOpenBaotaPing}
+                >
+                  <ExternalLink size={14} aria-hidden="true" />
+                  <span>宝塔检测</span>
+                </button>
+              </div>
+            </div>
+            <div className="dev-toolbox-site-egress-bar">
+              <button
+                type="button"
+                className="dev-toolbox-btn dev-toolbox-site-egress-btn"
+                disabled={egressLoading}
+                onClick={() => void runEgressProbe()}
+              >
+                {egressLoading ? (
+                  <Loader2 size={13} className="dev-toolbox-site-spin" aria-hidden="true" />
                 ) : (
-                  <Search size={14} aria-hidden="true" />
+                  <Globe size={13} aria-hidden="true" />
                 )}
-                <span>{detecting ? "检测中..." : "检测"}</span>
+                <span>{egressLoading ? "获取出口 IP..." : egressReport ? "刷新本机出口 IP" : "查询本机出口 IP"}</span>
               </button>
+              {egressError ? <span className="dev-toolbox-site-egress-error">{egressError}</span> : null}
+              {egressReport ? (
+                <div className="dev-toolbox-site-egress-chips">
+                  {Object.values(
+                    egressReport.results
+                      .filter(item => item.ok && item.ip)
+                      .reduce<Record<string, (typeof egressReport.results)[number]>>((acc, item) => {
+                        const key = `${item.region}:${item.ip}`;
+                        const existing = acc[key];
+                        if (!existing || (item.location?.length ?? 0) > (existing.location?.length ?? 0)) {
+                          acc[key] = item;
+                        }
+                        return acc;
+                      }, {}),
+                  ).map(item => (
+                    <span key={item.nodeId} className="dev-toolbox-site-pill is-info is-mono">
+                      <span>{item.region === "domestic" ? "国内" : "海外"} {item.ip}</span>
+                      {item.location ? <span className="dev-toolbox-site-ip-geo">· {item.location}</span> : null}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <span className="dev-toolbox-site-egress-hint">点击可对比本机当前出口 IP（排查 DNS 分流 / 代理影响）</span>
+              )}
             </div>
           </form>
           {domainError ? (
@@ -1383,6 +1997,73 @@ export function DevToolboxSiteCheckSection() {
                 ))}
               </div>
 
+              {tlsCertRequested ? (
+                <section className="dev-toolbox-site-info-card">
+                  <h3 className="dev-toolbox-site-info-title">SSL / TLS 证书检查</h3>
+                  {tlsCertLoading ? (
+                    <p className="dev-toolbox-site-empty">
+                      <Loader2 size={13} className="dev-toolbox-site-spin" aria-hidden="true" /> 正在检测 HTTPS 证书...
+                    </p>
+                  ) : tlsCertError ? (
+                    <p className="dev-toolbox-error" role="alert">{tlsCertError}</p>
+                  ) : tlsCert ? (
+                    <div className="dev-toolbox-site-info-grid">
+                      <div className="dev-toolbox-site-info-item">
+                        <span className="dev-toolbox-site-info-label">证书校验</span>
+                        <div className="dev-toolbox-site-info-value">
+                          {tlsCert.verified ? (
+                            <span className="dev-toolbox-site-pill is-ok"><CheckCircle2 size={12} aria-hidden="true" />受信任</span>
+                          ) : (
+                            <span className="dev-toolbox-site-pill is-bad" title={tlsCert.verifyError ?? undefined}><XCircle size={12} aria-hidden="true" />校验未通过</span>
+                          )}
+                          {tlsCert.verifyError ? <small className="dev-toolbox-site-cert-note">{tlsCert.verifyError}</small> : null}
+                        </div>
+                      </div>
+                      <div className="dev-toolbox-site-info-item">
+                        <span className="dev-toolbox-site-info-label">有效期状态</span>
+                        <div className="dev-toolbox-site-info-value">
+                          {tlsCert.expired ? (
+                            <span className="dev-toolbox-site-pill is-bad">已过期</span>
+                          ) : tlsCert.notYetValid ? (
+                            <span className="dev-toolbox-site-pill is-warn">尚未生效</span>
+                          ) : (
+                            <span className={`dev-toolbox-site-pill ${tlsCert.daysRemaining <= 14 ? "is-warn" : "is-ok"}`}>
+                              有效 · 剩余 {tlsCert.daysRemaining} 天
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="dev-toolbox-site-info-item">
+                        <span className="dev-toolbox-site-info-label">生效 / 到期</span>
+                        <div className="dev-toolbox-site-info-value is-mono">{formatCertTime(tlsCert.notBefore)} ~ {formatCertTime(tlsCert.notAfter)}</div>
+                      </div>
+                      <div className="dev-toolbox-site-info-item">
+                        <span className="dev-toolbox-site-info-label">连接端点</span>
+                        <div className="dev-toolbox-site-info-value is-mono">{tlsCert.domain}:{tlsCert.port}{tlsCert.resolvedIp ? ` (${tlsCert.resolvedIp})` : ""}</div>
+                      </div>
+                      <div className="dev-toolbox-site-info-item">
+                        <span className="dev-toolbox-site-info-label">颁发者</span>
+                        <div className="dev-toolbox-site-info-value">{tlsCert.issuer}</div>
+                      </div>
+                      <div className="dev-toolbox-site-info-item">
+                        <span className="dev-toolbox-site-info-label">主题</span>
+                        <div className="dev-toolbox-site-info-value">{tlsCert.subject}</div>
+                      </div>
+                      {tlsCert.sans.length > 0 ? (
+                        <div className="dev-toolbox-site-info-item is-wide">
+                          <span className="dev-toolbox-site-info-label">SAN 域名</span>
+                          <div className="dev-toolbox-site-info-value">
+                            <div className="dev-toolbox-site-sans">
+                              {tlsCert.sans.map(san => <span key={san} className="dev-toolbox-site-pill is-info is-mono">{san}</span>)}
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+
               <section className="dev-toolbox-site-info-card">
                 <h3 className="dev-toolbox-site-info-title">域名检查</h3>
                 <div className="dev-toolbox-site-info-grid">
@@ -1391,7 +2072,14 @@ export function DevToolboxSiteCheckSection() {
                     <div className="dev-toolbox-site-info-value">
                       {renderReceived(
                         domainResult.flags.registrar,
-                        domainResult.registrar || "-",
+                        domainResult.registrar ? (
+                          <span className="dev-toolbox-site-inline-copy">
+                            <span>{domainResult.registrar}</span>
+                            {renderCopyButton("domain-registrar", domainResult.registrar, "复制注册商")}
+                          </span>
+                        ) : (
+                          "-"
+                        ),
                       )}
                     </div>
                   </div>
@@ -1449,7 +2137,10 @@ export function DevToolboxSiteCheckSection() {
                         domainResult.flags.authDns,
                         domainResult.dnsServers.length > 0 ? (
                           <>
-                            {domainResult.dnsServers.join(" / ")}
+                            <span className="dev-toolbox-site-inline-copy">
+                              <span>{domainResult.dnsServers.join(" / ")}</span>
+                              {renderCopyButton("dns-servers", domainResult.dnsServers.join(" / "), "复制 DNS 服务商")}
+                            </span>
                             {domainResult.includeAliDns ? (
                               <span className="dev-toolbox-site-hint">（阿里云提供 DNS 服务）</span>
                             ) : null}
@@ -1463,7 +2154,7 @@ export function DevToolboxSiteCheckSection() {
                   <div className="dev-toolbox-site-info-item">
                     <span className="dev-toolbox-site-info-label">DNS 服务商解析结果</span>
                     <div className="dev-toolbox-site-info-value">
-                      {renderDnsRecords(domainResult.authRecords, domainResult.flags.authResolve)}
+                      {renderDnsRecords(domainResult.authRecords, domainResult.flags.authResolve, "auth-dns")}
                     </div>
                   </div>
                   <div className="dev-toolbox-site-info-item">
@@ -1472,6 +2163,7 @@ export function DevToolboxSiteCheckSection() {
                       {renderDnsRecords(
                         domainResult.recursiveRecords,
                         domainResult.flags.recursiveResolve,
+                        "rec-dns",
                       )}
                     </div>
                   </div>
@@ -1517,9 +2209,14 @@ export function DevToolboxSiteCheckSection() {
                       {renderReceived(
                         domainResult.flags.beian,
                         domainResult.beian ? (
-                          <span className="dev-toolbox-site-pill is-ok">
-                            <CheckCircle2 size={12} aria-hidden="true" />
-                            网站已备案{domainResult.icpNumber ? `（${domainResult.icpNumber}）` : ""}
+                          <span className="dev-toolbox-site-inline-copy">
+                            <span className="dev-toolbox-site-pill is-ok">
+                              <CheckCircle2 size={12} aria-hidden="true" />
+                              网站已备案{domainResult.icpNumber ? `（${domainResult.icpNumber}）` : ""}
+                            </span>
+                            {domainResult.icpNumber
+                              ? renderCopyButton("icp-number", domainResult.icpNumber, "复制备案号")
+                              : null}
                           </span>
                         ) : (
                           <span className="dev-toolbox-site-pill is-muted">未备案</span>
@@ -1551,14 +2248,43 @@ export function DevToolboxSiteCheckSection() {
                     <div className="dev-toolbox-site-info-value">
                       {renderReceived(
                         domainResult.flags.ping,
-                        domainResult.pingOk ? (
-                          <span className="dev-toolbox-site-pill is-ok">
-                            <CheckCircle2 size={12} aria-hidden="true" />
-                            Ping 检查正常
-                          </span>
-                        ) : (
-                          <span className="dev-toolbox-site-pill is-bad">Ping 异常</span>
-                        ),
+                        <span className="dev-toolbox-site-inline-copy">
+                          {domainResult.pingOk ? (
+                            <span className="dev-toolbox-site-pill is-ok">
+                              <CheckCircle2 size={12} aria-hidden="true" />
+                              Ping 检查正常
+                            </span>
+                          ) : (
+                            <span className="dev-toolbox-site-pill is-bad">Ping 异常</span>
+                          )}
+                          <button
+                            type="button"
+                            className="dev-toolbox-site-action-btn"
+                            title={`打开命令行执行 ping ${detectedDomain || extractDomain(domainInput)}`}
+                            onClick={() => void handleOpenTerminalPing(detectedDomain || extractDomain(domainInput))}
+                          >
+                            <Terminal size={12} aria-hidden="true" />
+                            <span>命令行 Ping</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="dev-toolbox-site-action-btn"
+                            title="打开命令行执行 ipconfig /flushdns 清理本机 DNS 缓存"
+                            onClick={() => void handleOpenTerminalTool("flushdns")}
+                          >
+                            <RotateCcw size={12} aria-hidden="true" />
+                            <span>清理本机 DNS</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="dev-toolbox-site-action-btn"
+                            title={`打开命令行执行 tracert ${detectedDomain || extractDomain(domainInput)} 检测跳数`}
+                            onClick={() => void handleOpenTerminalTool("tracert", detectedDomain || extractDomain(domainInput))}
+                          >
+                            <Radar size={12} aria-hidden="true" />
+                            <span>检测跳数</span>
+                          </button>
+                        </span>,
                       )}
                     </div>
                   </div>
@@ -1603,10 +2329,24 @@ export function DevToolboxSiteCheckSection() {
                       ) : ownership && ownership.panels.length > 0 ? (
                         <div className="dev-toolbox-site-owner-list">
                           {ownership.panels.map(panel => (
-                            <div className="dev-toolbox-site-owner-item" key={panel.panelId}>
+                            <div
+                              className="dev-toolbox-site-owner-item is-clickable"
+                              key={panel.panelId}
+                              role="button"
+                              tabIndex={0}
+                              title={`点击跳转到宝塔面板：${panel.panelName}`}
+                              onClick={() => handleNavigateToPanel(panel.panelId, panel.panelName)}
+                              onKeyDown={event => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  handleNavigateToPanel(panel.panelId, panel.panelName);
+                                }
+                              }}
+                            >
                               <div className="dev-toolbox-site-owner-head">
                                 <Server size={13} aria-hidden="true" />
                                 <strong>{panel.panelName}</strong>
+                                {renderCopyButton(`panel-name-${panel.panelId}`, panel.panelName, "复制面板名称")}
                                 <span
                                   className={`dev-toolbox-site-pill ${
                                     panel.panelStatus === "online"
@@ -1621,8 +2361,17 @@ export function DevToolboxSiteCheckSection() {
                                 {panel.groupName ? (
                                   <span className="dev-toolbox-site-owner-group">{panel.groupName}</span>
                                 ) : null}
+                                <span className="dev-toolbox-site-owner-jump">
+                                  <span>前往面板</span>
+                                  <ArrowUpRight size={12} aria-hidden="true" />
+                                </span>
                               </div>
-                              <div className="dev-toolbox-site-owner-meta">{panel.panelUrl}</div>
+                              <div className="dev-toolbox-site-owner-meta">
+                                <span className="dev-toolbox-site-inline-copy">
+                                  <span className="is-mono">{panel.panelUrl}</span>
+                                  {renderCopyButton(`panel-url-${panel.panelId}`, panel.panelUrl, "复制面板地址")}
+                                </span>
+                              </div>
                               <div className="dev-toolbox-site-owner-meta">
                                 匹配依据：
                                 {panel.matchSource === "siteDomain" ? "宝塔站点域名" : "面板地址 / 解析 IP"}
@@ -1678,6 +2427,7 @@ export function DevToolboxSiteCheckSection() {
                           {ownership.accounts.map(account => (
                             <div className="dev-toolbox-site-owner-account" key={account.id}>
                               <strong>{account.accountName}</strong>
+                              {renderCopyButton(`owner-account-${account.id}`, account.accountName, "复制账号名称")}
                               <span>
                                 {[account.cloudType, account.groupName].filter(Boolean).join(" · ") || "-"}
                               </span>

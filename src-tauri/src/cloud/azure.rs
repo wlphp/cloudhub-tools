@@ -16,13 +16,14 @@ fn credentials(id: i64) -> Result<AzureCredentials, String> {
     Ok(AzureCredentials { client_id, client_secret: crate::decrypt_secret(&secret_ciphertext)?, tenant_id, subscription_id })
 }
 
-async fn token(credentials: &AzureCredentials) -> Result<String, String> {
-    let response = reqwest::Client::new().post(format!("https://login.microsoftonline.com/{}/oauth2/v2.0/token", crate::rpc_encode(&credentials.tenant_id))).form(&[("client_id", credentials.client_id.as_str()), ("client_secret", credentials.client_secret.as_str()), ("grant_type", "client_credentials"), ("scope", "https://management.azure.com/.default")]).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|error| format!("Azure OAuth 请求失败: {error}"))?; let status = response.status(); let data: Value = response.json().await.map_err(|error| format!("Azure OAuth 返回解析失败: {error}"))?; if !status.is_success() { return Err(data.get("error_description").or_else(|| data.get("error")).and_then(Value::as_str).unwrap_or("Azure OAuth 失败").to_string()); } data.get("access_token").and_then(Value::as_str).map(String::from).ok_or_else(|| "Azure OAuth 未返回 access token".into())
+async fn token(id: i64, credentials: &AzureCredentials) -> Result<String, String> {
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client.post(format!("https://login.microsoftonline.com/{}/oauth2/v2.0/token", crate::rpc_encode(&credentials.tenant_id))).form(&[("client_id", credentials.client_id.as_str()), ("client_secret", credentials.client_secret.as_str()), ("grant_type", "client_credentials"), ("scope", "https://management.azure.com/.default")]).send().await.map_err(|error| format!("Azure OAuth 请求失败: {error}"))?; let status = response.status(); let data: Value = response.json().await.map_err(|error| format!("Azure OAuth 返回解析失败: {error}"))?; if !status.is_success() { return Err(data.get("error_description").or_else(|| data.get("error")).and_then(Value::as_str).unwrap_or("Azure OAuth 失败").to_string()); } data.get("access_token").and_then(Value::as_str).map(String::from).ok_or_else(|| "Azure OAuth 未返回 access token".into())
 }
 
-async fn resources_raw(credentials: &AzureCredentials) -> Result<Vec<Value>, String> {
-    let access_token = token(credentials).await?; let mut next = format!("https://management.azure.com/subscriptions/{}/resources?api-version=2021-04-01", crate::rpc_encode(&credentials.subscription_id)); let mut values = Vec::new();
-    for _ in 0..100 { if next.is_empty() { break; } let response = reqwest::Client::new().get(&next).bearer_auth(&access_token).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|error| format!("Azure ARM 请求失败: {error}"))?; let status = response.status(); let data: Value = response.json().await.map_err(|error| format!("Azure ARM 返回解析失败: {error}"))?; if !status.is_success() { return Err(data.pointer("/error/message").or_else(|| data.get("message")).and_then(Value::as_str).unwrap_or("Azure ARM 返回错误").to_string()); } values.extend(crate::array_at(&data, &["value"]).into_iter().cloned()); next = data.get("nextLink").and_then(Value::as_str).unwrap_or("").to_string(); }
+async fn resources_raw(id: i64, credentials: &AzureCredentials) -> Result<Vec<Value>, String> {
+    let access_token = token(id, credentials).await?; let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?; let mut next = format!("https://management.azure.com/subscriptions/{}/resources?api-version=2021-04-01", crate::rpc_encode(&credentials.subscription_id)); let mut values = Vec::new();
+    for _ in 0..100 { if next.is_empty() { break; } let response = client.get(&next).bearer_auth(&access_token).send().await.map_err(|error| format!("Azure ARM 请求失败: {error}"))?; let status = response.status(); let data: Value = response.json().await.map_err(|error| format!("Azure ARM 返回解析失败: {error}"))?; if !status.is_success() { return Err(data.pointer("/error/message").or_else(|| data.get("message")).and_then(Value::as_str).unwrap_or("Azure ARM 返回错误").to_string()); } values.extend(crate::array_at(&data, &["value"]).into_iter().cloned()); next = data.get("nextLink").and_then(Value::as_str).unwrap_or("").to_string(); }
     Ok(values)
 }
 
@@ -33,7 +34,7 @@ fn bucket(item: &Value) -> Value { let p = item.get("properties").cloned().unwra
 fn zone(item: &Value) -> Value { let p = item.get("properties").cloned().unwrap_or(Value::Null); json!({"DomainName": item.get("name"), "DomainStatus": p.get("provisioningState").cloned().unwrap_or(json!("ACTIVE")), "ZoneId": item.get("id"), "RecordCount": p.get("numberOfRecordSets").cloned().unwrap_or(json!(0)), "RegistrationDate": "", "_region_id": item.get("location").cloned().unwrap_or(json!("global")), "_azure_dns": true, "_raw": item}) }
 
 pub(crate) async fn resource_items(id: i64, resource_type: &str) -> ResourceResponse {
-    let now = Utc::now().timestamp_millis(); let credentials = match credentials(id) { Ok(v) => v, Err(e) => return ResourceResponse { resource_type: resource_type.into(), items: vec![], errors: vec![e], fetched_at: now } }; let values = match resources_raw(&credentials).await { Ok(v) => v, Err(e) => return ResourceResponse { resource_type: resource_type.into(), items: vec![], errors: vec![e], fetched_at: now } };
+    let now = Utc::now().timestamp_millis(); let credentials = match credentials(id) { Ok(v) => v, Err(e) => return ResourceResponse { resource_type: resource_type.into(), items: vec![], errors: vec![e], fetched_at: now } }; let values = match resources_raw(id, &credentials).await { Ok(v) => v, Err(e) => return ResourceResponse { resource_type: resource_type.into(), items: vec![], errors: vec![e], fetched_at: now } };
     let expected = match resource_type { "ecs" => "microsoft.compute/virtualmachines", "rds" => "microsoft.sql/servers", "redis" => "microsoft.cache/redis", "oss" => "microsoft.storage/storageaccounts", "domain" => "microsoft.network/dnszones", _ => return ResourceResponse { resource_type: resource_type.into(), items: vec![], errors: vec![format!("Azure 暂未接入 {resource_type} 资源")], fetched_at: now } };
     let items = values.into_iter().filter(|item| item.get("type").and_then(Value::as_str).map(|v| v.eq_ignore_ascii_case(expected)).unwrap_or(false)).map(|item| match resource_type { "ecs" => instance(&item), "rds" => rds(&item), "redis" => redis(&item), "oss" => bucket(&item), "domain" => zone(&item), _ => item }).collect();
     ResourceResponse { resource_type: resource_type.into(), items, errors: vec![], fetched_at: now }
@@ -41,8 +42,9 @@ pub(crate) async fn resource_items(id: i64, resource_type: &str) -> ResourceResp
 
 pub(crate) async fn verify_account(id: i64) -> Result<Value, String> {
     let credentials = credentials(id)?;
-    let access_token = token(&credentials).await?;
-    let response = reqwest::Client::new().get(format!("https://management.azure.com/subscriptions/{}?api-version=2022-12-01", crate::rpc_encode(&credentials.subscription_id))).bearer_auth(access_token).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|error| format!("Azure ARM 请求失败: {error}"))?;
+    let access_token = token(id, &credentials).await?;
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client.get(format!("https://management.azure.com/subscriptions/{}?api-version=2022-12-01", crate::rpc_encode(&credentials.subscription_id))).bearer_auth(access_token).send().await.map_err(|error| format!("Azure ARM 请求失败: {error}"))?;
     if !response.status().is_success() { return Err(format!("Azure 订阅验证失败：{}", response.status())); }
     let regions = crate::configured_regions(id, "eastasia")?;
     let default_region = regions.first().cloned().ok_or_else(|| "Azure 未配置可用区域".to_string())?;

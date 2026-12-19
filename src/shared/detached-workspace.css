@@ -10,7 +10,7 @@
 .workspace-popout > .page-detach-tools button { background: var(--jb-surface-2); }
 
 /* 使「脱离父页面」右边界与各类自带内边距/最大宽度页面的标题和正文右边界对齐 */
-.page-detach-tools:has(+ .detachable-page-body > .plugin-page-host),
+.page-detach-tools:has(+ .detachable-page-body > .plugin-page-host) { display: none; }
 .page-detach-tools:has(+ .detachable-page-body > .notes-panel),
 .page-detach-tools:has(+ .detachable-page-body > .auth-panel) { margin-right: 20px; }
 .page-detach-tools:has(+ .detachable-page-body > .plugin-page-host .hardware-info-body) { margin-right: 40px; }

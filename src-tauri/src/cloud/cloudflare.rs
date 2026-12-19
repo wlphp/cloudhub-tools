@@ -37,7 +37,7 @@ async fn request_payload(id: i64, method: Method, path: &str, query: &[(String, 
     if account_cloud_type(id)? != "cloudflare" { return Err("当前账号不是 Cloudflare 账号".into()); }
     let (account, token) = account_credentials(id)?;
     let action = format!("{} {}", method, path);
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)).build().map_err(|_| "无法初始化 Cloudflare 请求")?;
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)))?;
     let mut req = client.request(method, format!("https://api.cloudflare.com/client/v4/{path}")).bearer_auth(token).query(query);
     if let Some(body) = body { req = req.json(&body); }
     if let Some((content_type, bytes)) = upload { req = req.header(reqwest::header::CONTENT_TYPE, content_type).body(bytes); }

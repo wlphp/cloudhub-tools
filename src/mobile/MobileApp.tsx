@@ -36,8 +36,9 @@ import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, Hou
 import type { Account, ApiLog, LocalAsset, ManagedHost, PanelConnection, PanelConnectionDraft, TransferAccount } from "../shared/types";
 import packageJson from "../../package.json";
 import { accountsClient, balancesClient, certificatesClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, storageClient } from "../platform/clients";
+import { networkClient, type PoolStatus } from "../platform/clients/network";
 import type { OssObjectListing } from "../platform/clients/storage";
-import { assetTypes, cloudProvider, cloudProviders, matchCloudTypeFromText, resourceLabels, syncAssetTypes } from "../features/cloud/catalog";
+import { assetTypes, cloudProvider, cloudProviders, matchCloudTypeFromText, resolveAccountProxyBadge, resourceLabels, syncAssetTypes } from "../features/cloud/catalog";
 import { financeAmount, financeCapability, financeStatusLabel, supportLabel, type AccountFinance } from "../features/cloud/finance";
 import { cloudHubAccountOrderStorageKey, cloudHubAssetOrderStorageKey, cloudHubFavoriteAssetOrderStorageKey, cloudHubFavoriteAssetsStorageKey, cloudHubManagedHostOrderStorageKey, cloudHubUiThemeStorageKey, readUiTheme } from "../features/app/constants";
 import { assetFavoriteKey, savedFavoriteAssetKeys, stringListFromValue } from "../features/assets/preferences";
@@ -508,6 +509,11 @@ export function MobileApp() {
   const pullRefreshActionRef = useRef<(() => Promise<void>) | null>(null);
   const monitorRefreshRef = useRef<(() => Promise<void>) | null>(null);
   const [showAddAccount, setShowAddAccount] = useState(false);
+  const [proxyPool, setProxyPool] = useState<PoolStatus | null>(null);
+  useEffect(() => {
+    if (!showAddAccount && tab !== "home" && tab !== "accounts") return;
+    void networkClient.get().then(setProxyPool).catch(() => {});
+  }, [showAddAccount, tab]);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [accountActionMenu, setAccountActionMenu] = useState<{ account: Account; x: number; y: number } | null>(null);
   const [newAccountCloud, setNewAccountCloud] = useState("aliyun");
@@ -1311,6 +1317,7 @@ export function MobileApp() {
       access_key_secret: String(form.get("accessKeySecret") || ""),
       credential_meta: credentialMeta ? JSON.stringify(credentialMeta) : null,
       region_id: String(form.get("regionId") || "").trim(),
+      proxy_id: String(form.get("proxyId") || "").trim() || null,
       enabled: form.get("enabled") === "true",
       sort_order: editingAccount?.sort_order ?? 0,
       remark: String(form.get("remark") || "").trim(),
@@ -2132,6 +2139,15 @@ export function MobileApp() {
                   <span className="mobile-account-copy">
                     <span className="mobile-account-name-row">
                       <strong>{account.account_name}</strong>
+                      {(() => {
+                        const proxyBadge = resolveAccountProxyBadge(account, proxyPool);
+                        return proxyBadge ? (
+                          <span className={`mobile-account-status-badge is-proxy-${proxyBadge.tone}`} title={proxyBadge.title}>
+                            <Globe2 size={10} aria-hidden="true" />
+                            <span>{proxyBadge.label}</span>
+                          </span>
+                        ) : null;
+                      })()}
                       {!account.enabled && <span className="mobile-account-status-badge is-disabled">已停用</span>}
                     </span>
                     <small>{cloudProvider(account.cloud_type).label} · {account.region_id || "默认地域"}{account.group_name ? ` · ${account.group_name}` : ""}</small>
@@ -2677,6 +2693,24 @@ export function MobileApp() {
         {editingAccount && <p className="mobile-form-hint">留空会保留本机加密凭据。更改密钥 ID 时必须同时输入新 Secret。</p>}
         <DialogField label="默认地域" icon={<Globe2 size={18} />}><input name="regionId" maxLength={100} defaultValue={editingAccount?.region_id} placeholder={cloudProvider(newAccountCloud).regionPlaceholder} autoComplete="off" /></DialogField>
         <DialogField label="分组" icon={<Folder size={18} />}><GroupNameInput groups={accounts.map(account => account.group_name || "")} name="groupName" placeholder="选择或新建分组" maxLength={80} defaultValue={editingAccount?.group_name} /></DialogField>
+        <DialogField label="出站代理" icon={<Globe2 size={18} />}>
+          <select name="proxyId" defaultValue={editingAccount?.proxy_id ?? ""}>
+            <option value="">
+              {proxyPool?.enabled && proxyPool.selectedId
+                ? `跟随全局代理（${proxyPool.proxies.find((p) => p.id === proxyPool.selectedId)?.name || "已启用"}）`
+                : "跟随全局设置（当前直连）"}
+            </option>
+            <option value="direct">强制直连（不使用代理）</option>
+            {(proxyPool?.proxies ?? []).map((proxy) => (
+              <option key={proxy.id} value={proxy.id}>
+                {proxy.name ? `${proxy.name} (${proxy.url})` : proxy.url}
+              </option>
+            ))}
+            {editingAccount?.proxy_id && editingAccount.proxy_id !== "direct" && !(proxyPool?.proxies ?? []).some((p) => p.id === editingAccount.proxy_id) && (
+              <option value={editingAccount.proxy_id}>已失效代理（{editingAccount.proxy_id}）</option>
+            )}
+          </select>
+        </DialogField>
         <DialogField label="账号状态" icon={<Power size={18} />}><select name="enabled" defaultValue={editingAccount?.enabled === false ? "false" : "true"}><option value="true">启用</option><option value="false">停用</option></select></DialogField>
         <DialogField label="备注" showCount><textarea name="remark" maxLength={500} rows={2} defaultValue={editingAccount?.remark} placeholder="选填，添加备注便于后续管理" /></DialogField>
         <DialogNotice>密钥仅加密保存在本机，建议授予只读权限。</DialogNotice>

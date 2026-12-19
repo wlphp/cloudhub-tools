@@ -66,7 +66,8 @@ async fn obs_buckets(id: i64, region: &str) -> Result<Vec<Value>, String> {
     let date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
     let mut mac: Hmac<Sha1> = <Hmac<Sha1> as Mac>::new_from_slice(access_key_secret.as_bytes()).map_err(|error| error.to_string())?;
     mac.update(format!("GET\n\n\n{date}\n/").as_bytes());
-    let response = reqwest::Client::new().get(format!("https://{host}/")).header("Date", &date).header("Host", &host).header("Authorization", format!("OBS {access_key_id}:{}", B64.encode(mac.finalize().into_bytes()))).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|error| format!("OBS 请求失败: {error}"))?;
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client.get(format!("https://{host}/")).header("Date", &date).header("Host", &host).header("Authorization", format!("OBS {access_key_id}:{}", B64.encode(mac.finalize().into_bytes()))).send().await.map_err(|error| format!("OBS 请求失败: {error}"))?;
     let status = response.status();
     let body = response.text().await.map_err(|error| error.to_string())?;
     if !status.is_success() {
@@ -97,7 +98,8 @@ pub(crate) async fn request(id: i64, host: &str, path: &str, params: BTreeMap<St
     mac.update(string_to_sign.as_bytes());
     let authorization = format!("SDK-HMAC-SHA256 Access={access_key_id}, SignedHeaders=host;x-sdk-date, Signature={}", hex::encode(mac.finalize().into_bytes()));
     let url = format!("https://{host}{uri}{}", if query_text.is_empty() { String::new() } else { format!("?{query_text}") });
-    let response = reqwest::Client::new().get(url).header("Host", host).header("X-Sdk-Date", &date).header("Authorization", authorization).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|error| format!("华为云请求失败: {error}"))?;
+    let client = crate::core::network::http_client_for_account_with(id, |b| b.timeout(std::time::Duration::from_secs(30)))?;
+    let response = client.get(url).header("Host", host).header("X-Sdk-Date", &date).header("Authorization", authorization).send().await.map_err(|error| format!("华为云请求失败: {error}"))?;
     let status = response.status();
     let text = response.text().await.map_err(|error| format!("华为云返回读取失败: {error}"))?;
     let data: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"message": text}));

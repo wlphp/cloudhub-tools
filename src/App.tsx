@@ -24,6 +24,7 @@ import { applicationCatalog, applicationPreference, recordRecentApplication, sor
 import { useApplicationPreferences } from "./features/plugins/useApplicationPreferences";
 import { DataManagementPage } from "./features/accounts/DataManagementPage";
 import { NetworkSettingsPage } from "./features/settings/NetworkSettingsPage";
+import { networkClient, type PoolStatus } from "./platform/clients/network";
 import { useDialogDragging } from "./shared/useDialogDragging";
 import { GroupNameInput } from "./shared/GroupNameInput";
 import { HostPlatformIcon } from "./features/servers/HostPlatformIcon";
@@ -185,6 +186,7 @@ import {
   emptyPanelConnectionDraft,
   matchCloudTypeFromText,
   providerSyncDescription as getProviderSyncDescription,
+  resolveAccountProxyBadge,
   resourceLabels,
   supportsResourceSync as accountSupportsResourceSync,
   syncAssetTypes as getSyncAssetTypes,
@@ -305,7 +307,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.183";
+const bundledVersion = "0.1.184";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -570,6 +572,7 @@ function App() {
   const [promptValue, setPromptValue] = useState("");
   const [verifyingAccount, setVerifyingAccount] = useState(false);
   const [draft, setDraft] = useState<Draft>(empty);
+  const [proxyPool, setProxyPool] = useState<PoolStatus | null>(null);
   const [status, setStatus] = useState("");
   const [databaseImportPreview, setDatabaseImportPreview] = useState<DatabaseImportPreview | null>(null);
   const [databaseImportBusy, setDatabaseImportBusy] = useState(false);
@@ -673,6 +676,10 @@ function App() {
     [openTabKeys],
   );
   const effectiveSection = workspaceClosedAll ? null : section;
+  useEffect(() => {
+    if (!dialog && effectiveSection !== "accounts") return;
+    void networkClient.get().then(setProxyPool).catch(() => {});
+  }, [dialog, effectiveSection]);
   const selectWorkspaceTab = useCallback((key: string) => {
     const parsed = parseWorkspaceTabKey(key);
     if (!parsed) return;
@@ -3738,6 +3745,20 @@ function App() {
     });
     return ()=>{void subscription.then(fn=>fn());};
   },[panelConnections,isDetachedTerminalWindow]);
+  useEffect(() => {
+    if (isDetachedTerminalWindow) return;
+    const onNavigatePanel = (event: Event) => {
+      const detail = (event as CustomEvent<{ panelId?: number; panelName?: string }>).detail;
+      setSection("panels");
+      void loadPanelConnections();
+      setPanelGroupFilters([]);
+      const matched = detail?.panelId != null ? panelConnections.find(p => p.id === detail.panelId) : undefined;
+      const keyword = matched?.name || detail?.panelName || "";
+      if (keyword) setPanelKeyword(keyword);
+    };
+    window.addEventListener("cloudhub-navigate-panel", onNavigatePanel);
+    return () => window.removeEventListener("cloudhub-navigate-panel", onNavigatePanel);
+  }, [isDetachedTerminalWindow, panelConnections]);
   // 已在运行时再次点按桌面快捷方式：单实例回调聚焦窗口后，从这里接收直达参数并打开对应应用。
   useEffect(() => {
     if (!runningInTauri || isDetachedTerminalWindow) return;
@@ -3767,6 +3788,7 @@ function App() {
       subscription_id: credentialMeta.subscription_id || "",
       project_id: credentialMeta.project_id || "",
       region_id: account.region_id ?? "",
+      proxy_id: account.proxy_id ?? "",
       sort_order: account.sort_order ?? 0,
       enabled: account.enabled,
       remark: account.remark ?? "",
@@ -3790,6 +3812,7 @@ function App() {
         subscription_id: draft.subscription_id.trim(),
         project_id: draft.project_id.trim(),
         region_id: draft.region_id.trim(),
+        proxy_id: draft.proxy_id.trim(),
         remark: draft.remark.trim(),
       };
       const input = {
@@ -3797,6 +3820,7 @@ function App() {
         access_key_id: normalizedDraft.access_key_id || (normalizedDraft.cloud_type === "vultr" ? normalizedDraft.account_name : ""),
         group_name: normalizedDraft.group_name || null,
         region_id: normalizedDraft.cloud_type === "cloudflare" ? "global" : normalizedDraft.region_id || null,
+        proxy_id: normalizedDraft.proxy_id || null,
         remark: normalizedDraft.remark || null,
         access_key_secret: normalizedDraft.access_key_secret || null,
         credential_meta: normalizedDraft.cloud_type === "oracle" ? JSON.stringify({ tenancy_ocid: normalizedDraft.tenancy_ocid, key_fingerprint: normalizedDraft.key_fingerprint }) : normalizedDraft.cloud_type === "azure" ? JSON.stringify({ tenant_id: normalizedDraft.tenant_id, subscription_id: normalizedDraft.subscription_id }) : normalizedDraft.cloud_type === "gcp" ? JSON.stringify({ project_id: normalizedDraft.project_id }) : null,
@@ -5543,6 +5567,7 @@ function App() {
                     const resourceActions = accountResourceActions(account);
                     const primaryResourceActions = resourceActions.slice(0, 3);
                     const moreResourceActions = resourceActions.slice(3);
+                    const proxyBadge = resolveAccountProxyBadge(account, proxyPool);
                     return <tr key={account.id} data-account-sort-id={account.id}>
                       <td className="account-select">{accountSorting ? <button type="button" className="account-drag-handle asset-drag-handle" aria-label={`拖动排序 ${account.account_name}`} title="拖动排序，也可用上下方向键调整" onPointerDown={event => accountDrag.startDrag(event, String(account.id))} onKeyDown={event => {
                         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -5555,7 +5580,18 @@ function App() {
                         <div className="account-name">
                           <CloudAvatar cloudType={account.cloud_type} />
                           <div className="account-name-copy">
-                            <strong>{account.account_name}</strong>
+                            <div className="account-name-title-row">
+                              <strong>{account.account_name}</strong>
+                              {proxyBadge && (
+                                <span
+                                  className={`account-proxy-badge is-${proxyBadge.tone}`}
+                                  title={proxyBadge.title}
+                                >
+                                  <Globe2 size={11} aria-hidden="true" />
+                                  <span>{proxyBadge.label}</span>
+                                </span>
+                              )}
+                            </div>
                             <small className="account-name-meta">
                               <span>{cloudProvider(account.cloud_type).label}</span>
                               <span aria-hidden="true">·</span>
@@ -5590,6 +5626,7 @@ function App() {
                                 access_key_secret: null,
                                 credential_meta: account.credential_meta || null,
                                 region_id: account.region_id || null,
+                                proxy_id: account.proxy_id || null,
                                 sort_order: account.sort_order ?? 0,
                                 enabled: !account.enabled,
                                 remark: account.remark || null,
@@ -6829,16 +6866,20 @@ function App() {
         {managedHostDialog && (
           <DialogDocument.Provider value={terminalWorkspaceDocument}><SharedDialog sizeStorageKey="app:managed-host-editor" title={pendingDetachedAsset ? "配置 SSH 连接" : managedHostDraft.id ? "编辑服务器" : "添加服务器"} subtitle={pendingDetachedAsset ? "首次连接请填写 SSH 密码或私钥，保存后自动打开独立终端窗口。" : undefined} eyebrow="MANAGED SERVER" className="managed-host-modal" onSubmit={saveManagedHost} onClose={closeManagedHostDialog} closeLabel="关闭服务器配置" closeDisabled={managedHostSaving} footer={<><button type="button" className="secondary" disabled={managedHostSaving} onClick={closeManagedHostDialog}>取消</button><button type="submit" className="primary" disabled={managedHostSaving}>{managedHostSaving ? "保存中…" : pendingDetachedAsset ? "保存并打开独立窗口" : managedHostDraft.id ? "保存修改" : "加入服务器管理"}</button></>}>
               {managedHostSaveError && <p role="alert">{managedHostSaveError}</p>}
-              <AiAssistButton task="server" title="AI 识别填写" disabled={managedHostSaving} current={{name:managedHostDraft.name,host:managedHostDraft.host,port:managedHostDraft.port,platform:managedHostDraft.platform,username:managedHostDraft.username,group_name:managedHostDraft.group_name,tags:managedHostDraft.tags,remark:managedHostDraft.remark}} onApplyItems={!managedHostDraft.id ? items => setServerAiCandidates(items) : undefined} onApply={({fields}) => {
-                if(fields.port!=null && (!Number.isInteger(Number(fields.port)) || Number(fields.port)<1 || Number(fields.port)>65535)) throw new Error("端口须为1～65535的整数");
-                if(fields.platform!=null && fields.platform!=="linux" && fields.platform!=="windows") throw new Error("操作系统须为linux或windows");
-                setManagedHostDraft(current => ({...current,...Object.fromEntries(Object.entries(fields).filter(([key])=>["name","host","username","group_name","tags","remark"].includes(key)).map(([key,value])=>[key,String(value)])),...(fields.port!=null?{port:Number(fields.port)}:{}),...(fields.platform!=null?{platform:fields.platform as "linux"|"windows"}:{})}));
-              }} />
-              <p className="security-tip">{managedHostDraft.platform === "windows" ? "RDP 连接资料会使用本机密钥加密保存，打开连接时将调用 Windows 远程桌面。" : managedHostDraft.auth_method === "private_key" ? "SSH 私钥与可选口令会使用本机密钥加密保存。首次成功连接时会记录服务器主机指纹。" : "SSH 密码会使用本机密钥加密保存。首次成功连接时会记录服务器主机指纹，后续变化将被拒绝。"}</p>
+              <div className="managed-host-top-bar">
+                <p className="security-tip">{managedHostDraft.platform === "windows" ? "RDP 连接资料会使用本机密钥加密保存，打开连接时将调用 Windows 远程桌面。" : managedHostDraft.auth_method === "private_key" ? "SSH 私钥与可选口令会使用本机密钥加密保存。首次成功连接时会记录服务器主机指纹。" : "SSH 密码会使用本机密钥加密保存。首次成功连接时会记录服务器主机指纹，后续变化将被拒绝。"}</p>
+                <AiAssistButton task="server" title="AI 识别填写" disabled={managedHostSaving} current={{name:managedHostDraft.name,host:managedHostDraft.host,port:managedHostDraft.port,platform:managedHostDraft.platform,username:managedHostDraft.username,group_name:managedHostDraft.group_name,tags:managedHostDraft.tags,remark:managedHostDraft.remark}} onApplyItems={!managedHostDraft.id ? items => setServerAiCandidates(items) : undefined} onApply={({fields}) => {
+                  if(fields.port!=null && (!Number.isInteger(Number(fields.port)) || Number(fields.port)<1 || Number(fields.port)>65535)) throw new Error("端口须为1～65535的整数");
+                  if(fields.platform!=null && fields.platform!=="linux" && fields.platform!=="windows") throw new Error("操作系统须为linux或windows");
+                  setManagedHostDraft(current => ({...current,...Object.fromEntries(Object.entries(fields).filter(([key])=>["name","host","username","group_name","tags","remark"].includes(key)).map(([key,value])=>[key,String(value)])),...(fields.port!=null?{port:Number(fields.port)}:{}),...(fields.platform!=null?{platform:fields.platform as "linux"|"windows"}:{})}));
+                }} />
+              </div>
               <label>服务器名称<input required value={managedHostDraft.name} onChange={(event) => setManagedHostDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：生产 Web 01" autoFocus /></label>
-              <div className="managed-host-choice"><span>操作系统</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.platform === "linux" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "linux", auth_method: "password", port: current.port === 3389 ? 22 : current.port, username: current.username === "administrator" ? "root" : current.username }))}>Linux</button><button type="button" className={managedHostDraft.platform === "windows" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "windows", auth_method: "password", port: current.port === 22 ? 3389 : current.port, username: current.username === "root" ? "administrator" : current.username }))}>Windows</button></div></div>
-              <div className="form-grid"><label>主机 / IP<input required value={managedHostDraft.host} onChange={(event) => setManagedHostDraft((current) => ({ ...current, host: event.target.value }))} placeholder="203.0.113.10 或 server.example.com" /></label><label>{managedHostDraft.platform === "windows" ? "RDP 端口" : "SSH 端口"}<input required type="number" min={1} max={65535} value={managedHostDraft.port} onChange={(event) => setManagedHostDraft((current) => ({ ...current, port: Number(event.target.value) || (current.platform === "windows" ? 3389 : 22) }))} /></label><label>{managedHostDraft.platform === "windows" ? "RDP 用户名" : "SSH 用户名"}<input required value={managedHostDraft.username} onChange={(event) => setManagedHostDraft((current) => ({ ...current, username: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "administrator" : "root"} /></label></div>
-              {managedHostDraft.platform === "linux" && <div className="managed-host-choice"><span>验证方式</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.auth_method === "password" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "password" }))}>密码验证</button><button type="button" className={managedHostDraft.auth_method === "private_key" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "private_key" }))}>私钥验证</button></div></div>}
+              <div className="form-grid managed-host-endpoint-grid"><label>主机 / IP<input required value={managedHostDraft.host} onChange={(event) => setManagedHostDraft((current) => ({ ...current, host: event.target.value }))} placeholder="203.0.113.10 或域名" /></label><label>{managedHostDraft.platform === "windows" ? "RDP 端口" : "SSH 端口"}<input required type="number" min={1} max={65535} value={managedHostDraft.port} onChange={(event) => setManagedHostDraft((current) => ({ ...current, port: Number(event.target.value) || (current.platform === "windows" ? 3389 : 22) }))} /></label><label>{managedHostDraft.platform === "windows" ? "RDP 用户名" : "SSH 用户名"}<input required value={managedHostDraft.username} onChange={(event) => setManagedHostDraft((current) => ({ ...current, username: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "administrator" : "root"} /></label></div>
+              <div className="managed-host-choices-row">
+                <div className="managed-host-choice"><span>操作系统</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.platform === "linux" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "linux", auth_method: "password", port: current.port === 3389 ? 22 : current.port, username: current.username === "administrator" ? "root" : current.username }))}>Linux</button><button type="button" className={managedHostDraft.platform === "windows" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "windows", auth_method: "password", port: current.port === 22 ? 3389 : current.port, username: current.username === "root" ? "administrator" : current.username }))}>Windows</button></div></div>
+                {managedHostDraft.platform === "linux" && <div className="managed-host-choice"><span>验证方式</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.auth_method === "password" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "password" }))}>密码验证</button><button type="button" className={managedHostDraft.auth_method === "private_key" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "private_key" }))}>私钥验证</button></div></div>}
+              </div>
               {managedHostDraft.platform === "windows" || managedHostDraft.auth_method === "password" ? <label>{managedHostDraft.platform === "windows" ? "RDP 密码（可选）" : "SSH 密码"}<span className="secret-input-wrap"><input required={managedHostDraft.platform === "linux" && !managedHostDraft.id} type={showManagedHostPassword ? "text" : "password"} value={managedHostDraft.password} onChange={(event) => setManagedHostDraft((current) => ({ ...current, password: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "留空时由 Windows 远程桌面验证" : managedHostDraft.id ? "留空则保留已保存密码" : "首次添加必填"} autoComplete="new-password" /><button type="button" className="secret-eye" disabled={managedHostPasswordRevealing} title={managedHostPasswordRevealing ? "正在读取密码" : showManagedHostPassword ? "隐藏密码" : "显示密码"} aria-label={managedHostPasswordRevealing ? "正在读取密码" : showManagedHostPassword ? "隐藏密码" : "显示密码"} onClick={() => void toggleManagedHostPasswordVisibility()}>{managedHostPasswordRevealing ? <RefreshCw size={16} className="spin" /> : showManagedHostPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label> : <><label>SSH 私钥<SecretField key={managedHostDraft.id ?? "new"} multiline secretLabel="SSH 私钥" reveal={managedHostDraft.id ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "private_key") : undefined} required={!managedHostDraft.id} rows={5} value={managedHostDraft.private_key} onChange={(event) => setManagedHostDraft((current) => ({ ...current, private_key: event.target.value }))} placeholder={managedHostDraft.id ? "留空则保留已保存私钥" : "粘贴 OpenSSH、PKCS#8 或 PEM 格式私钥"} spellCheck={false} /></label><label>私钥口令（可选）<SecretField key={managedHostDraft.id ?? "new"} secretLabel="私钥口令" reveal={managedHostDraft.id ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "key_passphrase") : undefined} value={managedHostDraft.key_passphrase} onChange={(event) => setManagedHostDraft((current) => ({ ...current, key_passphrase: event.target.value }))} placeholder="未加密私钥可留空" autoComplete="off" /></label></>}
               <div className="form-grid"><label>分组<GroupNameInput groups={managedHostGroups} list="managed-host-group-options" aria-label="分组，可选择或输入新分组" autoComplete="off" value={managedHostDraft.group_name} onChange={(event) => setManagedHostDraft((current) => ({ ...current, group_name: event.target.value }))} placeholder="选择已有分组或输入新分组" /></label><label>标签<input value={managedHostDraft.tags} onChange={(event) => setManagedHostDraft((current) => ({ ...current, tags: event.target.value }))} placeholder="web, nginx, cn" /></label></div>
               <label>备注<textarea rows={2} value={managedHostDraft.remark} onChange={(event) => setManagedHostDraft((current) => ({ ...current, remark: event.target.value }))} placeholder="可选" /></label>
@@ -7160,20 +7201,45 @@ function App() {
                     placeholder="越小越靠前"
                   />
                 </label>
-                <div className="account-editor-field">
-                  <span className="account-editor-label">账号状态</span>
-                  <label className={`account-editor-switch${draft.enabled ? " is-checked" : ""}`}>
-                    <input
-                      type="checkbox"
-                      checked={draft.enabled}
-                      onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
-                    />
-                    <span>启用此账号</span>
-                    <em>{draft.enabled ? "参与同步" : "暂不同步"}</em>
+                  <div className="account-editor-field">
+                    <span className="account-editor-label">账号状态</span>
+                    <label className={`account-editor-switch${draft.enabled ? " is-checked" : ""}`}>
+                      <input
+                        type="checkbox"
+                        checked={draft.enabled}
+                        onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+                      />
+                      <span>启用此账号</span>
+                      <em>{draft.enabled ? "参与同步" : "暂不同步"}</em>
+                    </label>
+                  </div>
+                </div>
+                <div className="account-editor-grid account-editor-grid-1">
+                  <label className="account-editor-field">
+                    <span className="account-editor-label">出站代理（可选，在「网络设置」中管理代理池）</span>
+                    <select
+                      aria-label="出站代理"
+                      value={draft.proxy_id}
+                      onChange={(e) => setDraft({ ...draft, proxy_id: e.target.value })}
+                    >
+                      <option value="">
+                        {proxyPool?.enabled && proxyPool.selectedId
+                          ? `跟随全局代理（${proxyPool.proxies.find((p) => p.id === proxyPool.selectedId)?.name || "已启用"}）`
+                          : "跟随全局设置（当前直连）"}
+                      </option>
+                      <option value="direct">强制直连（不使用代理）</option>
+                      {(proxyPool?.proxies ?? []).map((proxy) => (
+                        <option key={proxy.id} value={proxy.id}>
+                          {proxy.name ? `${proxy.name} (${proxy.url})` : proxy.url}
+                        </option>
+                      ))}
+                      {draft.proxy_id && draft.proxy_id !== "direct" && !(proxyPool?.proxies ?? []).some((p) => p.id === draft.proxy_id) && (
+                        <option value={draft.proxy_id}>已失效代理（{draft.proxy_id}）</option>
+                      )}
+                    </select>
                   </label>
                 </div>
-              </div>
-            </section>
+              </section>
 
             <section className="account-editor-section" aria-label="认证凭据">
               <div className="account-editor-section-head">

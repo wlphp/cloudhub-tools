@@ -344,6 +344,9 @@ export interface DevToolboxPortScanItem {
   port: number;
   status: DevToolboxPortScanStatus;
   responseTimeMs: number | null;
+  resolvedIp?: string | null;
+  tunnelSuspected?: boolean | null;
+  detail?: string | null;
 }
 
 export function scanDevToolboxPorts(payload: { host: string; ports: number[] }) {
@@ -351,6 +354,24 @@ export function scanDevToolboxPorts(payload: { host: string; ports: number[] }) 
     "dev_toolbox_port_scan",
     payload,
     { path: "/api/dev-toolbox-port-scan", init: jsonRequest("POST", payload) },
+  );
+}
+
+export function pingDevToolboxInTerminal(target: string) {
+  return invokeOrWeb<void>(
+    "dev_toolbox_ping_in_terminal",
+    { target },
+    { path: "/api/dev-toolbox-ping-terminal", init: jsonRequest("POST", { target }) },
+  );
+}
+
+export type DevToolboxNetworkTool = "ping" | "flushdns" | "tracert";
+
+export function openDevToolboxNetworkToolInTerminal(tool: DevToolboxNetworkTool, target?: string) {
+  return invokeOrWeb<void>(
+    "dev_toolbox_network_tool_in_terminal",
+    { tool, target },
+    { path: "/api/dev-toolbox-network-tool-terminal", init: jsonRequest("POST", { tool, target }) },
   );
 }
 
@@ -388,6 +409,32 @@ export function lookupDevToolboxSiteOwnership(payload: { domain: string; resolve
     "dev_toolbox_lookup_site_ownership",
     payload,
     { path: "/api/dev-toolbox-site-ownership", init: jsonRequest("POST", payload) },
+  );
+}
+
+export interface DevToolboxTlsCertReport {
+  domain: string;
+  port: number;
+  resolvedIp: string | null;
+  verified: boolean;
+  verifyError: string | null;
+  subject: string;
+  issuer: string;
+  serialHex: string;
+  notBefore: number;
+  notAfter: number;
+  daysRemaining: number;
+  expired: boolean;
+  notYetValid: boolean;
+  sans: string[];
+  checkedAt: number;
+}
+
+export function checkDevToolboxTlsCert(payload: { domain: string; port?: number }) {
+  return invokeOrWeb<DevToolboxTlsCertReport>(
+    "dev_toolbox_check_tls_cert",
+    payload,
+    { path: "/api/dev-toolbox-tls-cert", init: jsonRequest("POST", payload) },
   );
 }
 

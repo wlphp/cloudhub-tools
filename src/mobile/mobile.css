@@ -6569,6 +6569,10 @@ body:has(.mobile-shell) .mobile-shell .mail-toolbar-actions > button.primary:dis
 }
 .mobile-shell .mobile-account-status-badge {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 120px;
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--mobile-border);
@@ -6577,6 +6581,19 @@ body:has(.mobile-shell) .mobile-shell .mail-toolbar-actions > button.primary:dis
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1.35;
+}
+.mobile-shell .mobile-account-status-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-shell .mobile-account-status-badge.is-proxy-proxy {
+  color: var(--mobile-accent-strong);
+  border-color: color-mix(in srgb, var(--mobile-accent) 40%, var(--mobile-border));
+}
+.mobile-shell .mobile-account-status-badge.is-proxy-missing {
+  color: #ef7070;
+  border-color: color-mix(in srgb, #ef7070 40%, var(--mobile-border));
 }
 .mobile-shell .mobile-account-products {
   gap: 5px;

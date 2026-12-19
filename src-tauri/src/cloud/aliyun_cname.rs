@@ -53,10 +53,11 @@ async fn request(id: i64, bucket: &str, location: &str, component: Option<&str>,
     let md5 = if body.is_empty() { String::new() } else { B64.encode(Md5::digest(body.as_bytes())) };
     let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(secret.as_bytes()).map_err(|_| "OSS 签名初始化失败".to_string())?;
     mac.update(format!("{method}\n{md5}\n{content_type}\n{date}\n/{bucket}/?{query}").as_bytes());
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|_| "OSS 客户端初始化失败".to_string())?;
+    let client = crate::core::network::http_client_for_account_with(id, |b| {
+        b.redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(25))
+    })?;
     let mut req = client.request(if component.is_some() { reqwest::Method::POST } else { reqwest::Method::GET }, format!("https://{host}/?{query}"))
-        .header("Date", date).header("Authorization", format!("OSS {key}:{}", B64.encode(mac.finalize().into_bytes())))
-        .timeout(std::time::Duration::from_secs(25));
+        .header("Date", date).header("Authorization", format!("OSS {key}:{}", B64.encode(mac.finalize().into_bytes())));
     if !body.is_empty() { req = req.header("Content-Type", content_type).header("Content-MD5", md5).body(body); }
     let response = req.send().await.map_err(|_| "OSS 连接失败或超时，请检查网络后重试".to_string())?;
     let status = response.status();

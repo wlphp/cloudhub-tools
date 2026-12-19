@@ -23,8 +23,9 @@ use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use std::{
-    net::SocketAddr,
-    sync::Arc,
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::{sync::Semaphore, task::JoinSet};
@@ -1533,6 +1534,8 @@ pub(crate) fn dev_toolbox_export_plain_json_file(
 const PORT_SCAN_TIMEOUT_MS: u64 = 3000;
 const PORT_SCAN_MAX_PORTS: usize = 256;
 const PORT_SCAN_MAX_CONCURRENCY: usize = 32;
+const TUNNEL_CANARY_TIMEOUT_MS: u64 = 350;
+const TUNNEL_CACHE_TTL_SECS: u64 = 15;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1540,6 +1543,63 @@ pub(crate) struct DevToolboxPortScanItem {
     pub port: u16,
     pub status: String,
     pub response_time_ms: Option<u64>,
+    pub resolved_ip: Option<String>,
+    pub tunnel_suspected: Option<bool>,
+    pub detail: Option<String>,
+}
+
+fn is_fake_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            a == 198 && (b == 18 || b == 19)
+        }
+        IpAddr::V6(_) => false,
+    }
+}
+
+fn is_non_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+        }
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast(),
+    }
+}
+
+async fn detect_tunnel_interception(ip: IpAddr) -> bool {
+    if is_fake_ip(ip) {
+        return true;
+    }
+    if is_non_public_ip(ip) {
+        return false;
+    }
+    static CACHE: OnceLock<Mutex<HashMap<IpAddr, (Instant, bool)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(&(checked_at, suspected)) = guard.get(&ip) {
+            if checked_at.elapsed() < Duration::from_secs(TUNNEL_CACHE_TTL_SECS) {
+                return suspected;
+            }
+        }
+    }
+
+    let timeout = Duration::from_millis(TUNNEL_CANARY_TIMEOUT_MS);
+    let (r1, r2) = tokio::join!(
+        tokio::time::timeout(timeout, tokio::net::TcpStream::connect(SocketAddr::new(ip, 65431))),
+        tokio::time::timeout(timeout, tokio::net::TcpStream::connect(SocketAddr::new(ip, 59123))),
+    );
+    let suspected = matches!(r1, Ok(Ok(_))) && matches!(r2, Ok(Ok(_)));
+    if let Ok(mut guard) = cache.lock() {
+        guard.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(TUNNEL_CACHE_TTL_SECS));
+        guard.insert(ip, (Instant::now(), suspected));
+    }
+    suspected
 }
 
 fn validate_port_scan_host(raw: &str) -> Result<String, String> {
@@ -1557,6 +1617,124 @@ fn validate_port_scan_host(raw: &str) -> Result<String, String> {
         return Err("目标主机只能是 IP 或域名".to_string());
     }
     Ok(host.to_string())
+}
+
+#[cfg(windows)]
+fn launch_windows_terminal_command(title: &str, exe_name: &str, args: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::path::PathBuf;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let system_root = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("windir"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let system32 = system_root.join("System32");
+    let cmd_path = system32.join("cmd.exe");
+    let exe_path = system32.join(exe_name);
+    let cmd_bin = if cmd_path.exists() {
+        cmd_path.to_string_lossy().into_owned()
+    } else {
+        "cmd.exe".to_string()
+    };
+    let exe_bin = if exe_path.exists() {
+        exe_path.to_string_lossy().into_owned()
+    } else {
+        exe_name.to_string()
+    };
+    let safe_title = title.replace('"', "");
+    let inner = if args.is_empty() {
+        format!("\"{exe_bin}\"")
+    } else {
+        format!("\"{exe_bin}\" {args}")
+    };
+    // cmd /c start 遇到带引号的可执行路径时必须用 raw_arg，避免 Rust 自动转义为 \" 导致命令无法识别。
+    std::process::Command::new(&cmd_bin)
+        .raw_arg(format!("/c start \"{safe_title}\" \"{cmd_bin}\" /k {inner}"))
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|_| "无法打开系统命令行窗口".to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_ping_in_terminal(target: String) -> PlatformResult<()> {
+    dev_toolbox_network_tool_in_terminal("ping".to_string(), Some(target))
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_network_tool_in_terminal(
+    tool: String,
+    target: Option<String>,
+) -> PlatformResult<()> {
+    let tool = tool.trim().to_ascii_lowercase();
+    match tool.as_str() {
+        "ping" => {
+            let host = validate_port_scan_host(&target.unwrap_or_default())?;
+            #[cfg(windows)]
+            {
+                return launch_windows_terminal_command(&format!("Ping - {host}"), "ping.exe", &host)
+                    .map_err(Into::into);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let script = format!("tell application \"Terminal\" to do script \"ping -c 4 {host}\"");
+                std::process::Command::new("osascript")
+                    .args(["-e", &script])
+                    .spawn()
+                    .map_err(|_| "无法打开 Terminal 窗口".to_string())?;
+                return Ok(());
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                let _ = host;
+                Err("当前系统暂不支持自动打开命令行窗口".to_string().into())
+            }
+        }
+        "flushdns" => {
+            #[cfg(windows)]
+            {
+                return launch_windows_terminal_command("清理本机 DNS 缓存", "ipconfig.exe", "/flushdns")
+                    .map_err(Into::into);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let script = "tell application \"Terminal\" to do script \"dscacheutil -flushcache && echo DNS cache flushed\"";
+                std::process::Command::new("osascript")
+                    .args(["-e", script])
+                    .spawn()
+                    .map_err(|_| "无法打开 Terminal 窗口".to_string())?;
+                return Ok(());
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                Err("当前系统暂不支持自动打开命令行窗口".to_string().into())
+            }
+        }
+        "tracert" => {
+            let host = validate_port_scan_host(&target.unwrap_or_default())?;
+            #[cfg(windows)]
+            {
+                return launch_windows_terminal_command(&format!("路由追踪 - {host}"), "tracert.exe", &host)
+                    .map_err(Into::into);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let script = format!("tell application \"Terminal\" to do script \"traceroute {host}\"");
+                std::process::Command::new("osascript")
+                    .args(["-e", &script])
+                    .spawn()
+                    .map_err(|_| "无法打开 Terminal 窗口".to_string())?;
+                return Ok(());
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                let _ = host;
+                Err("当前系统暂不支持自动打开命令行窗口".to_string().into())
+            }
+        }
+        _ => Err("不支持的网络诊断命令".to_string().into()),
+    }
 }
 
 #[tauri::command]
@@ -1605,10 +1783,22 @@ pub(crate) async fn dev_toolbox_port_scan(
                 .await;
                 match attempt {
                     Ok(Ok(_stream)) => {
+                        let elapsed = started.elapsed().as_millis() as u64;
+                        let tunnel_suspected = detect_tunnel_interception(addr.ip()).await;
+                        let detail = if is_fake_ip(addr.ip()) {
+                            Some("Fake-IP 网段 (198.18.0.0/15)，由代理客户端接管".to_string())
+                        } else if tunnel_suspected {
+                            Some("疑似本机 TUN/透明代理接管 TCP 握手".to_string())
+                        } else {
+                            None
+                        };
                         return DevToolboxPortScanItem {
                             port,
                             status: "open".to_string(),
-                            response_time_ms: Some(started.elapsed().as_millis() as u64),
+                            response_time_ms: Some(elapsed),
+                            resolved_ip: Some(addr.ip().to_string()),
+                            tunnel_suspected: if tunnel_suspected { Some(true) } else { None },
+                            detail,
                         };
                     }
                     Ok(Err(error)) => {
@@ -1627,6 +1817,9 @@ pub(crate) async fn dev_toolbox_port_scan(
                     "timeout".to_string()
                 },
                 response_time_ms: None,
+                resolved_ip: addrs.first().map(|a| a.ip().to_string()),
+                tunnel_suspected: None,
+                detail: None,
             }
         });
     }
@@ -2076,6 +2269,146 @@ pub(crate) fn dev_toolbox_pepper_argon2_verify(
         mixed_hex,
         detail,
     })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DevToolboxTlsCertReport {
+    domain: String,
+    port: u16,
+    resolved_ip: Option<String>,
+    verified: bool,
+    verify_error: Option<String>,
+    subject: String,
+    issuer: String,
+    serial_hex: String,
+    not_before: i64,
+    not_after: i64,
+    days_remaining: i64,
+    expired: bool,
+    not_yet_valid: bool,
+    sans: Vec<String>,
+    checked_at: i64,
+}
+
+fn validate_tls_domain(raw: &str) -> Result<String, String> {
+    let domain = normalize_site_domain(raw);
+    if domain.is_empty() || domain.len() > 253 {
+        return Err("域名格式无效".to_string());
+    }
+    if !domain.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return Err("域名只能包含字母、数字、点或连字符".to_string());
+    }
+    Ok(domain)
+}
+
+fn handshake_and_extract_cert(
+    domain: &str,
+    addr: std::net::SocketAddr,
+    timeout: std::time::Duration,
+    accept_invalid: bool,
+) -> Result<Vec<u8>, String> {
+    let stream = std::net::TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|error| format!("连接 {addr} 失败：{error}"))?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let mut builder = native_tls::TlsConnector::builder();
+    if accept_invalid {
+        builder.danger_accept_invalid_certs(true);
+        builder.danger_accept_invalid_hostnames(true);
+    }
+    let connector = builder
+        .build()
+        .map_err(|error| format!("初始化 TLS 连接器失败：{error}"))?;
+    let tls_stream = connector
+        .connect(domain, stream)
+        .map_err(|error| format!("TLS 握手失败：{error}"))?;
+    let cert = tls_stream
+        .peer_certificate()
+        .map_err(|error| format!("读取服务器证书失败：{error}"))?
+        .ok_or_else(|| "服务器未返回 TLS 证书".to_string())?;
+    cert.to_der()
+        .map_err(|error| format!("导出证书 DER 失败：{error}"))
+}
+
+#[tauri::command]
+pub(crate) async fn dev_toolbox_check_tls_cert(
+    domain: String,
+    port: Option<u16>,
+) -> PlatformResult<DevToolboxTlsCertReport> {
+    let domain = validate_tls_domain(&domain)?;
+    let port = port.unwrap_or(443);
+    if port == 0 {
+        return Err("端口须在 1～65535 之间".to_string().into());
+    }
+    tokio::task::spawn_blocking(move || {
+        use std::net::ToSocketAddrs;
+        let timeout = std::time::Duration::from_secs(8);
+        let addr = (domain.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|error| format!("DNS 解析失败：{error}"))?
+            .next()
+            .ok_or_else(|| "未解析到目标 IP 地址".to_string())?;
+        let resolved_ip = Some(addr.ip().to_string());
+
+        let (der, verified, verify_error) = match handshake_and_extract_cert(&domain, addr, timeout, false) {
+            Ok(bytes) => (bytes, true, None),
+            Err(strict_error) => match handshake_and_extract_cert(&domain, addr, timeout, true) {
+                Ok(bytes) => (bytes, false, Some(strict_error)),
+                Err(_) => return Err(strict_error),
+            },
+        };
+
+        let (_, parsed) = x509_parser::parse_x509_certificate(&der)
+            .map_err(|error| format!("解析 X.509 证书失败：{error}"))?;
+        let subject = parsed.subject().to_string();
+        let issuer = parsed.issuer().to_string();
+        let serial_hex = parsed.raw_serial_as_string();
+        let not_before = parsed.validity().not_before.timestamp();
+        let not_after = parsed.validity().not_after.timestamp();
+        let now = chrono::Utc::now().timestamp();
+        let days_remaining = (not_after - now).div_euclid(86400);
+        let expired = now > not_after;
+        let not_yet_valid = now < not_before;
+        let mut sans = Vec::new();
+        if let Ok(Some(ext)) = parsed.subject_alternative_name() {
+            for name in &ext.value.general_names {
+                match name {
+                    x509_parser::prelude::GeneralName::DNSName(dns) => sans.push((*dns).to_string()),
+                    x509_parser::prelude::GeneralName::IPAddress(bytes) => {
+                        if let Ok(arr) = <[u8; 4]>::try_from(*bytes) {
+                            sans.push(std::net::Ipv4Addr::from(arr).to_string());
+                        } else if let Ok(arr) = <[u8; 16]>::try_from(*bytes) {
+                            sans.push(std::net::Ipv6Addr::from(arr).to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        sans.truncate(32);
+
+        Ok(DevToolboxTlsCertReport {
+            domain,
+            port,
+            resolved_ip,
+            verified,
+            verify_error,
+            subject,
+            issuer,
+            serial_hex,
+            not_before,
+            not_after,
+            days_remaining,
+            expired,
+            not_yet_valid,
+            sans,
+            checked_at: chrono::Utc::now().timestamp_millis(),
+        })
+    })
+    .await
+    .map_err(|error| format!("证书检测任务异常：{error}"))?
+    .map_err(Into::into)
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 import type { Account, Draft, ManagedHostDraft, PanelConnectionDraft, View } from "../../shared/types";
+import type { PoolStatus } from "../../platform/clients/network";
 
 export const emptyAccountDraft: Draft = {
   account_name: "",
@@ -12,6 +13,7 @@ export const emptyAccountDraft: Draft = {
   subscription_id: "",
   project_id: "",
   region_id: "",
+  proxy_id: "",
   sort_order: 0,
   enabled: true,
   remark: "",
@@ -165,4 +167,52 @@ export function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTyp
     default: ["ecs", "domain", "oss", "rds", "redis", "swas", "esa"],
   };
   return assetTypes.filter(([value]) => (resourcesByProvider[account.cloud_type] || resourcesByProvider.default).includes(value));
+}
+
+export interface AccountProxyBadge {
+  label: string;
+  title: string;
+  tone: "proxy" | "global" | "direct" | "missing";
+}
+
+export function resolveAccountProxyBadge(
+  account: Pick<Account, "proxy_id">,
+  proxyPool: PoolStatus | null,
+): AccountProxyBadge | null {
+  const proxyId = account.proxy_id?.trim() || "";
+  if (proxyId === "direct") {
+    return {
+      label: "直连",
+      title: "已指定强制直连（不使用代理）",
+      tone: "direct",
+    };
+  }
+  if (proxyId) {
+    const matched = proxyPool?.proxies.find((item) => item.id === proxyId);
+    if (matched) {
+      const displayName = matched.name?.trim() || matched.url;
+      return {
+        label: displayName,
+        title: `出站代理：${matched.name ? `${matched.name} (${matched.url})` : matched.url}`,
+        tone: "proxy",
+      };
+    }
+    return {
+      label: "代理失效",
+      title: `已绑定的代理（${proxyId}）不在代理池中`,
+      tone: "missing",
+    };
+  }
+  if (proxyPool?.enabled && proxyPool.selectedId) {
+    const globalProxy = proxyPool.proxies.find((item) => item.id === proxyPool.selectedId);
+    if (globalProxy) {
+      const displayName = globalProxy.name?.trim() || globalProxy.url;
+      return {
+        label: `全局:${displayName}`,
+        title: `跟随全局代理：${globalProxy.name ? `${globalProxy.name} (${globalProxy.url})` : globalProxy.url}`,
+        tone: "global",
+      };
+    }
+  }
+  return null;
 }
