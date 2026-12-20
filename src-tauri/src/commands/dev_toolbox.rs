@@ -2302,6 +2302,7 @@ fn validate_tls_domain(raw: &str) -> Result<String, String> {
     Ok(domain)
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn handshake_and_extract_cert(
     domain: &str,
     addr: std::net::SocketAddr,
@@ -2329,6 +2330,16 @@ fn handshake_and_extract_cert(
         .ok_or_else(|| "服务器未返回 TLS 证书".to_string())?;
     cert.to_der()
         .map_err(|error| format!("导出证书 DER 失败：{error}"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn handshake_and_extract_cert(
+    _domain: &str,
+    _addr: std::net::SocketAddr,
+    _timeout: std::time::Duration,
+    _accept_invalid: bool,
+) -> Result<Vec<u8>, String> {
+    Err("移动端暂不支持 TLS 证书检测".to_string())
 }
 
 #[tauri::command]
