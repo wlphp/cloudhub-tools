@@ -42,6 +42,8 @@ pub struct ProxyEntry {
     pub username: String,
     #[serde(default)]
     pub password: String,
+    #[serde(default)]
+    pub location: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -59,6 +61,7 @@ pub struct ProxyEntryStatus {
     pub name: String,
     pub url: String,
     pub auth_configured: bool,
+    pub location: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -168,7 +171,7 @@ fn selected_proxy(pool: &ProxyPoolConfig) -> Option<&ProxyEntry> {
 pub fn migrate_legacy_pool(mut pool: ProxyPoolConfig) -> ProxyPoolConfig {
     if pool.proxies.is_empty() && !pool.url.trim().is_empty() {
         let id = "legacy-proxy".to_string();
-        pool.proxies.push(ProxyEntry { id: id.clone(), name: "旧版代理".into(), url: pool.url.clone(), username: pool.username.clone(), password: pool.password.clone() });
+        pool.proxies.push(ProxyEntry { id: id.clone(), name: "旧版代理".into(), url: pool.url.clone(), username: pool.username.clone(), password: pool.password.clone(), location: String::new() });
         pool.selected_id = Some(id);
         pool.url.clear(); pool.username.clear(); pool.password.clear();
     }
@@ -184,6 +187,7 @@ pub fn pool_status(pool: Option<&ProxyPoolConfig>) -> ProxyPoolStatus {
             id: proxy.id.clone(), name: proxy.name.clone(),
             url: normalize_url(&proxy.url).unwrap_or_default(),
             auth_configured: !proxy.username.is_empty(),
+            location: proxy.location.clone(),
         }).collect(),
     }
 }
@@ -194,6 +198,7 @@ pub fn save_pool(conn: &rusqlite::Connection, mut pool: ProxyPoolConfig) -> Resu
     for proxy in &mut pool.proxies {
         proxy.id = proxy.id.trim().to_string();
         proxy.name = proxy.name.trim().to_string();
+        proxy.location = proxy.location.trim().chars().filter(|c| !c.is_control()).take(120).collect();
         if proxy.id.is_empty() || proxy.id.len() > 64 || !ids.insert(proxy.id.clone()) { return Err("代理标识无效或重复".into()); }
         if proxy.name.is_empty() || proxy.name.len() > 80 || proxy.name.chars().any(char::is_control) { return Err("代理名称需为 1-80 个字符".into()); }
         proxy.url = normalize_url(&proxy.url)?;
@@ -298,6 +303,32 @@ where
     build_client_with_pool(pool.as_ref(), proxy_id.as_deref(), configure)
 }
 
+fn classify_test_error(error: &reqwest::Error) -> String {
+    if error.is_timeout() {
+        return "连接超时，请检查代理是否在线或网络延迟过高".into();
+    }
+    if error.status() == Some(reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED) {
+        return "代理要求身份认证（HTTP 407），请填写账号和密码".into();
+    }
+    let lower = error.to_string().to_ascii_lowercase();
+    if lower.contains("407") || lower.contains("proxy authentication") || lower.contains("authentication required") {
+        return "代理要求身份认证（HTTP 407），请填写账号和密码".into();
+    }
+    if lower.contains("connection refused") || lower.contains("actively refused") || lower.contains("10061") {
+        return "代理端口拒绝连接，请检查代理服务是否启动及地址/端口是否正确".into();
+    }
+    if lower.contains("socks") {
+        return "SOCKS 代理握手失败，请确认协议类型（SOCKS5/HTTP）和认证信息".into();
+    }
+    if lower.contains("tls") || lower.contains("ssl") || lower.contains("certificate") || lower.contains("handshake") {
+        return "通过代理建立 TLS 连接失败，请检查代理协议和网络环境".into();
+    }
+    if error.is_connect() {
+        return "无法连接到代理服务器，请检查地址、端口、协议或防火墙".into();
+    }
+    "代理连接失败，请检查代理地址、协议、认证信息和网络状态".into()
+}
+
 pub async fn test(url: &str, username: &str, password: &str) -> Result<u64, String> {
     let config = ProxyConfig { enabled: true, url: normalize_url(url)?, username: username.into(), password: password.into() };
     if config.username.is_empty() != config.password.is_empty() { return Err("用户名与密码需同时填写".into()); }
@@ -308,8 +339,14 @@ pub async fn test(url: &str, username: &str, password: &str) -> Result<u64, Stri
         .build().map_err(|_| "创建代理测试连接失败")?;
     let started = std::time::Instant::now();
     let response = client.get("https://example.com/").send().await
-        .map_err(|_| "代理连接失败，请检查代理地址、认证信息和网络状态")?;
-    if response.status().is_success() { Ok(started.elapsed().as_millis().min(u64::MAX as u128) as u64) } else { Err(format!("代理已连接，但目标站点返回 HTTP {}", response.status().as_u16())) }
+        .map_err(|error| classify_test_error(&error))?;
+    if response.status().is_success() {
+        Ok(started.elapsed().as_millis().min(u64::MAX as u128) as u64)
+    } else if response.status() == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED {
+        Err("代理要求身份认证（HTTP 407），请填写账号和密码".into())
+    } else {
+        Err(format!("代理已连接，但目标站点返回 HTTP {}", response.status().as_u16()))
+    }
 }
 
 fn push_candidate(rows: &mut Vec<ProxyCandidate>, raw: &str, default_scheme: &str, source: &str, enabled: bool) {
@@ -440,7 +477,7 @@ mod tests {
             assert!(normalize_url(value).is_err());
         }
         let config = ProxyConfig { enabled: true, url: "http://127.0.0.1:7890".into(), username: "private-user".into(), password: "private-password".into() };
-        let value = serde_json::to_string(&ProxyEntryStatus { id: "p1".into(), name: "测试节点".into(), url: config.url, auth_configured: !config.username.is_empty() }).unwrap();
+        let value = serde_json::to_string(&ProxyEntryStatus { id: "p1".into(), name: "测试节点".into(), url: config.url, auth_configured: !config.username.is_empty(), location: String::new() }).unwrap();
         assert!(!value.contains("private-user") && !value.contains("private-password"));
     }
 
@@ -456,8 +493,8 @@ mod tests {
     #[test]
     fn pool_status_exposes_selection_without_proxy_credentials() {
         let pool = ProxyPoolConfig { enabled: true, selected_id: Some("p2".into()), proxies: vec![
-            ProxyEntry { id: "p1".into(), name: "节点 A".into(), url: "http://127.0.0.1:7890".into(), username: "private-user".into(), password: "private-password".into() },
-            ProxyEntry { id: "p2".into(), name: "节点 B".into(), url: "https://proxy.example:8443".into(), username: String::new(), password: String::new() },
+            ProxyEntry { id: "p1".into(), name: "节点 A".into(), url: "http://127.0.0.1:7890".into(), username: "private-user".into(), password: "private-password".into(), location: String::new() },
+            ProxyEntry { id: "p2".into(), name: "节点 B".into(), url: "https://proxy.example:8443".into(), username: String::new(), password: String::new(), location: String::new() },
         ], ..ProxyPoolConfig::default() };
         let value = serde_json::to_string(&pool_status(Some(&pool))).unwrap();
         assert!(value.contains("p2") && value.contains("节点 A") && value.contains("authConfigured"));
@@ -503,6 +540,7 @@ mod tests {
                     url: "http://127.0.0.1:7890".into(),
                     username: String::new(),
                     password: String::new(),
+                    location: String::new(),
                 },
                 ProxyEntry {
                     id: "node-socks5".into(),
@@ -510,6 +548,7 @@ mod tests {
                     url: "socks5://127.0.0.1:10808".into(),
                     username: "user".into(),
                     password: "pass".into(),
+                    location: String::new(),
                 },
             ],
             ..ProxyPoolConfig::default()

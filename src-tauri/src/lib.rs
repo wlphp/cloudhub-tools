@@ -27,7 +27,7 @@ use commands::app_lock::app_lock_biometric_verify;
 #[cfg(mobile)]
 use commands::lan::{lan_annotate, lan_cancel, lan_clear_ledger, lan_delete_device, lan_export, lan_interfaces, lan_ledger, lan_probe_device, lan_start, lan_status};
 #[cfg(mobile)]
-use commands::network::{network_proxy_get, network_proxy_reveal_password, network_proxy_save, network_proxy_test};
+use commands::network::{network_proxy_export, network_proxy_get, network_proxy_reveal_password, network_proxy_reveal_username, network_proxy_save, network_proxy_test};
 #[cfg(mobile)]
 use commands::speed_test::{speed_test_cancel, speed_test_history, speed_test_network_info, speed_test_start, speed_test_status};
 pub(crate) use commands::ip_location::{query_ip_location, list_ip_locations, delete_ip_location, probe_egress_ips, probe_ip_channels, open_external_url};
@@ -1230,7 +1230,7 @@ pub fn run() {
         trash_list, trash_restore, trash_purge, trash_empty, trash_set_scrub_days, trash_scrub_now,
         speed_test_status, speed_test_start, speed_test_cancel, speed_test_history, speed_test_network_info,
         lan_interfaces, lan_status, lan_start, lan_cancel, lan_ledger, lan_annotate, lan_export, lan_delete_device, lan_clear_ledger, lan_probe_device,
-        network_proxy_get, network_proxy_reveal_password, network_proxy_save, network_proxy_test,
+        network_proxy_get, network_proxy_reveal_username, network_proxy_reveal_password, network_proxy_save, network_proxy_test, network_proxy_export,
         notes_snapshot, notes_save, notes_delete, notes_restore, notes_purge, notes_group_save, notes_group_delete,
         claude_provider_list, claude_provider_save, claude_provider_delete, claude_provider_switch, claude_provider_restore_backup, claude_provider_current_settings, claude_routing_models_save,
         list_rds_databases, list_redis_accounts, list_certificates, list_certificate_summaries, request_certificate, cancel_certificate_request,
@@ -1279,8 +1279,8 @@ pub fn run() {
         lan_interfaces, lan_status, lan_start, lan_cancel, lan_ledger, lan_annotate, lan_export, lan_delete_device, lan_clear_ledger, lan_probe_device,
         speed_test_status, speed_test_start, speed_test_cancel, speed_test_history, speed_test_network_info,
         http_debug_proxy_intercepts, http_debug_proxy_configure_intercept, http_debug_proxy_intercept_detail, http_debug_proxy_resolve_intercept, http_debug_proxy_state, http_debug_proxy_start, http_debug_proxy_stop, http_debug_proxy_restore_system_proxy, http_debug_proxy_set_certificate, http_debug_proxy_certificates, http_debug_proxy_remove_certificate, http_debug_proxy_delete_application_certificate, http_debug_proxy_clear, http_debug_proxy_session, http_debug_proxy_export_session,
-        commands::network::network_proxy_get, commands::network::network_proxy_reveal_password, commands::network::network_proxy_save,
-        commands::network::network_proxy_test, commands::network::network_proxy_detect,
+        commands::network::network_proxy_get, commands::network::network_proxy_reveal_username, commands::network::network_proxy_reveal_password, commands::network::network_proxy_save,
+        commands::network::network_proxy_test, commands::network::network_proxy_detect, commands::network::network_proxy_export,
         commands::cloud_sync::cloud_sync_state, commands::cloud_sync::cloud_sync_save,
         commands::cloud_sync::cloud_sync_test, commands::cloud_sync::cloud_sync_upload,
         commands::cloud_sync::cloud_sync_download,

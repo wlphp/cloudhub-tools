@@ -1,9 +1,9 @@
 import { nativeOnly } from "./base";
 
 /** Proxy row as stored by the Rust layer; credentials never round-trip to the client. */
-export type ProxyStatus = { id: string; name: string; url: string; authConfigured: boolean };
+export type ProxyStatus = { id: string; name: string; url: string; authConfigured: boolean; location?: string };
 export type PoolStatus = { enabled: boolean; selectedId: string | null; proxies: ProxyStatus[] };
-export type ProxySaveInput = { enabled: boolean; selectedId: string | null; proxies: Array<{ id: string; name: string; url: string; username: string; password: string }> };
+export type ProxySaveInput = { enabled: boolean; selectedId: string | null; proxies: Array<{ id: string; name: string; url: string; username: string; password: string; location?: string }> };
 /** System-detected proxy candidate from the desktop-only detection command. */
 export type ProxyCandidate = { url: string; source: string; enabled: boolean };
 
@@ -31,6 +31,10 @@ export const networkClient = {
     if (networkPreviewEnabled) return Promise.resolve(previewPoolCopy());
     return nativeOnly<PoolStatus>("network_proxy_get");
   },
+  revealUsername: (proxyId: string) => {
+    if (networkPreviewEnabled) return Promise.resolve("");
+    return nativeOnly<string>("network_proxy_reveal_username", { proxyId });
+  },
   revealPassword: (proxyId: string) => {
     if (networkPreviewEnabled) return Promise.resolve("");
     return nativeOnly<string>("network_proxy_reveal_password", { proxyId });
@@ -44,6 +48,7 @@ export const networkClient = {
         name: proxy.name,
         url: proxy.url,
         authConfigured: previewPool.proxies.find(current => current.id === proxy.id)?.authConfigured || Boolean(proxy.username || proxy.password),
+        location: proxy.location ?? "",
       }));
       return Promise.resolve(previewPoolCopy());
     }
@@ -54,4 +59,6 @@ export const networkClient = {
     return nativeOnly<number>("network_proxy_test", input);
   },
   detect: () => nativeOnly<ProxyCandidate[]>("network_proxy_detect"),
+  exportFile: (fileName: string, content: string) =>
+    nativeOnly<string | null>("network_proxy_export", { fileName, content }),
 };
