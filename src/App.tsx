@@ -97,6 +97,7 @@ import {
   ArrowDown,
   AlertTriangle,
   Apple,
+  ArrowUpDown,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -307,7 +308,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.187";
+const bundledVersion = "0.1.188";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -970,8 +971,30 @@ function App() {
     if (recording && recording.sessionId !== sshSessionId) { terminalAuditStore.current.stop("会话切换或断开", auditSecretsRef.current); setTerminalRecordings([...terminalAuditStore.current.recordings]); }
   }, [sshSessionId]);
   const [sshFileDragActive, setSshFileDragActive] = useState(false);
+  const appSidebarNavOrderStorageKey = "cloudhub-app-sidebar-nav-order";
   const [appSidebarWidth, setAppSidebarWidth] = useState(() => Math.min(340, Math.max(190, Number(readLocalStorage("cloudhub-app-sidebar-width") || "235"))));
   const [appSidebarCollapsed, setAppSidebarCollapsed] = useState(() => readLocalStorage("cloudhub-app-sidebar-collapsed") === "1");
+  const [appSidebarNavOrder, setAppSidebarNavOrder] = useState<string[]>(() => stringListFromValue(readLocalStorage(appSidebarNavOrderStorageKey) ?? undefined));
+  const [sidebarNavMenu, setSidebarNavMenu] = useState<{ x: number; y: number } | null>(null);
+  const [sidebarNavSortMode, setSidebarNavSortMode] = useState(false);
+  const sidebarNavOrderRef = useRef<string[]>([]);
+  const sidebarNavDrag = useSortableDrag({
+    selector: "#app-main-navigation > button[data-nav-key]",
+    attribute: "data-nav-key",
+    scope: "#app-main-navigation",
+    layout: "list",
+    enabled: sidebarNavSortMode,
+    onMove: (sourceKey, targetKey) => {
+      const currentKeys = sidebarNavOrderRef.current;
+      const sourceIndex = currentKeys.indexOf(sourceKey);
+      const targetIndex = currentKeys.indexOf(targetKey);
+      if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+      const next = [...currentKeys];
+      next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, sourceKey);
+      setAppSidebarNavOrder(next);
+    },
+  });
   const [terminalHostSidebarWidth, setTerminalHostSidebarWidth] = useState(() => Math.min(420, Math.max(190, Number(readLocalStorage("cloudhub-terminal-host-sidebar-width") || "250"))));
   const [terminalQuickCommands, setTerminalQuickCommands] = useState<TerminalQuickCommand[]>([]);
   const [terminalSidebarView, setTerminalSidebarView] = useState<"hosts" | "commands">("hosts");
@@ -1204,6 +1227,36 @@ function App() {
       window.removeEventListener("blur", onBlur);
     };
   }, [managedHostContextMenu]);
+
+  useEffect(() => {
+    if (!sidebarNavMenu) return;
+    const dismiss = (event: Event) => {
+      if (!(event.target as HTMLElement | null)?.closest?.(".sidebar-nav-context-menu")) setSidebarNavMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setSidebarNavMenu(null); };
+    const onBlur = () => setSidebarNavMenu(null);
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("scroll", onBlur, true);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("scroll", onBlur, true);
+    };
+  }, [sidebarNavMenu]);
+
+  useEffect(() => {
+    if (!sidebarNavSortMode || sidebarNavMenu) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSidebarNavSortMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarNavSortMode, sidebarNavMenu]);
 
   const activeSshDisconnected = Boolean(sshSessionId && terminalTabs.find(tab => tab.sessionId === sshSessionId)?.disconnected);
 
@@ -3598,6 +3651,7 @@ function App() {
       if (preferences["aliyun-compact-mode"] !== undefined) setCompactMode(preferences["aliyun-compact-mode"] === "1");
       if (preferences["cloudhub-startup-animation"] !== undefined) setStartupAnimationEnabled(preferences["cloudhub-startup-animation"] !== "0");
       if (preferences["cloudhub-app-sidebar-collapsed"] !== undefined) setAppSidebarCollapsed(preferences["cloudhub-app-sidebar-collapsed"] === "1");
+      if (preferences[appSidebarNavOrderStorageKey] !== undefined) setAppSidebarNavOrder(stringListFromValue(preferences[appSidebarNavOrderStorageKey]));
       if (preferences["aliyun-panel-hide-ip"] !== undefined) setHidePanelIps(preferences["aliyun-panel-hide-ip"] === "1");
       if (preferences["aliyun-panel-open-mode"] === "copy") setPanelOpenMode("copy");
       const refreshSeconds = Number(preferences["aliyun-panel-refresh-seconds"]);
@@ -3627,6 +3681,12 @@ function App() {
   useEffect(() => { const value = JSON.stringify(recentManagedHostIds); localStorage.setItem("cloudhub-recent-managed-hosts", value); saveClientPreference("cloudhub-recent-managed-hosts", value); }, [recentManagedHostIds, clientPreferencesReady]);
   useEffect(() => { const value = autoRefresh ? "1" : "0"; localStorage.setItem("aliyun-auto-refresh", value); saveClientPreference("aliyun-auto-refresh", value); }, [autoRefresh, clientPreferencesReady]);
   useEffect(() => { const value = appSidebarCollapsed ? "1" : "0"; localStorage.setItem("cloudhub-app-sidebar-collapsed", value); saveClientPreference("cloudhub-app-sidebar-collapsed", value); }, [appSidebarCollapsed, clientPreferencesReady]);
+  useEffect(() => {
+    if (!clientPreferencesReady) return;
+    const value = JSON.stringify(appSidebarNavOrder);
+    localStorage.setItem(appSidebarNavOrderStorageKey, value);
+    saveClientPreference(appSidebarNavOrderStorageKey, value);
+  }, [appSidebarNavOrder, clientPreferencesReady]);
   useEffect(() => { const value = compactMode ? "1" : "0"; localStorage.setItem("aliyun-compact-mode", value); document.documentElement.classList.toggle("compact-mode", compactMode); saveClientPreference("aliyun-compact-mode", value); }, [compactMode, clientPreferencesReady]);
   useEffect(() => { if (import.meta.env.VITE_APP_TARGET === "mobile") return; const value = startupAnimationEnabled ? "1" : "0"; localStorage.setItem("cloudhub-startup-animation", value); saveClientPreference("cloudhub-startup-animation", value); }, [startupAnimationEnabled, clientPreferencesReady]);
   useEffect(() => { const value = hidePanelIps ? "1" : "0"; localStorage.setItem("aliyun-panel-hide-ip", value); saveClientPreference("aliyun-panel-hide-ip", value); }, [hidePanelIps, clientPreferencesReady]);
@@ -3724,6 +3784,11 @@ function App() {
       }
       if (target === "petSettings") {
         setStoreApplicationId("cloudhub.desktop-pet");
+        setSection("plugins");
+        return;
+      }
+      if (target === "devToolbox") {
+        setStoreApplicationId("cloudhub.dev-toolbox");
         setSection("plugins");
         return;
       }
@@ -5248,29 +5313,88 @@ function App() {
                 <small>{t("本地多云资源管家")}</small>
               </div>
             </div>
-            <nav id="app-main-navigation" aria-label="主导航">
-              <button type="button" className={effectiveSection === "home" ? "nav-active" : ""} aria-current={effectiveSection === "home" ? "page" : undefined} onClick={() => setSection("home")} aria-label="首页" title="首页"><House size={18} aria-hidden="true" /><span className="app-nav-label">首页</span></button>
-              <button type="button" className={effectiveSection === "monitorAlerts" ? "nav-active" : ""} aria-current={effectiveSection === "monitorAlerts" ? "page" : undefined} onClick={() => setSection("monitorAlerts")} aria-label="监控预警" title="监控预警"><BellRing size={18} aria-hidden="true" /><span className="app-nav-label">监控预警</span></button>
-              <button type="button" className={effectiveSection === "accounts" ? "nav-active" : ""} aria-current={effectiveSection === "accounts" ? "page" : undefined} onClick={() => setSection("accounts")} aria-label={t("账号管理")} title={t("账号管理")}>
-                <Database size={18} /><span className="app-nav-label">{t("账号管理")}</span></button>
-              <button type="button" className={effectiveSection === "resources" ? "nav-active" : ""} aria-current={effectiveSection === "resources" ? "page" : undefined} onClick={() => { setSection("resources"); void loadLocalAssets(); }} aria-label={t("资产管理")} title={t("资产管理")}>
-                <Server size={18} /><span className="app-nav-label">{t("资产管理")}</span></button>
-              <button type="button" className={effectiveSection === "favorites" ? "nav-active" : ""} aria-current={effectiveSection === "favorites" ? "page" : undefined} onClick={() => { setSection("favorites"); void loadLocalAssets(); }} aria-label={t("我的收藏")} title={t("我的收藏")}>
-                <Star size={18} /><span className="app-nav-label">{t("我的收藏")}</span></button>
-              <button type="button" className={effectiveSection === "panels" ? "nav-active" : ""} aria-current={effectiveSection === "panels" ? "page" : undefined} onClick={() => { setSection("panels"); void loadPanelConnections(); }} aria-label={t("面板管理")} title={t("面板管理")}>
-                <Monitor size={18} /><span className="app-nav-label">{t("面板管理")}</span></button>
-              <button type="button" className={effectiveSection === "servers" ? "nav-active" : ""} aria-current={effectiveSection === "servers" ? "page" : undefined} onClick={() => { setSection("servers"); void loadManagedHosts(); }} aria-label={t("终端管理")} title={t("终端管理")}>
-                <Terminal size={18} /><span className="app-nav-label">{t("终端管理")}</span></button>
-              {sortedApplications(applicationSettings.preferences).filter(app => applicationPreference(app, applicationSettings.preferences).sidebar).map(app => {
-                const Icon = app.icon;
-                const active = app.section ? effectiveSection === app.section : effectiveSection === "plugins" && storeApplicationId === app.id;
-                return <button key={app.id} type="button" className={active ? "nav-active" : ""} aria-current={active ? "page" : undefined} aria-label={t(app.name)} title={t(app.name)} data-application-id={app.id} onClick={() => openCatalogApplication(app)}><Icon size={18} aria-hidden="true" /><span className="app-nav-label">{t(app.name)}</span></button>;
-              })}
-              <button type="button" className={effectiveSection === "plugins" && !storeApplicationId ? "nav-active" : ""} aria-current={effectiveSection === "plugins" && !storeApplicationId ? "page" : undefined} onClick={() => { setStoreApplicationId(undefined); setSection("plugins"); }} aria-label={t("软件商店")} title={t("软件商店")}><Grid2X2 size={18} aria-hidden="true" /><span className="app-nav-label">{t("软件商店")}</span></button>
-              <button type="button" className={effectiveSection === "logs" ? "nav-active" : ""} aria-current={effectiveSection === "logs" ? "page" : undefined} onClick={() => setSection("logs")} aria-label={t("操作日志")} title={t("操作日志")}>
-                <FileText size={18} /><span className="app-nav-label">{t("操作日志")}</span></button>
-              <button type="button" className={effectiveSection === "api_logs" ? "nav-active" : ""} aria-current={effectiveSection === "api_logs" ? "page" : undefined} onClick={() => { setSection("api_logs"); void loadApiLogs(); }} aria-label={t("API日志")} title={t("API日志")}>
-                <ScrollText size={18} /><span className="app-nav-label">{t("API日志")}</span></button>
+            <nav
+              id="app-main-navigation"
+              aria-label="主导航"
+              className={sidebarNavSortMode ? "is-sorting" : undefined}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setSidebarNavMenu({
+                  x: Math.max(8, Math.min(event.clientX, window.innerWidth - 168)),
+                  y: Math.max(8, Math.min(event.clientY, window.innerHeight - 96)),
+                });
+              }}
+            >
+              {(() => {
+                const defaultSidebarItems: Array<{
+                  key: string;
+                  label: string;
+                  active: boolean;
+                  icon: typeof House;
+                  applicationId?: string;
+                  onSelect: () => void;
+                }> = [
+                  { key: "home", label: "首页", active: effectiveSection === "home", icon: House, onSelect: () => setSection("home") },
+                  { key: "monitorAlerts", label: "监控预警", active: effectiveSection === "monitorAlerts", icon: BellRing, onSelect: () => setSection("monitorAlerts") },
+                  { key: "accounts", label: t("账号管理"), active: effectiveSection === "accounts", icon: Database, onSelect: () => setSection("accounts") },
+                  { key: "resources", label: t("资产管理"), active: effectiveSection === "resources", icon: Server, onSelect: () => { setSection("resources"); void loadLocalAssets(); } },
+                  { key: "favorites", label: t("我的收藏"), active: effectiveSection === "favorites", icon: Star, onSelect: () => { setSection("favorites"); void loadLocalAssets(); } },
+                  { key: "panels", label: t("面板管理"), active: effectiveSection === "panels", icon: Monitor, onSelect: () => { setSection("panels"); void loadPanelConnections(); } },
+                  { key: "servers", label: t("终端管理"), active: effectiveSection === "servers", icon: Terminal, onSelect: () => { setSection("servers"); void loadManagedHosts(); } },
+                  ...sortedApplications(applicationSettings.preferences)
+                    .filter((app) => applicationPreference(app, applicationSettings.preferences).sidebar)
+                    .map((app) => ({
+                      key: `app:${app.id}`,
+                      label: t(app.name),
+                      active: app.section ? effectiveSection === app.section : effectiveSection === "plugins" && storeApplicationId === app.id,
+                      icon: app.icon,
+                      applicationId: app.id,
+                      onSelect: () => openCatalogApplication(app),
+                    })),
+                  { key: "plugins", label: t("软件商店"), active: effectiveSection === "plugins" && !storeApplicationId, icon: Grid2X2, onSelect: () => { setStoreApplicationId(undefined); setSection("plugins"); } },
+                  { key: "logs", label: t("操作日志"), active: effectiveSection === "logs", icon: FileText, onSelect: () => setSection("logs") },
+                  { key: "api_logs", label: t("API日志"), active: effectiveSection === "api_logs", icon: ScrollText, onSelect: () => { setSection("api_logs"); void loadApiLogs(); } },
+                ];
+                const itemByKey = new Map(defaultSidebarItems.map((item) => [item.key, item]));
+                const orderedKeys: string[] = [];
+                for (const key of appSidebarNavOrder) {
+                  if (itemByKey.has(key) && !orderedKeys.includes(key)) orderedKeys.push(key);
+                }
+                for (const item of defaultSidebarItems) {
+                  if (!orderedKeys.includes(item.key)) orderedKeys.push(item.key);
+                }
+                sidebarNavOrderRef.current = orderedKeys;
+                const orderedItems = orderedKeys.map((key) => itemByKey.get(key)!);
+                return orderedItems.map((item) => {
+                  const Icon = item.icon;
+                  const isDragging = sidebarNavDrag.draggedKey === item.key;
+                  const classes = [
+                    item.active ? "nav-active" : "",
+                    isDragging ? "is-dragging" : "",
+                  ].filter(Boolean).join(" ");
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={classes || undefined}
+                      aria-current={item.active ? "page" : undefined}
+                      aria-label={item.label}
+                      title={sidebarNavSortMode ? `${item.label}（按住拖动调整顺序）` : item.label}
+                      data-nav-key={item.key}
+                      data-application-id={item.applicationId}
+                      onPointerDown={(event) => sidebarNavDrag.startDrag(event, item.key)}
+                      onClick={() => {
+                        if (sidebarNavSortMode) return;
+                        item.onSelect();
+                      }}
+                    >
+                      {sidebarNavSortMode && <GripVertical size={14} className="app-nav-drag-handle" aria-hidden="true" />}
+                      <Icon size={18} aria-hidden="true" />
+                      <span className="app-nav-label">{item.label}</span>
+                    </button>
+                  );
+                });
+              })()}
             </nav>
             <div className="app-sidebar-footer">
               <button type="button" className="app-sidebar-identity" title={member ? (member.nickname.trim() || member.email) : "身份信息与菜单"} aria-label={member ? `身份菜单，${member.nickname.trim() || member.email}` : "身份信息与菜单，未登录"} aria-haspopup="menu" aria-expanded={showIdentityMenu} onClick={toggleIdentityMenu}>
@@ -7321,6 +7445,42 @@ function App() {
         </SharedDialog>
         );
       })()}
+      {sidebarNavMenu && createPortal(
+        <div
+          className="sidebar-nav-context-menu"
+          role="menu"
+          aria-label="主导航菜单操作"
+          style={{ left: sidebarNavMenu.x, top: sidebarNavMenu.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus={!sidebarNavSortMode}
+            disabled={sidebarNavSortMode}
+            onClick={() => {
+              setSidebarNavMenu(null);
+              setSidebarNavSortMode(true);
+            }}
+          >
+            <ArrowUpDown size={14} aria-hidden="true" />
+            <span>开启排序</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus={sidebarNavSortMode}
+            disabled={!sidebarNavSortMode}
+            onClick={() => {
+              setSidebarNavMenu(null);
+              setSidebarNavSortMode(false);
+            }}
+          >
+            <Check size={14} aria-hidden="true" />
+            <span>退出排序</span>
+          </button>
+        </div>,
+        document.body
+      )}
       {managedHostGroupMenu && createPortal(<div className="terminal-group-context-menu" role="menu" aria-label={`${managedHostGroupMenu.group} 分组操作`} style={{ left: managedHostGroupMenu.x, top: managedHostGroupMenu.y }}>
         <button type="button" role="menuitem" autoFocus onClick={() => openManagedHostGroupEdit(managedHostGroupMenu.group)}>编辑</button>
         <button type="button" role="menuitem" className="danger" onClick={() => void deleteManagedHostGroup(managedHostGroupMenu.group)}>删除</button>

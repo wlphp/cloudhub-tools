@@ -570,7 +570,8 @@ export function PetWindow() {
         }}
         onSpeakSentence={(text, done, preparedId) => speak(text, { preparedId, onDone: done, onUnavailable: error => setVoiceHint(platformErrorMessage(error)) })}
         onInterruptSpeech={() => { stopSystemSpeech(); void client.voiceSpeak(null, true).catch(() => {}); }}
-        onVoiceReplyDone={commandId => { if (commandId !== undefined) void client.voiceContinue(commandId).catch(() => {}); }} /></div>
+        onVoiceReplyDone={commandId => { if (commandId !== undefined) void client.voiceContinue(commandId).catch(() => {}); }}
+        toolLink={scope => scope === "devToolbox" ? { label: "打开编程工具箱", open: () => void work(() => client.open("devToolbox")) } : undefined} /></div>
     {chatVisible && !chatMaximized && settings.harnessTraceEnabled && <div className="pet-chat-trace-splitter" role="separator" aria-label="调整聊天与步骤面板宽度" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={maxChatTraceSplit} aria-valuenow={chatTraceSplit} tabIndex={0}
       onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); chatTraceSplitDrag.current = { pointerId: event.pointerId, clientX: event.clientX, split: chatTraceSplit }; }}
       onPointerMove={event => { const drag = chatTraceSplitDrag.current; if (drag?.pointerId === event.pointerId) setChatTraceSplit(Math.max(320, Math.min(maxChatTraceSplit, drag.split + event.clientX - drag.clientX))); }}

@@ -1977,7 +1977,7 @@ pub fn pet_open(
         #[cfg(not(windows))]
         return Err("当前系统不支持打开 Windows 截图".into());
     }
-    if !["panels", "resources", "certificates", "settings", "petSettings", "about", "notes", "aiSettings"].contains(&section.as_str()) {
+    if !["panels", "resources", "certificates", "settings", "petSettings", "about", "notes", "aiSettings", "devToolbox"].contains(&section.as_str()) {
         return Err("无效的桌宠入口".into());
     }
     if let Some(ref key)=key { if key.len()>1024 || !snapshot()?.alerts.iter().any(|a|a.key==*key && a.section==section) { return Err("提醒不存在".into()); } }

@@ -1230,7 +1230,8 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       <header><strong><ListChecks size={15} aria-hidden="true" />执行步骤</strong><span>{busy ? "进行中" : "最近一轮"}</span></header>
       {traceTask && <p className="pet-chat-trace-task" title={traceTask}>{traceTask}</p>}
       <ol>{traceSteps.map(step => {
-        const link = step.state === "completed" && step.scope ? toolLink?.(step.scope) : undefined;
+        const linkKey = step.scope ?? (step.tool.startsWith("dev_toolbox_") ? "devToolbox" : undefined);
+        const link = step.state === "completed" && linkKey ? toolLink?.(linkKey) : undefined;
         return <li key={step.id} data-state={step.state}>
           <span className="pet-chat-trace-marker" aria-hidden="true">{step.state === "completed" ? <Check size={12} /> : step.state === "failed" ? <X size={12} /> : <i />}</span>
           <div><strong>{step.title}</strong>{step.detail && <small>{step.detail}</small>}
