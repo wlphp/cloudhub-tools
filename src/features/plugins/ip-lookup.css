@@ -1157,6 +1157,9 @@
   background: rgba(66, 184, 131, 0.18);
   color: var(--jb-ok, #2ea86f);
 }
+body.theme-light .ip-monitor-head-btn.is-running .ip-monitor-head-meta {
+  color: #15803d;
+}
 
 .ip-monitor-status-dot {
   width: 7px;
@@ -1740,15 +1743,15 @@
   }
 
   .plugin-page-host .ip-monitor-head-btn {
-    height: 34px !important;
-    min-height: 34px !important;
-    padding: 0 9px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 8px !important;
     border: 1px solid var(--mobile-border);
     border-radius: 999px !important;
     background: var(--mobile-surface);
     color: var(--mobile-text);
-    font-size: 12px !important;
-    gap: 5px !important;
+    font-size: 11.5px !important;
+    gap: 4px !important;
   }
 
   .plugin-page-host .ip-monitor-head-btn.is-running {

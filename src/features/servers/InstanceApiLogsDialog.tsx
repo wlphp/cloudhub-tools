@@ -79,10 +79,11 @@ export function InstanceApiLogsDialog({ accountId, instanceId, name, onClose }: 
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [accountId, instanceId, page, pageSize, revision]);
-  return <SharedDialog sizeStorageKey="features/servers/oracle-operation-dialogs/oracle-operation-logs-dialog" title="API 操作记录" subtitle={name} className="oracle-operation-dialog" onClose={onClose} headerActions={<button type="button" className="secondary" disabled={loading} onClick={() => { setPage(1); setRevision(value => value + 1); }}>刷新记录</button>} footer={<PaginationBar page={page} pageSize={pageSize} hasNext={rows.length > pageSize} disabled={loading || !!error} onPageChange={setPage} onPageSizeChange={value => { setPageSize(value); setPage(1); }} />}>
-    <p>当前服务器的 API 操作记录；旧版未记录实例 ID 的日志可在全局 API 日志查看。</p>
-    {error && <p role="alert" className="log-failure">读取失败：{error}</p>}
-    {loading ? <p role="status">正在读取操作记录…</p> : !error && !rows.length ? <p>暂无操作记录</p> : rows.slice(0, pageSize).map(log => <details className="oracle-operation-log" key={log.id}>
+  const showPagination = !error && (rows.length > 0 || page > 1);
+  return <SharedDialog sizeStorageKey="features/servers/oracle-operation-dialogs/oracle-operation-logs-dialog" title="API 操作记录" subtitle={name} className="oracle-operation-dialog" onClose={onClose} headerActions={<button type="button" className="secondary" disabled={loading} onClick={() => { setPage(1); setRevision(value => value + 1); }}>刷新记录</button>} footer={showPagination ? <PaginationBar page={page} pageSize={pageSize} hasNext={rows.length > pageSize} disabled={loading || !!error} onPageChange={setPage} onPageSizeChange={value => { setPageSize(value); setPage(1); }} /> : undefined}>
+    <p className="oracle-operation-intro">当前服务器的 API 操作记录；旧版未记录实例 ID 的日志可在全局 API 日志查看。</p>
+    {error && <p role="alert" className="oracle-operation-alert">读取失败：{error}</p>}
+    {loading ? <p role="status" className="oracle-operation-empty">正在读取操作记录…</p> : !error && !rows.length ? <p className="oracle-operation-empty">暂无操作记录</p> : rows.slice(0, pageSize).map(log => <details className="oracle-operation-log" key={log.id}>
       <summary><span>{new Date(log.created_at).toLocaleString()}</span><strong>{actionLabel(log)}</strong><span className={log.status === "成功" ? "log-success" : "log-failure"}>{log.status}</span><span>查看返回值</span></summary>
       <div className="api-log-meta"><span>接口：{log.action || "-"}</span><span>端点：{log.endpoint || "-"}</span></div>
       <div className="api-log-section"><h3>请求参数</h3><pre>{format(log.request_params)}</pre><h3>API 返回值</h3><pre>{format(log.response_params)}</pre>{log.message && <p>{log.message}</p>}</div>

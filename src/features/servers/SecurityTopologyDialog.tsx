@@ -1024,10 +1024,11 @@ export function SecurityTopologyDialog({
             type="button"
             className="secondary"
             onClick={() => setPaused((value) => !value)}
+            aria-label={paused ? "播放流量粒子动画" : "暂停流量粒子动画"}
             title={paused ? "恢复流量粒子动画" : "暂停流量粒子动画"}
           >
-            {paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
-            {paused ? "播放" : "暂停"}
+            {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+            <span className="security-topology-header-action-label">{paused ? "播放" : "暂停"}</span>
           </button>
           {supportsLiveRules && (
             <button
@@ -1035,16 +1036,19 @@ export function SecurityTopologyDialog({
               className="secondary"
               disabled={loadingProgress !== null}
               onClick={() => setRefreshNonce((value) => value + 1)}
+              aria-label={loadingProgress ? `正在拉取规则 ${loadingProgress.done}/${loadingProgress.total}` : "刷新规则"}
               title="从云端重新拉取当前地域安全组规则并刷新并集拓扑"
             >
               <RefreshCw
-                size={13}
+                size={14}
                 className={loadingProgress ? "spin" : ""}
                 aria-hidden="true"
               />
-              {loadingProgress
-                ? `拉取规则 (${loadingProgress.done}/${loadingProgress.total})`
-                : "刷新规则"}
+              <span className="security-topology-header-action-label">
+                {loadingProgress
+                  ? `拉取规则 (${loadingProgress.done}/${loadingProgress.total})`
+                  : "刷新规则"}
+              </span>
             </button>
           )}
         </>

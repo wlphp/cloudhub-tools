@@ -1,4 +1,7 @@
 .oracle-operation-dialog { width: min(900px, calc(100vw - 32px)); }
+.oracle-operation-dialog .oracle-operation-intro { margin: 0 0 10px; color: var(--jb-muted, var(--mobile-muted)); font-size: 12.5px; line-height: 1.55; }
+.oracle-operation-dialog .oracle-operation-alert { margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--jb-danger, #dc2626) 28%, var(--jb-border, #e4e4e5)); border-radius: 8px; background: color-mix(in srgb, var(--jb-danger, #dc2626) 6%, var(--jb-surface, #fff)); color: var(--jb-danger, #dc2626); font-size: 12.5px; line-height: 1.55; }
+.oracle-operation-dialog .oracle-operation-empty { margin: 0; padding: 24px 12px; text-align: center; color: var(--jb-muted, var(--mobile-muted)); font-size: 13px; }
 .oracle-operation-dialog .api-log-meta { display: flex; flex-wrap: wrap; gap: 8px 20px; overflow-wrap: anywhere; }
 .oracle-operation-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
 .oracle-operation-log { border-bottom: 1px solid var(--jb-border); padding: 10px 0; }

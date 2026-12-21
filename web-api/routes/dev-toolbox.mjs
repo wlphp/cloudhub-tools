@@ -97,6 +97,117 @@ async function scanHostPorts(host, rawPorts) {
 // 浏览器预览专用隔离存储（不触碰原生加密数据库）
 const previewKeys = [];
 let nextId = 1;
+const previewRsaKeys = [];
+let nextRsaId = 1;
+
+const VALID_RSA_BITS = new Set([1024, 2048, 3072, 4096]);
+const VALID_RSA_PADDINGS = new Set(["pkcs1v15", "oaep-sha1", "oaep-sha256"]);
+const VALID_RSA_SIG_SCHEMES = new Set(["pkcs1v15-sha256", "pkcs1v15-sha1", "pkcs1v15-sha512", "pss-sha256"]);
+const VALID_RSA_FORMATS = new Set(["base64", "hex_upper", "hex_lower"]);
+
+function maskRsaPrivatePreview(pem) {
+  const trimmed = String(pem || "").trim();
+  if (!trimmed) return "";
+  const compact = trimmed.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  if (!compact) return "";
+  if (compact.length <= 12) return "••••••••";
+  return `${compact.slice(0, 6)}••••${compact.slice(-6)}`;
+}
+
+function rsaSummary(item) {
+  return {
+    id: item.id,
+    remark: item.remark,
+    keyBits: item.keyBits,
+    encryptionPadding: item.encryptionPadding,
+    signatureScheme: item.signatureScheme,
+    outputFormat: item.outputFormat,
+    publicKeyPem: item.publicKeyPem,
+    hasPublicKey: Boolean(item.publicKeyPem.trim()),
+    hasPrivateKey: Boolean(item.privateKeyPem.trim()),
+    privateKeyPreview: maskRsaPrivatePreview(item.privateKeyPem),
+    isDefault: item.isDefault,
+    updatedAt: item.updatedAt,
+  };
+}
+
+function listRsaSummaries() {
+  return [...previewRsaKeys]
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || b.updatedAt - a.updatedAt || b.id - a.id)
+    .map(rsaSummary);
+}
+
+function formatRsaBytes(buf, format) {
+  if (format === "hex_upper") return buf.toString("hex").toUpperCase();
+  if (format === "hex_lower") return buf.toString("hex");
+  return buf.toString("base64");
+}
+
+function parseRsaEncodedBytes(raw, format, label) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) throw new Error(`${label}不能为空`);
+  if (format === "base64") {
+    return Buffer.from(trimmed.replace(/\s+/g, ""), "base64");
+  }
+  const compact = trimmed.replace(/\s+/g, "");
+  const buf = Buffer.from(compact, "hex");
+  if (compact.length !== buf.length * 2 || buf.length === 0) {
+    throw new Error(`${label}不是有效的十六进制字符串`);
+  }
+  return buf;
+}
+
+function rsaPaddingOptions(paddingScheme) {
+  if (paddingScheme === "oaep-sha1") {
+    return { padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha1" };
+  }
+  if (paddingScheme === "oaep-sha256") {
+    return { padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" };
+  }
+  return { padding: crypto.constants.RSA_PKCS1_PADDING };
+}
+
+function rsaSignParams(scheme) {
+  if (scheme === "pkcs1v15-sha1") return { algorithm: "sha1", extra: {} };
+  if (scheme === "pkcs1v15-sha512") return { algorithm: "sha512", extra: {} };
+  if (scheme === "pss-sha256") {
+    return {
+      algorithm: "sha256",
+      extra: {
+        padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
+      },
+    };
+  }
+  return { algorithm: "sha256", extra: {} };
+}
+
+function transformRsaSingle(item, mode, text) {
+  if (mode === "encrypt") {
+    if (!item.publicKeyPem.trim()) throw new Error("当前规则未配置公钥");
+    const out = crypto.publicEncrypt(
+      { key: item.publicKeyPem, ...rsaPaddingOptions(item.encryptionPadding) },
+      Buffer.from(text, "utf8"),
+    );
+    return formatRsaBytes(out, item.outputFormat);
+  }
+  if (mode === "decrypt") {
+    if (!item.privateKeyPem.trim()) throw new Error("当前规则未配置私钥");
+    const cipherBuf = parseRsaEncodedBytes(text, item.outputFormat, "密文");
+    const plain = crypto.privateDecrypt(
+      { key: item.privateKeyPem, ...rsaPaddingOptions(item.encryptionPadding) },
+      cipherBuf,
+    );
+    return plain.toString("utf8");
+  }
+  if (mode === "sign") {
+    if (!item.privateKeyPem.trim()) throw new Error("当前规则未配置私钥");
+    const { algorithm, extra } = rsaSignParams(item.signatureScheme);
+    const sig = crypto.sign(algorithm, Buffer.from(text, "utf8"), { key: item.privateKeyPem, ...extra });
+    return formatRsaBytes(sig, item.outputFormat);
+  }
+  throw new Error("不支持的 RSA 操作模式");
+}
 
 function maskPreview(raw) {
   const trimmed = String(raw || "").trim();
@@ -532,6 +643,147 @@ export async function handleDevToolboxRoutes(req, res, url) {
     send(res, 200, {
       lower, upper: lower.toUpperCase(), lower16, upper16: lower16.toUpperCase(), lines: [],
     });
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-rsa-keys" && req.method === "GET") {
+    send(res, 200, listRsaSummaries());
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-rsa-keys/generate" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const keyBits = Number(body?.keyBits || 2048);
+    if (!VALID_RSA_BITS.has(keyBits)) {
+      sendError(res, 400, "dev-toolbox", "RSA 密钥位数仅支持 1024 / 2048 / 3072 / 4096");
+      return true;
+    }
+    try {
+      const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {
+        modulusLength: keyBits,
+        publicKeyEncoding: { type: "spki", format: "pem" },
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      });
+      send(res, 200, { publicKeyPem: publicKey, privateKeyPem: privateKey });
+    } catch (error) {
+      sendError(res, 500, "dev-toolbox", error?.message || "生成 RSA 密钥对失败");
+    }
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-rsa-keys" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const remark = String(body?.remark || "").trim();
+    if (!remark) { sendError(res, 400, "dev-toolbox", "请填写 RSA 规则备注名称"); return true; }
+    const keyBits = Number(body?.keyBits || 2048);
+    const encryptionPadding = String(body?.encryptionPadding || "oaep-sha256");
+    const signatureScheme = String(body?.signatureScheme || "pkcs1v15-sha256");
+    const outputFormat = String(body?.outputFormat || "base64");
+    if (!VALID_RSA_BITS.has(keyBits)) { sendError(res, 400, "dev-toolbox", "不支持的 RSA 密钥位数"); return true; }
+    if (!VALID_RSA_PADDINGS.has(encryptionPadding)) { sendError(res, 400, "dev-toolbox", "不支持的 RSA 加密填充"); return true; }
+    if (!VALID_RSA_SIG_SCHEMES.has(signatureScheme)) { sendError(res, 400, "dev-toolbox", "不支持的 RSA 签名方案"); return true; }
+    if (!VALID_RSA_FORMATS.has(outputFormat)) { sendError(res, 400, "dev-toolbox", "不支持的输出格式"); return true; }
+    const existing = body?.id ? previewRsaKeys.find(item => item.id === Number(body.id)) : null;
+    const publicKeyPem = body?.publicKeyPem !== undefined ? String(body.publicKeyPem).trim() : (existing?.publicKeyPem || "");
+    const privateKeyPem = body?.clearPrivateKey
+      ? ""
+      : (body?.privateKeyPem !== undefined && String(body.privateKeyPem).trim()
+        ? String(body.privateKeyPem).trim()
+        : (existing?.privateKeyPem || ""));
+    if (!publicKeyPem && !privateKeyPem) {
+      sendError(res, 400, "dev-toolbox", "请至少填写公钥或私钥之一");
+      return true;
+    }
+    const makeDefault = Boolean(body?.isDefault) || (!existing && previewRsaKeys.length === 0);
+    if (makeDefault) previewRsaKeys.forEach(item => { item.isDefault = false; });
+    const now = Math.floor(Date.now() / 1000);
+    let saved;
+    if (existing) {
+      Object.assign(existing, {
+        remark, keyBits, encryptionPadding, signatureScheme, outputFormat,
+        publicKeyPem, privateKeyPem,
+        isDefault: makeDefault ? true : existing.isDefault,
+        updatedAt: now,
+      });
+      saved = existing;
+    } else {
+      saved = {
+        id: nextRsaId++, remark, keyBits, encryptionPadding, signatureScheme, outputFormat,
+        publicKeyPem, privateKeyPem, isDefault: makeDefault, updatedAt: now,
+      };
+      previewRsaKeys.push(saved);
+    }
+    send(res, 200, rsaSummary(saved));
+    return true;
+  }
+  const rsaRevealMatch = url.pathname.match(/^\/api\/dev-toolbox-rsa-keys\/(\d+)\/reveal$/);
+  if (rsaRevealMatch && req.method === "POST") {
+    const hit = previewRsaKeys.find(item => item.id === Number(rsaRevealMatch[1]));
+    if (!hit) { sendError(res, 404, "dev-toolbox", "未找到对应的 RSA 规则"); return true; }
+    send(res, 200, { publicKeyPem: hit.publicKeyPem, privateKeyPem: hit.privateKeyPem });
+    return true;
+  }
+  const rsaDefaultMatch = url.pathname.match(/^\/api\/dev-toolbox-rsa-keys\/(\d+)\/default$/);
+  if (rsaDefaultMatch && req.method === "POST") {
+    const hit = previewRsaKeys.find(item => item.id === Number(rsaDefaultMatch[1]));
+    if (!hit) { sendError(res, 404, "dev-toolbox", "未找到对应的 RSA 规则"); return true; }
+    previewRsaKeys.forEach(item => { item.isDefault = item.id === hit.id; });
+    send(res, 200, null);
+    return true;
+  }
+  const rsaDeleteMatch = url.pathname.match(/^\/api\/dev-toolbox-rsa-keys\/(\d+)$/);
+  if (rsaDeleteMatch && req.method === "DELETE") {
+    const index = previewRsaKeys.findIndex(item => item.id === Number(rsaDeleteMatch[1]));
+    if (index < 0) { sendError(res, 404, "dev-toolbox", "未找到要删除的 RSA 规则"); return true; }
+    const [removed] = previewRsaKeys.splice(index, 1);
+    if (removed.isDefault && previewRsaKeys.length > 0) previewRsaKeys[0].isDefault = true;
+    send(res, 200, null);
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-rsa-transform" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const hit = previewRsaKeys.find(item => item.id === Number(body?.keyId));
+    if (!hit) { sendError(res, 404, "dev-toolbox", "所选 RSA 规则不存在"); return true; }
+    const mode = String(body?.mode || "encrypt");
+    const input = String(body?.input || "");
+    if (body?.batchLines) {
+      const lines = [];
+      const out = [];
+      input.split(/\r?\n/).forEach((line, idx) => {
+        if (!line) {
+          lines.push({ line: idx + 1, input: "", output: "", error: null });
+          out.push("");
+          return;
+        }
+        try {
+          const val = transformRsaSingle(hit, mode, line);
+          lines.push({ line: idx + 1, input: line, output: val, error: null });
+          out.push(val);
+        } catch (error) {
+          lines.push({ line: idx + 1, input: line, output: "", error: error?.message || "处理失败" });
+          out.push(`[错误] ${error?.message || "处理失败"}`);
+        }
+      });
+      send(res, 200, { output: out.join("\n"), format: hit.outputFormat, lines });
+      return true;
+    }
+    try {
+      send(res, 200, { output: transformRsaSingle(hit, mode, input), format: hit.outputFormat, lines: [] });
+    } catch (error) {
+      sendError(res, 400, "dev-toolbox", error?.message || "RSA 处理失败");
+    }
+    return true;
+  }
+  if (url.pathname === "/api/dev-toolbox-rsa-verify" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const hit = previewRsaKeys.find(item => item.id === Number(body?.keyId));
+    if (!hit) { sendError(res, 404, "dev-toolbox", "所选 RSA 规则不存在"); return true; }
+    if (!hit.publicKeyPem.trim()) { sendError(res, 400, "dev-toolbox", "当前规则未配置公钥"); return true; }
+    try {
+      const sigBuf = parseRsaEncodedBytes(body?.signature, hit.outputFormat, "签名");
+      const { algorithm, extra } = rsaSignParams(hit.signatureScheme);
+      const valid = crypto.verify(algorithm, Buffer.from(String(body?.input || ""), "utf8"), { key: hit.publicKeyPem, ...extra }, sigBuf);
+      send(res, 200, { valid, message: valid ? "验签通过" : "验签未通过，内容或签名不匹配" });
+    } catch (error) {
+      sendError(res, 400, "dev-toolbox", error?.message || "RSA 验签失败");
+    }
     return true;
   }
   if (url.pathname === "/api/dev-toolbox-port-scan" && req.method === "POST") {

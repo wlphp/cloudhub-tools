@@ -8,7 +8,7 @@ import type { MobileFeatureDestination } from "./MobileMorePage";
 import type { Account, LocalAsset } from "../shared/types";
 import type { ApplicationPreferenceState } from "../features/plugins/useApplicationPreferences";
 
-export function MobileHomePage({ accounts, assets, search, favoriteCount, panelCount, sshCount, applicationSettings, assetError, onActiveAlertCount, onNavigate, onOpenSoftware, refreshRef }: { accounts: Account[]; assets: LocalAsset[]; search: string; favoriteCount: number; panelCount: number; sshCount: number; applicationSettings: ApplicationPreferenceState; assetError?: boolean; onActiveAlertCount: (count: number | null) => void; onNavigate: (tab: MobileFeatureDestination | "monitorAlerts") => void; onOpenSoftware: (id: string) => void; refreshRef?: MutableRefObject<(() => Promise<void>) | null> }) {
+export function MobileHomePage({ accounts, assets, search, favoriteCount, panelCount, sshCount: _sshCount, applicationSettings, assetError, onActiveAlertCount, onNavigate, onOpenSoftware, refreshRef }: { accounts: Account[]; assets: LocalAsset[]; search: string; favoriteCount: number; panelCount: number; sshCount: number; applicationSettings: ApplicationPreferenceState; assetError?: boolean; onActiveAlertCount: (count: number | null) => void; onNavigate: (tab: MobileFeatureDestination | "monitorAlerts") => void; onOpenSoftware: (id: string) => void; refreshRef?: MutableRefObject<(() => Promise<void>) | null> }) {
   const [activeAlerts, setActiveAlerts] = useState<number | null>(null);
   const handleAlertCount = useCallback((count: number | null) => { setActiveAlerts(count); onActiveAlertCount(count); }, [onActiveAlertCount]);
   const query = search.trim().toLocaleLowerCase();
@@ -17,7 +17,8 @@ export function MobileHomePage({ accounts, assets, search, favoriteCount, panelC
   const { softwareCounts, softwareCountsLoaded } = useSoftwareCounts(homeSoftware.map(app => app.id).join(","));
   const commonSoftware = homeSoftware.filter(app => app.name.toLocaleLowerCase().includes(query));
   const shortcuts = homeShortcuts.filter(item => `${item.label} ${item.description}`.toLocaleLowerCase().includes(query));
-  const shortcutCounts: Partial<Record<(typeof homeShortcuts)[number]["section"], number>> = { accounts: accounts.length, resources: assets.length, monitorAlerts: activeAlerts ?? undefined, servers: sshCount, favorites: favoriteCount, panels: panelCount };
+  const serverCount = assets.filter(asset => asset.resource_type === "ecs" || asset.resource_type === "swas").length;
+  const shortcutCounts: Partial<Record<(typeof homeShortcuts)[number]["section"], number>> = { accounts: accounts.length, resources: assets.length, monitorAlerts: activeAlerts ?? undefined, servers: serverCount, favorites: favoriteCount, panels: panelCount };
   const navigate = (section: (typeof homeShortcuts)[number]["section"]) => onNavigate(section === "resources" ? "assets" : section);
   const providers = [...accounts.reduce((map, account) => map.set(account.cloud_type, (map.get(account.cloud_type) ?? 0) + 1), new Map<string, number>())].sort((a,b) => b[1] - a[1]);
   const maxProvider = Math.max(1, ...providers.map(([,count]) => count));

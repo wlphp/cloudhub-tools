@@ -48,7 +48,7 @@ export function MobileMorePage({ onNavigate, accounts, assets, favoriteCount, ss
       {otherFeatures.map(({ tab, title, description, icon: Icon, count }) => <button type="button" className="mobile-more-feature" key={title} onClick={() => onNavigate(tab, title === "服务器" ? "ecs" : title === "轻量应用服务器" ? "swas" : title === "边缘安全加速" ? "esa" : undefined)}>
         <span className="mobile-more-feature-icon"><Icon size={20} strokeWidth={1.9} aria-hidden="true" /></span>
         <span className="mobile-more-feature-copy"><strong>{title}</strong><small>{description}</small></span>
-        <span className="mobile-more-feature-count">（{count}）</span><ChevronRight size={20} className="mobile-more-feature-chevron" aria-hidden="true" />
+        <span className="mobile-more-feature-count">{count}</span><ChevronRight size={20} className="mobile-more-feature-chevron" aria-hidden="true" />
       </button>)}
     </div>
     <div className="mobile-more-feature-list mobile-more-log-list" aria-label="日志入口">

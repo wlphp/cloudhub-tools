@@ -177,8 +177,8 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
     cancelPress();
     const { target, pointerType, pointerId, clientX, clientY } = event;
     if (pointerType !== "touch" || !event.isPrimary || !(target instanceof Element)
-      || target.closest("button, a, input, select, textarea, label, summary")
-      || (page !== "chat" && !target.closest(".pet-panel-titlebar"))) return;
+      || target.closest("button, a, input, select, textarea, label, summary, .pet-panel-titlebar, .pet-chat-composer")
+      || page !== "chat") return;
     press.current = {
       id: pointerId, x: clientX, y: clientY,
       timer: window.setTimeout(() => {
@@ -210,7 +210,13 @@ export default function MobilePetChat({ onBack, onOpenAbout, alerts, toolLink }:
       onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
       onContextMenu={event => {
         const target = event.target;
-        if (!(target instanceof Element) || target.closest("input, textarea, select") || (page !== "chat" && !target.closest(".pet-panel-titlebar"))) return;
+        if (!(target instanceof Element) || target.closest("input, textarea, select")) return;
+        if (target.closest(".pet-panel-titlebar, .pet-chat-composer")) {
+          event.preventDefault();
+          cancelPress();
+          return;
+        }
+        if (page !== "chat") return;
         event.preventDefault();
         cancelPress();
         setMenu({ x: event.clientX, y: event.clientY, copyText: petChatCopyTarget(target) });

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { decryptSecret } from "../core/crypto.mjs";
 import { getAccountSecretRecord } from "../repositories/accounts.mjs";
 
 function errorMessage(status, xml) {

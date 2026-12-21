@@ -143,7 +143,6 @@ body:has(.mobile-shell) .network-speed .speed-preview-notice {
   margin: 0;
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--mobile-accent) 26%, var(--mobile-border));
-  border-left: 3px solid var(--mobile-accent);
   border-radius: 10px;
   background: color-mix(in srgb, var(--mobile-accent) 7%, var(--mobile-surface));
   color: var(--mobile-muted);
@@ -221,11 +220,20 @@ body:has(.mobile-shell) .network-speed .speed-form .speed-actions button {
   font-size: 14px;
   font-weight: 600;
 }
-body:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary {
-  border-color: var(--mobile-accent);
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary,
+body.theme-light:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary:not(:disabled) {
+  border-color: var(--mobile-accent) !important;
   background: var(--mobile-accent) !important;
   color: #fff !important;
   box-shadow: 0 4px 12px color-mix(in srgb, var(--mobile-accent) 26%, transparent);
+}
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary:hover:not(:disabled),
+body.theme-light:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary:hover:not(:disabled),
+body:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary:active:not(:disabled),
+body.theme-light:has(.mobile-shell) .network-speed .speed-form .speed-actions button.primary:active:not(:disabled) {
+  border-color: #c2410c !important;
+  background: #c2410c !important;
+  color: #fff !important;
 }
 body:has(.mobile-shell) .network-speed .speed-status {
   padding: 4px 2px 0;

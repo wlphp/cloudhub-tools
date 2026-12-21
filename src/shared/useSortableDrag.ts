@@ -62,13 +62,15 @@ export function useSortableDrag(options: Options) {
       if (!source!.isConnected) { finish(false); return; }
       const bounds = scrollParent?.getBoundingClientRect() || { top: 0, bottom: window.innerHeight };
       const containerBounds = container!.getBoundingClientRect();
+      const listToleranceX = !grid && config.insertion !== "edges" ? 80 : 0;
+      const listToleranceY = !grid && config.insertion !== "edges" ? 24 : 0;
       const edge = y < bounds.top + 36 ? y - bounds.top - 36 : y > bounds.bottom - 36 ? y - bounds.bottom + 36 : 0;
-      if (autoScroll && edge && x >= containerBounds.left && x <= containerBounds.right) scroller.scrollTop += Math.max(-10, Math.min(10, edge / 4));
+      if (autoScroll && edge && x >= containerBounds.left - listToleranceX && x <= containerBounds.right + listToleranceX) scroller.scrollTop += Math.max(-10, Math.min(10, edge / 4));
       const scrollDelta = scroller.scrollTop - initialScroll;
       const dx = grid ? x - startX : 0, dy = y - startY + scrollDelta;
       const pointX = x;
       const pointY = !grid && config.insertion !== "edges" ? rects[sourceIndex].top + rects[sourceIndex].height / 2 + dy : y + scrollDelta;
-      const inside = x >= containerBounds.left && x <= containerBounds.right && y >= Math.max(containerBounds.top, bounds.top) && y <= Math.min(containerBounds.bottom, bounds.bottom);
+      const inside = x >= containerBounds.left - listToleranceX && x <= containerBounds.right + listToleranceX && y >= Math.max(containerBounds.top, bounds.top) - listToleranceY && y <= Math.min(containerBounds.bottom, bounds.bottom) + listToleranceY;
       targetIndex = sourceIndex;
       if (inside) {
         const nearest = hitRects.reduce((best, rect, index) => {
@@ -106,6 +108,7 @@ export function useSortableDrag(options: Options) {
         source!.setAttribute("data-sortable-dragging", "");
         document.body.style.cursor = "grabbing"; document.body.style.userSelect = "none";
         items.forEach(item => { item.style.willChange = "transform"; item.style.transition = item === source || reducedMotion ? "none" : "transform 160ms cubic-bezier(.2,.8,.2,1)"; });
+        draw(false);
         frame = window.requestAnimationFrame(tick);
       }
       moveEvent.preventDefault();

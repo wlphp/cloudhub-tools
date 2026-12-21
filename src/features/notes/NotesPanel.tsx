@@ -6,7 +6,7 @@ import { preferencesClient } from "../../platform/clients/preferences";
 import { runningInTauri } from "../../platform/api";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellOff, ChevronDown, ChevronUp, Copy, Edit3, Eye, EyeOff, FolderCog, GripVertical, KeyRound, NotebookPen, Pin, PinOff, Plus, Save, Search, StickyNote, Tag, Trash2, X } from "lucide-react";
+import { Bell, BellOff, Check, ChevronDown, ChevronUp, Copy, Edit3, Eye, EyeOff, FolderCog, GripVertical, KeyRound, NotebookPen, Pin, PinOff, Plus, Save, Search, StickyNote, Tag, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { GroupNameInput } from "../../shared/GroupNameInput";
@@ -160,18 +160,39 @@ function NoteEditor({ draft: initial, groups, onClose, onSaved }: EditorProps) {
   </Dialog>;
 }
 
-function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; due: boolean; onClose: () => void; onSaved: () => void | Promise<void>; setMessage: (text: string) => void }) {
+function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; due: boolean; onClose: () => void; onSaved: (closed?: boolean) => void | Promise<void>; setMessage: (text: string) => void }) {
   const [revealed, setRevealed] = useState(false);
   const [body, setBody] = useState(note.body);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [justSaved, setJustSaved] = useState(false);
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [query, setQuery] = useState(() => savedViewerSearch(note.id));
   const [active, setActive] = useState(0);
   const [searchSeq, setSearchSeq] = useState(() => (query ? 1 : 0));
   const [discardHint, setDiscardHint] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const savedTimerRef = useRef<number | null>(null);
+  const noticeSeqRef = useRef(0);
   const dirty = body !== note.body;
+
+  useEffect(() => () => {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+  }, []);
+
+  const showNotice = useCallback((text: string) => {
+    noticeSeqRef.current += 1;
+    setNotice({ id: noticeSeqRef.current, text });
+  }, []);
+
+  const clearSavedFlag = useCallback(() => {
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+    setJustSaved(false);
+  }, []);
 
   // 正文随内容自动增高，超过 62vh 后在文本框内部滚动。
   const syncHeight = useCallback(() => {
@@ -230,6 +251,27 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
   }, [activeIndex, body, matches]);
   const step = (delta: number) => { if (total) { setActive(current => (current + delta + total) % total); setSearchSeq(seq => seq + 1); } };
 
+  const syncEditorLayers = useCallback((el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    const editor = el.closest(".notes-view-editor");
+    const gutter = editor?.querySelector<HTMLElement>(".notes-view-line-numbers");
+    const highlightWrap = editor?.querySelector<HTMLElement>(".notes-view-search-layer");
+    const highlightLayer = highlightWrap?.querySelector<HTMLElement>("pre");
+    if (gutter) gutter.scrollTop = el.scrollTop;
+    if (highlightWrap) highlightWrap.style.right = `${Math.max(0, el.offsetWidth - el.clientWidth)}px`;
+    if (highlightLayer) highlightLayer.style.transform = `translateY(-${el.scrollTop}px)`;
+  }, []);
+
+  useEffect(() => {
+    const el = textRef.current;
+    if (!el) return;
+    syncEditorLayers(el);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => syncEditorLayers(el));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [body, query, syncEditorLayers]);
+
   // 仅在检索动作（输入、跳转）后定位命中行；正文编辑不触发，避免打断输入。
   // 依赖保持最小：searchSeq 变化触发的这次渲染已持有最新 matches/activeIndex。
   useEffect(() => {
@@ -239,22 +281,33 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
     if (!el || !match) return;
     const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 20;
     const line = body.slice(0, match[0]).split("\n").length - 1;
-    el.scrollTop = Math.max(0, line * lineHeight - el.clientHeight / 2);
-    const editor = el.closest(".notes-view-editor");
-    const gutter = editor?.querySelector<HTMLElement>(".notes-view-line-numbers");
-    const highlightLayer = editor?.querySelector<HTMLElement>(".notes-view-search-layer > pre");
-    if (gutter) gutter.scrollTop = el.scrollTop;
-    if (highlightLayer) highlightLayer.style.transform = `translateY(-${el.scrollTop}px)`;
-  }, [searchSeq]);
+    el.scrollTop = Math.max(0, Math.round(line * lineHeight - el.clientHeight / 2));
+    syncEditorLayers(el);
+  }, [searchSeq, syncEditorLayers]);
 
   async function save(closeAfter = false) {
     if (busy) return;
-    if (!dirty) { if (closeAfter) onClose(); return; }
+    if (!dirty) {
+      if (closeAfter) onClose();
+      else showNotice("内容未变更，无需保存");
+      return;
+    }
     setBusy(true); setError("");
     try {
       await notesClient.save({ ...draftOf(note), body });
-      await onSaved();
-      if (closeAfter) onClose();
+      await onSaved(closeAfter);
+      setDiscardHint(false);
+      if (closeAfter) {
+        onClose();
+      } else {
+        setJustSaved(true);
+        if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = window.setTimeout(() => {
+          savedTimerRef.current = null;
+          setJustSaved(false);
+        }, 2000);
+        showNotice("备忘录已保存");
+      }
     } catch (reason) { setError(reason instanceof Error ? reason.message : "保存失败"); } finally { setBusy(false); }
   }
 
@@ -262,7 +315,7 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
   const requestClose = () => { if (dirty && !discardHint) setDiscardHint(true); else onClose(); };
 
   return <Dialog wide title={note.title} titleExtra={note.pinned && <span className="notes-view-flag"><Pin size={11} aria-hidden="true" />已置顶</span>} subtitle={`${note.group} · 更新于 ${formatTime(note.updatedAt)}`} icon={<StickyNote size={20} aria-hidden="true" />} onClose={onClose} resizable sizeStorageKey="notes-viewer"
-    footer={<><button type="button" className="secondary" onClick={requestClose}>关闭</button><button type="button" className="secondary" disabled={busy} onClick={() => void save(false)}><Save size={14} aria-hidden="true" />{busy ? "保存中…" : "保存"}</button><button type="button" className="primary" disabled={busy} onClick={() => void save(true)}><Save size={14} aria-hidden="true" />{busy ? "保存中…" : "保存并关闭"}</button></>}>
+    footer={<><button type="button" className="secondary" onClick={requestClose}>关闭</button><button type="button" className={`secondary${justSaved ? " notes-save-done" : ""}`} disabled={busy} onClick={() => void save(false)}>{justSaved ? <Check size={14} aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}{busy ? "保存中…" : justSaved ? "已保存" : "保存"}</button><button type="button" className="primary" disabled={busy} onClick={() => void save(true)}><Save size={14} aria-hidden="true" />{busy ? "保存中…" : "保存并关闭"}</button></>}>
     <div className="notes-view-body" onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
@@ -294,14 +347,8 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
         <pre className="notes-view-line-numbers" aria-hidden="true">{Array.from({ length: Math.max(1, body.split("\n").length) }, (_, index) => index + 1).join("\n")}</pre>
         <div className="notes-view-search-layer" aria-hidden="true"><pre>{highlightedBody}</pre></div>
         <textarea ref={textRef} className="notes-view-text" value={body} aria-label={`正文 ${note.title}`} placeholder="正文为空，点击这里输入…" spellCheck={false} rows={2}
-        onScroll={event => {
-          const editor = event.currentTarget.closest(".notes-view-editor");
-          const gutter = editor?.querySelector<HTMLElement>(".notes-view-line-numbers");
-          const highlightLayer = editor?.querySelector<HTMLElement>(".notes-view-search-layer > pre");
-          if (gutter) gutter.scrollTop = event.currentTarget.scrollTop;
-          if (highlightLayer) highlightLayer.style.transform = `translateY(-${event.currentTarget.scrollTop}px)`;
-        }}
-        onChange={event => { setBody(event.target.value); setDiscardHint(false); }}
+        onScroll={event => syncEditorLayers(event.currentTarget)}
+        onChange={event => { setBody(event.target.value); setDiscardHint(false); if (justSaved) clearSavedFlag(); }}
         onKeyDown={event => { if (event.key === "Escape" && dirty && !discardHint) { event.stopPropagation(); setDiscardHint(true); } }} />
       </div>
       {discardHint && <small className="notes-field-help" role="status">有未保存的修改：再按一次 Esc 或点击“关闭”放弃修改，点击“保存”保留。</small>}
@@ -321,6 +368,7 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
         </div>}
       </div>}
     </div>
+    {notice && <ToastNotice key={notice.id} message={notice.text} duration={2400} onDismiss={() => setNotice(null)} />}
   </Dialog>;
 }
 
@@ -604,7 +652,7 @@ export function NotesPanel({ mobile = false, openSignal = 0 }: NotesPanelProps) 
       </article>)}
     </div>}
     {editor && <NoteEditor draft={editor} groups={groups} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setMessage("已保存备忘录"); void load(true); }} />}
-    {viewer && <NoteViewer key={viewer.id} note={viewer} due={dueIds.includes(viewer.id)} setMessage={setMessage} onClose={() => setViewerId(null)} onSaved={() => { setToast("保存成功"); void load(true); }} />}
+    {viewer && <NoteViewer key={viewer.id} note={viewer} due={dueIds.includes(viewer.id)} setMessage={setMessage} onClose={() => setViewerId(null)} onSaved={(closed = false) => { if (closed) setToast("保存成功"); void load(true); }} />}
     {managing && <GroupManager groups={groups} onClose={() => setManaging(false)} onChanged={() => load(true)} />}
     {showTrash && <Dialog sizeStorageKey="features/notes/notes-panel/notes-panel" title="回收站" subtitle="删除的数据永久保留，可恢复或彻底删除" icon={<Trash2 size={20} aria-hidden="true" />} onClose={() => setShowTrash(false)}>
       <RecycleBin

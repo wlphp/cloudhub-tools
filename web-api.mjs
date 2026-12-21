@@ -1487,6 +1487,13 @@ const server = http.createServer(async (req, res) => {
       const securityGroupId = String(url.searchParams.get("securityGroupId") || "");
       return send(res, 200, await aliyunSecurityGroupDetails(id, region, instanceId, securityGroupId));
     }
+    if (req.method === "GET" && url.pathname === "/api/volcengine-security-groups") {
+      const id = Number(url.searchParams.get("id"));
+      const region = String(url.searchParams.get("region") || "");
+      const instanceId = String(url.searchParams.get("instance") || "");
+      const securityGroupId = String(url.searchParams.get("securityGroupId") || "");
+      return send(res, 200, await volcengineProvider.listSecurityGroups(id, region, instanceId, securityGroupId));
+    }
     if (req.method === "POST" && url.pathname === "/api/aliyun-security-group-rules") {
       const payload = JSON.parse(await readBody(req));
       const id = Number(payload.id);

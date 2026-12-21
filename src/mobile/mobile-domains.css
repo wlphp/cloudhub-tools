@@ -17,7 +17,8 @@
 .mobile-object-row span strong,.mobile-object-row span small{display:block}
 .mobile-object-row span small{margin-top:4px;color:var(--mobile-muted);font-size: var(--mobile-fs-meta)}
 .mobile-object-row b{font-size: var(--mobile-fs-strong)}
-.mobile-object-prefix{margin:-7px 0 12px;color:var(--mobile-muted);font-size: var(--mobile-fs-body);overflow-wrap:anywhere}
+.mobile-object-account{display:block;margin:2px 0 10px;color:var(--mobile-muted);font-size:var(--mobile-fs-body);line-height:1.45}
+.mobile-object-prefix{margin:0 0 12px;padding:7px 10px;border:1px solid var(--mobile-border);border-radius:8px;background:var(--mobile-raised);color:var(--mobile-muted);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--mobile-fs-body);line-height:1.45;overflow-wrap:anywhere}
 .mobile-load-more{width:100%;margin-top:12px}
 .mobile-tab-bar button svg{width:18px;height:18px}
 .mobile-account-card> .mobile-account-select{min-width:0;min-height:74px;flex:1;display:flex;align-items:center;gap:13px;padding:12px;border:0;border-radius:13px;background:transparent;text-align:left}

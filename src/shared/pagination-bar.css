@@ -27,6 +27,155 @@ body .shared-dialog-backdrop .shared-content-dialog .pagination-bar.pagination-c
 /* 卡片流页面（动态口令、收藏）下方是卡片网格而非表格，去掉分隔线并按各自面板习惯排布 */
 .pagination-bar.auth-pagination{border-top:0;justify-content:center}
 .pagination-bar.favorite-pagination{border-top:0}
-/* 移动端把分页条上的每个控件都提升到 44×44 触控目标，页码同步加宽以保持可点面积。 */
-@media (max-width:650px){.pagination-bar{justify-content:center;padding:10px 12px;gap:4px}.pagination-bar .pagination-nav{width:44px;height:44px;border-radius:8px}.pagination-bar .pagination-page-number{width:auto;min-width:44px;height:44px;padding:0 6px;border-radius:8px}.pagination-bar .pagination-ellipsis{height:44px}.pagination-bar .pagination-jump .pagination-jump-input{width:52px;height:44px;border-radius:8px}.pagination-bar .pagination-jump-confirm{height:44px;padding:0 12px;border-radius:8px}.pagination-bar .pagination-size{height:44px;padding:0 8px;border-radius:8px}.pagination-bar.desktop-alert-pagination{justify-content:center}}
-@media (max-width:650px){.pagination-bar.store-pagination{flex-wrap:nowrap;justify-content:center;gap:4px;padding:6px 4px;font-size:12px;white-space:nowrap}.pagination-bar.store-pagination .pagination-nav{width:34px;height:34px;border-radius:8px}.pagination-bar.store-pagination .pagination-pages{gap:2px}.pagination-bar.store-pagination .pagination-page-number{min-width:32px;height:34px;padding:0 4px;border-radius:8px}.pagination-bar.store-pagination .pagination-ellipsis{width:12px;height:34px}.pagination-bar.store-pagination .pagination-jump{display:none}.pagination-bar.store-pagination .pagination-size{height:34px;padding:0 6px;border-radius:8px}}
+/* 移动端全局统一分页外观：主页面、插件页、弹层、窄屏与宽视口 H5 调试保持一致，避免被全局 44px 拉成竖砖。 */
+@media (max-width: 650px) {
+  .pagination-bar:not(.pagination-compact) {
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 4px;
+    border-top: 0;
+  }
+  .pagination-bar:not(.pagination-compact) .pagination-nav {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    border: 1px solid var(--mobile-border, var(--jb-border));
+    border-radius: var(--mobile-radius-sm, 8px);
+    background: var(--mobile-surface, var(--jb-surface));
+    color: var(--mobile-text, var(--jb-text));
+  }
+  .pagination-bar:not(.pagination-compact) .pagination-page-number {
+    width: auto;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 9px;
+    border: 1px solid var(--mobile-border, var(--jb-border));
+    border-radius: var(--mobile-radius-sm, 8px);
+    background: var(--mobile-surface, var(--jb-surface));
+    color: var(--mobile-text, var(--jb-text));
+  }
+  .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current,
+  .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current:disabled {
+    border-color: var(--mobile-accent, var(--jb-accent, #ea580c));
+    background: var(--mobile-accent, var(--jb-accent, #ea580c));
+    color: #fff;
+  }
+  .pagination-bar:not(.pagination-compact) .pagination-ellipsis {
+    height: 32px;
+  }
+  .pagination-bar:not(.pagination-compact) .pagination-jump {
+    display: none;
+  }
+  .pagination-bar:not(.pagination-compact) .pagination-size {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--mobile-border, var(--jb-border));
+    border-radius: var(--mobile-radius-sm, 8px);
+    background: var(--mobile-surface, var(--jb-surface));
+    color: var(--mobile-text, var(--jb-text));
+  }
+}
+
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact),
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact),
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 4px;
+  border-top: 0;
+  color: var(--mobile-muted);
+  font-size: 12px;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-nav,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-nav,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-nav {
+  box-sizing: border-box;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  box-shadow: none;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-pages,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-pages,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-page-number,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-page-number,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-page-number {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current,
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current:disabled,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current:disabled,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-page-number.is-current:disabled {
+  border-color: var(--mobile-accent);
+  background: var(--mobile-accent);
+  color: #fff;
+  font-weight: 600;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-ellipsis,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-ellipsis,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-ellipsis {
+  height: 32px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-jump,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-jump,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-jump {
+  display: none;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-total,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-total,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-total {
+  margin-left: 4px;
+  color: var(--mobile-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-size,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-size,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-size {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12px;
+}

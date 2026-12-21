@@ -37,7 +37,7 @@ export async function invokeOrWeb<TResult>(
 }
 
 export async function nativeOnly<TResult>(command: string, args?: Record<string, unknown>): Promise<TResult> {
-  if (!runningInTauri) throw normalizePlatformError(new Error("该功能仅支持 CloudHub 原生客户端"));
+  if (!runningInTauri) throw normalizePlatformError(new Error(`浏览器调试模式暂未接入该原生命令（${command}），请在桌面端或 App 执行`));
   try {
     return await invoke<TResult>(command, args);
   } catch (reason) {

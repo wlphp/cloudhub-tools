@@ -4,7 +4,7 @@
 .home-dashboard-heading h1 { margin: 0; font-size: var(--mobile-fs-h1); line-height: 1.4; font-weight: 700; }
 .home-dashboard-heading > span { color: var(--mobile-muted); font-size: var(--mobile-fs-meta); padding: 4px 10px; border: 1px solid var(--mobile-border); border-radius: 999px; background: var(--mobile-raised); white-space: nowrap; }
 .home-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.mobile-shell .home-stat-grid > button { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px 13px; border: 1px solid var(--mobile-border); border-radius: 14px; background: var(--mobile-surface); text-align: left; color: var(--mobile-text); }
+.mobile-shell .home-stat-grid > button { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px 13px; border: 1px solid var(--mobile-border); border-radius: var(--mobile-radius-md); background: var(--mobile-surface); text-align: left; color: var(--mobile-text); }
 .home-stat-label { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--mobile-muted); font-size: var(--mobile-fs-body); }
 .home-stat-chip { display: grid; flex: none; width: 27px; height: 27px; place-items: center; border-radius: 8px; color: var(--home-tone, var(--mobile-accent-strong)); background: color-mix(in srgb, var(--home-tone, var(--mobile-accent)) 12%, var(--mobile-surface)); }
 .home-stat-arrow { flex: none; margin-left: auto; color: var(--mobile-subtle); }
@@ -17,11 +17,11 @@
 .home-chart-switch { display: flex; gap: 4px; }
 .mobile-shell .home-chart-switch > button { min-height: 44px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--mobile-muted); font-size: var(--mobile-fs-control); }
 .mobile-shell .home-chart-switch > button[aria-pressed=true] { border-color: var(--mobile-accent-border); background: var(--mobile-accent-soft); color: var(--mobile-accent-strong); }
-.home-bars { margin: 0; padding: 0; list-style: none; }
-.mobile-shell .home-bars button, .home-expiry-row { box-sizing: border-box; display: grid; grid-template-columns: 94px minmax(0, 1fr) 32px; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; border-radius: 6px; background: transparent; color: var(--mobile-text); text-align: left; font-size: var(--mobile-fs-body); }
+.home-bars { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mobile-shell .home-bars button, .home-expiry-row { box-sizing: border-box; display: grid; grid-template-columns: 82px minmax(0, 1fr) 26px; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 2px 0; border: 0; border-radius: var(--mobile-radius-sm); background: transparent; color: var(--mobile-text); text-align: left; font-size: var(--mobile-fs-body); }
 .home-bars strong { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.home-bars button > span:first-child { overflow-wrap: anywhere; }
-.home-bar-track { display: block; height: 8px; overflow: hidden; border-radius: 4px; background: var(--mobile-raised); }
+.home-bars button > span:first-child { overflow-wrap: anywhere; color: var(--mobile-muted); }
+.home-bar-track { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--mobile-raised); }
 .home-bar-track > i { display: block; height: 100%; border-radius: inherit; background: var(--mobile-accent); }
 .home-chart-note { margin: 10px 0 0; font-size: var(--mobile-fs-meta); line-height: 1.7; color: var(--mobile-muted); }
 .mobile-shell .home-chart-link { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--mobile-accent-strong); font-size: var(--mobile-fs-body); }
@@ -51,11 +51,11 @@
 .mobile-shell .home-dashboard button:active { filter: brightness(.95); }
 .mobile-software-count{margin-left:auto;color:var(--mobile-text);font-size: var(--mobile-fs-body);font-variant-numeric:tabular-nums}
 .mobile-software-chart{margin-top:14px}
-.mobile-software-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(65px,1fr));gap:16px 10px}
-.mobile-software-columns>button{display:grid;gap:7px;min-width:0;border:0;background:transparent;color:var(--mobile-text);font-size: var(--mobile-fs-control);text-align:center}
-.mobile-software-columns strong{font-size: var(--mobile-fs-strong)}
-.mobile-software-column{display:flex;align-items:flex-end;justify-self:center;width:32px;height:100px;background:var(--mobile-raised);border-radius:6px;overflow:hidden}
-.mobile-software-column i{display:block;min-height:3px;width:100%;background:var(--mobile-accent);border-radius:6px}
+.mobile-software-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(65px,1fr));gap:12px 10px;padding-top:6px}
+.mobile-software-columns>button{display:grid;gap:8px;min-width:0;padding:8px 4px;border:0;border-radius:var(--mobile-radius-sm);background:transparent;color:var(--mobile-text);font-size: var(--mobile-fs-body);text-align:center}
+.mobile-software-columns strong{font-size: var(--mobile-fs-strong);font-weight:700;font-variant-numeric:tabular-nums}
+.mobile-software-column{display:flex;align-items:flex-end;justify-self:center;width:14px;height:68px;background:var(--mobile-raised);border-radius:999px;overflow:hidden}
+.mobile-software-column i{display:block;min-height:8px;width:100%;background:var(--mobile-accent);border-radius:999px}
 .mobile-home-unified .mobile-home-compact-heading{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;margin:0;padding:2px 0}
 .mobile-home-unified .mobile-home-compact-heading h1{font-size: var(--mobile-fs-h1);line-height:36px;margin:0}
 .mobile-home-collection-details{justify-self:end;min-width:0;max-width:100%;color:var(--mobile-muted);font-size: var(--mobile-fs-meta);text-align:right}
@@ -77,12 +77,12 @@
 .mobile-home-donut-layout li strong{color:var(--mobile-text)}
 .mobile-home-donut-layout li i{flex:none;width:8px;height:8px;border-radius:50%}
 .mobile-home-shortcuts,.mobile-home-software-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.mobile-home-shortcuts>button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;padding:11px 9px;min-height:72px;border:1px solid var(--mobile-border);border-radius:8px;background:var(--mobile-surface);color:var(--mobile-text);text-align:left}
+.mobile-home-shortcuts>button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;padding:11px 10px;min-height:68px;border:1px solid var(--mobile-border);border-radius:var(--mobile-radius-md);background:var(--mobile-surface);color:var(--mobile-text);text-align:left}
 .mobile-home-shortcuts svg,.mobile-home-software-grid svg{color:var(--mobile-accent-strong);flex:none}
 .mobile-home-shortcuts strong{font-size: var(--mobile-fs-strong)}
-.mobile-home-shortcuts em{font-size: var(--mobile-fs-body);font-style:normal;color:var(--mobile-muted);font-variant-numeric:tabular-nums}
+.mobile-home-shortcuts em{font-size: var(--mobile-fs-body);font-style:normal;font-weight:600;color:var(--mobile-muted);font-variant-numeric:tabular-nums}
 .mobile-home-shortcuts small{grid-column:1/-1;font-size: var(--mobile-fs-meta);color:var(--mobile-muted);line-height:1.4}
-.mobile-home-software-grid>button{display:flex;align-items:center;gap:7px;min-width:0;min-height:48px;padding:8px 9px;border:1px solid var(--mobile-border);border-radius:8px;background:var(--mobile-surface);color:var(--mobile-text);font-size: var(--mobile-fs-control);text-align:left}
+.mobile-home-software-grid>button{display:flex;align-items:center;gap:7px;min-width:0;min-height:48px;padding:8px 10px;border:1px solid var(--mobile-border);border-radius:var(--mobile-radius-md);background:var(--mobile-surface);color:var(--mobile-text);font-size: var(--mobile-fs-control);text-align:left}
 .mobile-home-software-grid span{overflow-wrap:anywhere;min-width:0}
 .mobile-home-software-grid strong{margin-left:auto;font-size: var(--mobile-fs-body);color:var(--mobile-muted)}
 .mobile-home-unified .mobile-software-chart{margin-top:0}

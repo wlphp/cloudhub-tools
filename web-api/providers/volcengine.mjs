@@ -398,3 +398,144 @@ export async function finance(accountId) {
   }
   return payload;
 }
+
+function validateVolcId(value, prefix, label) {
+  const text = String(value || "").trim();
+  if (!text || !text.startsWith(prefix) || text.length > 128 || !/^[A-Za-z0-9._-]+$/.test(text)) {
+    throw new Error(`${label}无效`);
+  }
+  return text;
+}
+
+function normalizeVolcRegion(region) {
+  const text = String(region || "").trim();
+  if (!text || text.length > 64 || !/^[a-z0-9-]+$/.test(text)) {
+    throw new Error("地域参数无效");
+  }
+  return text;
+}
+
+function isTraditionalVolcRule(rule) {
+  const localCidr = String(rule?.LocalCidrIp || "");
+  const srcStart = Number(rule?.SourcePortStart ?? -1);
+  const srcEnd = Number(rule?.SourcePortEnd ?? -1);
+  return !localCidr && srcStart <= 0 && srcEnd <= 0;
+}
+
+function normalizeVolcSecurityRule(rule) {
+  const protocol = String(rule?.Protocol || "").toLowerCase();
+  const portStart = Number.isFinite(Number(rule?.PortStart)) ? Number(rule.PortStart) : -1;
+  const portEnd = Number.isFinite(Number(rule?.PortEnd)) ? Number(rule.PortEnd) : -1;
+  const sourceGroupId = String(rule?.SourceGroupId || "").trim() || String(rule?.PrefixListId || "").trim();
+  return {
+    SecurityGroupRuleId: rule?.SecurityGroupRuleId ?? null,
+    Direction: rule?.Direction ?? null,
+    IpProtocol: protocol,
+    PortRange: `${portStart}/${portEnd}`,
+    SourceCidrIp: rule?.CidrIp ?? null,
+    SourceGroupId: sourceGroupId || null,
+    Policy: rule?.Policy ?? null,
+    Priority: rule?.Priority ?? null,
+    Description: rule?.Description ?? null,
+    ReadOnly: !isTraditionalVolcRule(rule),
+  };
+}
+
+export async function listSecurityGroups(accountId, region, instanceId = "", securityGroupId = "") {
+  const trimmedRegion = String(region || "").trim();
+  const trimmedInstance = String(instanceId || "").trim();
+  const trimmedGroup = String(securityGroupId || "").trim();
+
+  if (!trimmedInstance && trimmedGroup) {
+    const selectedRegion = normalizeVolcRegion(trimmedRegion || account(accountId).region_id || "cn-beijing");
+    const groupId = validateVolcId(trimmedGroup, "sg-", "安全组 ID");
+    const data = await request(accountId, "vpc", "2020-04-01", "DescribeSecurityGroupAttributes", { SecurityGroupId: groupId }, selectedRegion);
+    const permissions = Array.isArray(data?.Permissions) ? data.Permissions : null;
+    if (!permissions) throw new Error("火山引擎安全组响应格式不兼容");
+    return {
+      groups: [{
+        SecurityGroupId: groupId,
+        SecurityGroupName: data.SecurityGroupName ?? null,
+        Description: data.Description ?? null,
+        VpcId: data.VpcId ?? null,
+        RegionId: selectedRegion,
+        NicType: "intranet",
+      }],
+      selectedSecurityGroupId: groupId,
+      rules: permissions.map(normalizeVolcSecurityRule),
+    };
+  }
+
+  if (!trimmedInstance) {
+    const row = account(accountId);
+    const regions = trimmedRegion
+      ? [normalizeVolcRegion(trimmedRegion)]
+      : await discoverVolcRegions(accountId, row.region_id || "cn-beijing");
+    const allGroups = [];
+    const errors = [];
+    for (const reg of regions) {
+      try {
+        let nextToken = "";
+        for (let page = 0; page < 50; page += 1) {
+          const params = { MaxResults: 100 };
+          if (nextToken) params.NextToken = nextToken;
+          const data = await request(accountId, "vpc", "2020-04-01", "DescribeSecurityGroups", params, reg);
+          for (const item of arr(data, ["SecurityGroups"])) {
+            allGroups.push({ ...item, RegionId: reg });
+          }
+          nextToken = String(data?.NextToken || "").trim();
+          if (!nextToken) break;
+        }
+      } catch (error) {
+        errors.push(`${reg}: ${error?.message || error}`);
+      }
+    }
+    if (!allGroups.length && errors.length) throw new Error(errors.join("；"));
+    allGroups.sort((a, b) =>
+      String(a.RegionId || "").localeCompare(String(b.RegionId || ""))
+      || String(a.SecurityGroupName || "").localeCompare(String(b.SecurityGroupName || "")),
+    );
+    return { groups: allGroups, selectedSecurityGroupId: "", rules: [], errors };
+  }
+
+  const selectedRegion = normalizeVolcRegion(trimmedRegion);
+  const validInstance = validateVolcId(trimmedInstance, "i-", "实例 ID");
+  const instanceData = await request(accountId, "ecs", "2020-04-01", "DescribeInstances", { "InstanceIds.1": validInstance }, selectedRegion);
+  const instanceItem = arr(instanceData, ["Instances"]).find((item) => item?.InstanceId === validInstance);
+  if (!instanceItem) throw new Error("服务器不存在，请刷新后重试");
+
+  const groupIdSet = new Set();
+  for (const nic of arr(instanceItem, ["NetworkInterfaces"])) {
+    for (const gid of arr(nic, ["SecurityGroupIds"])) {
+      if (typeof gid === "string" && gid.trim()) {
+        groupIdSet.add(validateVolcId(gid, "sg-", "安全组 ID"));
+      }
+    }
+  }
+  const ids = [...groupIdSet].sort();
+  if (!ids.length) return { groups: [], selectedSecurityGroupId: "", rules: [] };
+  if (trimmedGroup && !ids.includes(trimmedGroup)) {
+    throw new Error("安全组未绑定当前服务器，请刷新后重试");
+  }
+  const selected = trimmedGroup || ids[0];
+  const groups = [];
+  let selectedPermissions = null;
+  for (const gid of ids) {
+    const data = await request(accountId, "vpc", "2020-04-01", "DescribeSecurityGroupAttributes", { SecurityGroupId: gid }, selectedRegion);
+    groups.push({
+      SecurityGroupId: gid,
+      SecurityGroupName: data?.SecurityGroupName ?? null,
+      Description: data?.Description ?? null,
+      VpcId: data?.VpcId ?? null,
+      RegionId: selectedRegion,
+      NicType: "intranet",
+    });
+    if (gid === selected) selectedPermissions = Array.isArray(data?.Permissions) ? data.Permissions : null;
+  }
+  if (!selectedPermissions) throw new Error("火山引擎安全组响应格式不兼容");
+  return {
+    groups,
+    selectedSecurityGroupId: selected,
+    rules: selectedPermissions.map(normalizeVolcSecurityRule),
+  };
+}

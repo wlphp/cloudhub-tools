@@ -8,7 +8,8 @@
 
 .terminal-tab-context-menu,
 .terminal-group-context-menu,
-.terminal-host-context-menu {
+.terminal-host-context-menu,
+.sidebar-nav-context-menu {
   position: fixed;
   z-index: 10000;
   display: grid;
@@ -22,7 +23,8 @@
 
 .terminal-tab-context-menu button,
 .terminal-group-context-menu button,
-.terminal-host-context-menu button {
+.terminal-host-context-menu button,
+.sidebar-nav-context-menu button {
   height: 30px;
   padding: 0 10px;
   border: 0;
@@ -39,7 +41,9 @@
 .terminal-group-context-menu button:hover,
 .terminal-group-context-menu button:focus-visible,
 .terminal-host-context-menu button:hover,
-.terminal-host-context-menu button:focus-visible {
+.terminal-host-context-menu button:focus-visible,
+.sidebar-nav-context-menu button:hover:not(:disabled),
+.sidebar-nav-context-menu button:focus-visible:not(:disabled) {
   outline: 0;
   background: var(--jb-surface-2);
   color: var(--jb-text);

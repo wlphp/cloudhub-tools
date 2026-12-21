@@ -1,4 +1,5 @@
-import { nativeOnly, invokeOrWeb } from "./base";
+import { runningInTauri } from "../api";
+import { nativeOnly, invokeOrWeb, queryPath } from "./base";
 import type { Certificate, PanelConnection } from "../../shared/types";
 
 export type CertificateImportPreview = { token: string; candidates: Array<{ id: string; primaryDomain: string; domains: string[]; issuer: string; serialNumber: string; notBefore: number; notAfter: number; fingerprint: string; warnings: string[] }> };
@@ -35,8 +36,14 @@ export const certificatesClient = {
   selectImportFiles(): Promise<CertificateImportPreview | null> { return nativeOnly("select_certificate_import_files"); },
   confirmImport(token: string, candidateId: string): Promise<Certificate> { return nativeOnly("confirm_certificate_import", { token, candidateId }); },
   cancelImport(token: string): Promise<void> { return nativeOnly("cancel_certificate_import", { token }); },
-  panels(): Promise<PanelConnection[]> { return nativeOnly("list_panel_connections"); },
-  baotaSites(panelId?: number): Promise<BaotaSiteCertificate[]> { return nativeOnly("list_baota_site_certificates", { panelId: panelId ?? null }); },
+  panels(): Promise<PanelConnection[]> {
+    return invokeOrWeb("list_panel_connections", undefined, { path: "/api/panel-connections" });
+  },
+  baotaSites(panelId?: number): Promise<BaotaSiteCertificate[]> {
+    return invokeOrWeb("list_baota_site_certificates", { panelId: panelId ?? null }, {
+      path: queryPath("/api/baota-site-certificates", { panelId }),
+    });
+  },
   syncBaota(panelId: number): Promise<BaotaSiteCertificate[]> { return nativeOnly("sync_baota_site_certificates", { panelId }); },
   removeBaotaDomain(id: number, domain: string): Promise<BaotaSiteCertificate> { return nativeOnly("remove_baota_site_domain", { id, domain }); },
   resolveBaotaDomain(domain: string): Promise<string[]> { return nativeOnly("resolve_baota_site_domain", { domain }); },
@@ -53,8 +60,24 @@ export const certificatesClient = {
   summaries(): Promise<CertificateSummary[]> {
     return invokeOrWeb("list_certificate_summaries", undefined, { path: "/api/certificate-summaries" });
   },
-  list(accountId?: number): Promise<Certificate[]> {
-    return nativeOnly("list_certificates", { accountId: accountId ?? null });
+  async list(accountId?: number): Promise<Certificate[]> {
+    if (runningInTauri) return nativeOnly("list_certificates", { accountId: accountId ?? null });
+    const items = await certificatesClient.summaries();
+    return items.map((item) => ({
+      id: item.id,
+      accountId: null,
+      provider: item.provider,
+      primaryDomain: item.primaryDomain,
+      domains: item.domains,
+      status: item.status,
+      serialNumber: item.serialNumber,
+      issuer: item.issuer,
+      notBefore: item.notBefore,
+      notAfter: item.notAfter,
+      dnsZone: "",
+      createdAt: item.updatedAt,
+      updatedAt: item.updatedAt,
+    }));
   },
   request(input: CertificateRequest): Promise<Certificate> {
     return nativeOnly("request_certificate", { input });
@@ -67,8 +90,15 @@ export const certificatesClient = {
   ): Promise<{ certificatePem: string; privateKeyPem: string }> {
     return nativeOnly("get_certificate_material", { id });
   },
-  preview(id: number): Promise<{ certificatePem: string; privateKeyAvailable: boolean; chain: Array<{ level: number; name: string; issuer: string; notBefore?: number | null; notAfter?: number | null }> }> {
-    return nativeOnly("get_certificate_preview", { id });
+  async preview(id: number): Promise<{ certificatePem: string; privateKeyAvailable: boolean; chain: Array<{ level: number; name: string; issuer: string; notBefore?: number | null; notAfter?: number | null }> }> {
+    if (runningInTauri) return nativeOnly("get_certificate_preview", { id });
+    const items = await certificatesClient.summaries();
+    const hit = items.find((item) => item.id === id);
+    return {
+      certificatePem: hit ? `（浏览器调试模式仅展示公开元数据，不返回私钥/PEM 内容）\n主域名：${hit.primaryDomain}\n签发者：${hit.issuer || "未知"}\n序列号：${hit.serialNumber || "未知"}` : "未找到证书记录",
+      privateKeyAvailable: false,
+      chain: hit ? [{ level: 0, name: hit.primaryDomain, issuer: hit.issuer || "未知", notBefore: hit.notBefore, notAfter: hit.notAfter }] : [],
+    };
   },
   downloadArchive(id: number, primaryDomain: string): Promise<string | null> {
     return nativeOnly("export_certificate_material", { id, primaryDomain });

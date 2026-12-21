@@ -271,7 +271,7 @@ body.theme-light :is(.modal,.resource-modal,.codex-dialog,.codex-log-dialog,.flo
     background:var(--jb-surface-2);
     color:var(--jb-text);
   }
-  :is(dialog[open],[role="dialog"],.modal,.resource-modal,.app-confirm-dialog,.auth-dialog,.codex-dialog,.codex-log-dialog,.flow-dialog,.frp-modal,.ai-workbench,.ai-config-dialog,.ai-asset-note-dialog,.certificate-dialog,.certificate-source-dialog,.certificate-domains-dialog,.sync-transfer-qr-dialog,.export-selection-dialog,.security-group-modal,.terminal-quick-dialog,.managed-group-edit-dialog) :is(.dialog-header-actions>button,.mobile-icon-button,.close,.close-detail,button[aria-label*="关闭" i]) {
+  :is(dialog[open],[role="dialog"],.modal,.resource-modal,.app-confirm-dialog,.auth-dialog,.codex-dialog,.codex-log-dialog,.flow-dialog,.frp-modal,.ai-workbench,.ai-config-dialog,.ai-asset-note-dialog,.certificate-dialog,.certificate-source-dialog,.certificate-domains-dialog,.sync-transfer-qr-dialog,.export-selection-dialog,.security-group-modal,.terminal-quick-dialog,.managed-group-edit-dialog) :is(.dialog-header-actions>button:not(.secondary):not(.primary),.mobile-icon-button,.close,.close-detail,button[aria-label*="关闭" i]) {
     box-sizing:border-box;
     width:44px;
     min-width:44px;

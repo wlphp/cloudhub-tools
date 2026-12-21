@@ -897,15 +897,21 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-stat-chip.is-default strong {
   color: var(--mobile-accent-strong);
 }
 body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  width: 100%;
 }
 body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls button {
   min-height: 38px;
   height: 38px;
-  padding: 0 12px;
-  border-radius: 10px;
+  padding: 0 13px;
+  border-radius: var(--mobile-radius-sm, 8px);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: none;
 }
 body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .ai-transfer-trigger {
   border-color: var(--mobile-border);
@@ -913,62 +919,80 @@ body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .
   color: var(--mobile-text);
 }
 body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .ai-add-supplier-btn {
+  margin-left: auto;
   border-color: var(--mobile-accent);
   background: var(--mobile-accent) !important;
   color: #fff !important;
-  border-radius: 9px;
+  border-radius: var(--mobile-radius-sm, 8px);
   font-weight: 600;
   box-shadow: none;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-search {
   flex: 1 1 100%;
   height: 40px;
   padding: 0 12px;
-  border-radius: 10px;
-  border-color: var(--mobile-border);
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
   background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-search:focus-within {
+  outline: none;
+  border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 16%, transparent);
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-search input {
   font-size: 13px;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-protocol-filter {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-protocol-filter .account-provider-filter-toggle {
   height: 36px;
   min-height: 36px;
-  min-width: 120px;
+  min-width: 118px;
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: var(--mobile-radius-sm, 8px);
   border-color: var(--mobile-border);
   background: var(--mobile-surface);
   font-size: 12.5px;
+  white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-toolbar-meta {
   flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   width: auto;
+  margin-left: 0;
   gap: 6px;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-toolbar-meta .ai-supplier-total {
-  padding: 0 6px;
+  margin-right: auto;
+  padding: 0 4px;
   border-radius: 999px;
   background: transparent;
   font-size: 12px;
   color: var(--mobile-muted);
+  white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-toolbar-meta > button,
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-toolbar-meta .sort-mode-button {
   min-height: 36px;
   height: 36px;
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: var(--mobile-radius-sm, 8px);
   border-color: var(--mobile-border);
   background: var(--mobile-surface);
   font-size: 12.5px;
+  white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table-wrap {
   border: 0;
@@ -976,123 +1000,289 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table-wrap {
   background: transparent;
   overflow: visible;
 }
+/* 移动端壳层在宽视口下仍需强制切换为卡片布局，避免 thead/colgroup(40px首列) 把 flex tbody 压扁成竖排 */
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table colgroup,
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table thead {
+  display: none;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  table-layout: auto;
+  border-collapse: separate;
+}
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table tbody {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  width: 100%;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 10px;
-  padding: 14px;
+  gap: 6px 10px;
+  width: 100%;
+  padding: 12px;
   border: 1px solid var(--mobile-border);
-  border-radius: 14px;
+  border-radius: var(--mobile-radius-md, 12px);
   background: var(--mobile-surface);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--mobile-text) 4%, transparent);
+  box-shadow: none;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile:hover td {
   background: transparent;
 }
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile td {
+  box-sizing: border-box;
+  display: block;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-select {
   grid-column: 1;
   grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   align-self: center;
+  width: auto;
   padding: 0;
+  margin: 0;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-select input,
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-select label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-name {
   grid-column: 2;
   grid-row: 1;
+  display: flex;
+  align-items: center;
+  align-self: center;
   padding: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-name-cell {
+  display: flex;
+  align-items: center;
   gap: 10px;
+  min-width: 0;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-name-text {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-name-text strong {
   font-size: 15px;
   font-weight: 650;
+  line-height: 1.3;
+  color: var(--mobile-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-default {
-  margin-left: 4px;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
   padding: 2px 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--mobile-accent) 12%, transparent);
+  background: var(--mobile-accent-soft);
+  border: 1px solid var(--mobile-accent-border);
   color: var(--mobile-accent-strong);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table td[data-label]:not(.ai-supplier-name) {
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile td[data-label]:not(.ai-supplier-name) {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 28px;
   padding: 2px 0;
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table td[data-label]:not(.ai-supplier-name)::before {
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile td[data-label]:not(.ai-supplier-name)::before {
   content: attr(data-label);
+  display: flex;
+  align-items: center;
   color: var(--mobile-muted);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.2;
+  white-space: nowrap;
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-protocol {
-  padding-top: 6px;
-  border-top: 1px dashed var(--mobile-border);
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-protocol {
+  align-items: center;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--mobile-border);
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-protocol-badge {
   display: inline-flex;
   align-items: center;
   width: fit-content;
+  margin: 0;
   padding: 2px 8px;
   border: 1px solid var(--mobile-border);
   border-radius: 6px;
   background: var(--mobile-raised);
+  color: var(--mobile-text);
   font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-protocol-badge.is-claude {
-  border-color: color-mix(in srgb, var(--mobile-accent) 30%, var(--mobile-border));
-  background: color-mix(in srgb, var(--mobile-accent) 8%, var(--mobile-surface));
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong);
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-url {
+  display: block;
+  font-family: inherit;
   font-size: 12.5px;
   color: var(--mobile-muted);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+  line-height: 1.4;
+  word-break: break-all;
+  white-space: normal;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-model-cell {
+  display: flex;
   flex-direction: row;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-}
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-model-primary {
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--mobile-text);
-}
-body:has(.mobile-shell) .ai-supplier-manager .ai-usage-cell {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   min-width: 0;
 }
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-model-primary {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--mobile-text);
+  line-height: 1.4;
+  word-break: break-all;
+  white-space: normal;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-model-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  border: 1px solid var(--mobile-border);
+  color: var(--mobile-muted);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-usage-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-setup-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 6px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-summary-trigger {
+  flex: 0 1 auto;
+  min-height: 26px;
+  height: auto;
+  margin: 0;
+  padding: 2px 0;
+  line-height: 1.3;
+}
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+}
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-icon-btn {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 6px;
+}
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-state-cell {
+  display: flex;
   flex-direction: row;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill.is-enabled {
+  border-color: color-mix(in srgb, #10b981 30%, var(--mobile-border));
+  background: color-mix(in srgb, #10b981 10%, var(--mobile-surface));
+  color: #059669;
+}
+body.theme-dark:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill.is-enabled {
+  color: #34d399;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-vision-state {
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
   border-radius: 6px;
+  border: 1px solid var(--mobile-border);
   background: var(--mobile-raised);
-  font-size: 11px;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations {
   grid-column: 1 / -1;
-  margin-top: 4px;
+  margin-top: 2px;
   padding: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations .ai-actions {
@@ -1101,24 +1291,38 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations .ai-actions
   align-items: center;
   gap: 8px;
   margin-top: 2px;
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--mobile-border);
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations .ai-actions button {
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-operations .ai-actions button {
   flex: 1 1 0;
-  min-height: 40px;
+  min-width: 0;
+  min-height: 34px;
+  height: 34px;
   padding: 0 10px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
+  border: 1px solid var(--mobile-border);
+  border-radius: 7px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 550;
   white-space: nowrap;
+  box-shadow: none;
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations .ai-actions button:last-child {
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-operations .ai-actions button:nth-child(2) {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+}
+body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-operations .ai-actions button:last-child {
   flex: 0 0 auto;
   width: auto;
-  min-width: 72px;
-  padding: 0 12px;
-  gap: 5px;
+  min-width: 66px;
+  padding: 0 11px;
+  gap: 4px;
+  border-color: color-mix(in srgb, var(--mobile-danger) 28%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-danger) 7%, var(--mobile-surface));
+  color: var(--mobile-danger);
 }
 
 /* Compact, draggable AI assist workbench matching shared desktop modal rhythm. */

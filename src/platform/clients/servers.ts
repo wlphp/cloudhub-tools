@@ -157,7 +157,16 @@ export const serversClient = {
   },
 
   listSecurityGroups<T>(provider: "aliyun" | "tencent" | "baidu" | "volcengine" | "oracle" | "ctyun", payload: { id: number; regionId: string; instanceId: string; securityGroupId?: string | null; compartmentId?: string }): Promise<T> {
-    if (provider === "volcengine") return nativeOnly("list_volc_security_groups", payload);
+    if (provider === "volcengine") {
+      return invokeOrWeb("list_volc_security_groups", payload, {
+        path: queryPath("/api/volcengine-security-groups", {
+          id: payload.id,
+          region: payload.regionId,
+          instance: payload.instanceId,
+          securityGroupId: payload.securityGroupId,
+        }),
+      });
+    }
     const contract = securityGroupContracts[provider];
     return invokeOrWeb(contract.list, payload, { path: queryPath(contract.path, { id: payload.id, region: payload.regionId, instance: payload.instanceId, securityGroupId: payload.securityGroupId, compartment: payload.compartmentId }) });
   },

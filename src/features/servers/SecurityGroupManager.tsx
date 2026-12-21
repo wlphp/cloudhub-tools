@@ -35,6 +35,11 @@ const presets = [{ name: "Web HTTP 流量访问", short: "HTTP", port: "80" }, {
 const blankDraft = (): RuleDraft => ({ protocol: "tcp", ports: "", source: "0.0.0.0/0", description: "", policy: "accept", priority: 1 });
 // 云端按「备注+协议+端口+来源」判重时的失败：需要回读列表，让用户看到已经存在的那条规则。
 const isDuplicateRuleError = (message: string) => /已存在|duplicated|already exist/i.test(message);
+const isMissingInstanceError = (message: string) => /specified instanceid does not exist|invalidinstanceid\.notfound/i.test(message);
+const formatSecurityError = (message: string) =>
+  isMissingInstanceError(message)
+    ? `该实例在云端已不存在（可能已过期释放），请返回服务器列表点击「拉取云端」刷新缓存。\n原始返回：${message}`
+    : message;
 const displayPorts = (ports: string) => ports === "-1/-1" || ports.toLowerCase() === "all" ? "ALL" : ports.split("/").every(p => p === ports.split("/")[0]) ? ports.split("/")[0] : ports.replace("/", "-");
 // 云端用空端口或 -1/-1 表示 TCP/UDP 全部端口时，编辑表单按 1-65535 呈现，避免出现无法提交的 ALL。
 const editorPorts = (rule: SecurityRule) => { const ports = displayPorts(rule.ports); return ports === "ALL" && !["all", "icmp", "icmpv6", "gre"].includes(rule.protocol) ? "1-65535" : ports; };
@@ -526,7 +531,7 @@ export function SecurityGroupManager({
       const result = await adapter.load(group);
       if (run === request.current) { setSnapshot(created.current.length ? { ...result, rules: pinCreatedRules(result.rules, created.current, previous) } : result); setSelected([]); }
     }
-    catch (reason) { if (run === request.current) setError(platformErrorMessage(reason)); }
+    catch (reason) { if (run === request.current) setError(formatSecurityError(platformErrorMessage(reason))); }
     finally { if (run === request.current) setLoading(false); }
   }
   useEffect(() => { void reload(); return () => { request.current++; }; }, [resourceKey]);
@@ -664,7 +669,7 @@ export function SecurityGroupManager({
     <SharedDialog sizeStorageKey="security-group-manager" title="安全组" eyebrow={adapter.label} className="security-group-manager" onClose={onClose} closeDisabled={busy} footer={<><span className="security-manager-total">共 {rows.length} 条{selected.length > 0 ? `，已选 ${selected.length} 条` : ""}</span><button type="button" className="secondary" onClick={onClose} disabled={busy}>关闭</button></>}>
       <div className="security-manager-group">
         <div className="security-manager-group-main">
-          <label>安全组<select aria-label="安全组" value={snapshot.selected} disabled={busy || loading || snapshot.groups.length < 2} onChange={event => void reload(event.target.value)}>{snapshot.groups.map(group => <option key={group.id} value={group.id}>{group.name}（{group.id}）</option>)}</select></label>
+          <label>安全组<select aria-label="安全组" value={snapshot.selected} disabled={busy || loading || snapshot.groups.length < 2} onChange={event => void reload(event.target.value)}>{snapshot.groups.length ? snapshot.groups.map(group => <option key={group.id} value={group.id}>{group.name}（{group.id}）</option>) : <option value="">{loading ? "正在读取安全组…" : error ? (isMissingInstanceError(error) ? "实例已不存在" : "安全组读取失败") : "暂无可用安全组"}</option>}</select></label>
           <span>{snapshot.groups.find(group => group.id === snapshot.selected)?.description || adapter.scope}</span>
         </div>
         <EgressIpBar egressIpv4={egressIpv4} egressIpv6={egressIpv6} egressLoading={egressLoading} egressError={egressError} onRefreshEgress={() => void probeEgress()} onNotice={onNotice} />

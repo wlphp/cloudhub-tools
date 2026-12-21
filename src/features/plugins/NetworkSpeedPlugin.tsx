@@ -42,7 +42,7 @@ export function NetworkSpeedPlugin() {
   const [history, setHistory] = useState<SpeedRun[]>([]);
   const [tab, setTab] = useState<"test" | "history">("test");
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(runningInTauri);
+  const [loading, setLoading] = useState(true);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(false);
@@ -53,7 +53,6 @@ export function NetworkSpeedPlugin() {
   const bandwidth = estimateBandwidth(run);
 
   async function refreshNetworkInfo() {
-    if (!runningInTauri) return;
     const request = ++networkRequest.current;
     setNetworkLoading(true); setNetworkError("");
     try {
@@ -68,7 +67,6 @@ export function NetworkSpeedPlugin() {
 
   useEffect(() => {
     mounted.current = true;
-    if (!runningInTauri) return () => { mounted.current = false; };
     void refreshNetworkInfo();
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -115,7 +113,7 @@ export function NetworkSpeedPlugin() {
   }
 
   return <section className="network-speed" aria-label="网络测速工具">
-    {!runningInTauri && <p className="speed-preview-notice" role="status">可选择节点和参数预览界面；实际测速由 App 执行。</p>}
+    {!runningInTauri && <p className="speed-preview-notice" role="status">当前为浏览器调试模拟模式：点击「开始测速」可完整预览曲线、停止与历史记录，结果非真实网络带宽。</p>}
     <div className="speed-tabs" role="group" aria-label="测速视图">{([['test', '测速'], ['history', '历史记录']] as const).map(([value, label]) => <button type="button" key={value} className={tab === value ? "is-active" : ""} aria-pressed={tab === value} onClick={() => setTab(value)}>{value === "test" ? <Gauge size={14} aria-hidden="true" /> : <History size={14} aria-hidden="true" />}{label}</button>)}</div>
     {error && <ToastNotice message={error} tone="error" />}
     {tab === "test" ? <>

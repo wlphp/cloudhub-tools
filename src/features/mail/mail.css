@@ -32,28 +32,283 @@
 @media(max-width:600px){.mail-workspace{display:flex;flex-direction:column}.mail-sidebar{border-right:0;border-bottom:1px solid var(--jb-border)}.mail-sidebar nav{flex-direction:row;flex-wrap:wrap}.mail-sidebar .mail-hint{display:none}.mail-form{grid-template-columns:1fr}.mail-form-wide{grid-column:auto}.mail-toolbar-actions{order:2;flex-wrap:wrap}.mail-toolbar-search{order:3;flex:1 1 100%;max-width:none;margin:0;padding:0}.mail-reader{max-height:none}.mail-toolbar{align-items:flex-start}.mail-empty{min-height:150px;padding:28px 12px}}
 
 /* The mobile shell may use a wide viewport, so scope compact mail layout to the shell itself. */
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-app { gap: 10px; min-height: 0; }
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-app {
+  gap: 10px;
+  min-height: 0;
+  color: var(--mobile-text);
+}
 body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-title { display: none; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar { gap: 10px; padding: 0; align-items: center; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions { order: 0; gap: 8px; width: 100%; }
-body:has(.mobile-shell) .mail-app .mail-toolbar-actions button { box-sizing: border-box; min-height: 48px; height: auto; padding: 0 14px; gap: 8px; border: 1px solid var(--mobile-border); border-radius: 11px !important; background: var(--mobile-raised); color: var(--mobile-text); font-size: 13px; font-weight: 600; justify-content: center; transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button { border-radius: 11px !important; }
-body:has(.mobile-shell) .ide-theme .mail-app .mail-toolbar-actions button { border-radius: 11px !important; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.primary { border-color: var(--mobile-accent); background: var(--mobile-accent); color: #fff; box-shadow: 0 3px 8px color-mix(in srgb, var(--mobile-accent) 20%, transparent); }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button:disabled { opacity: 1; box-shadow: none; cursor: not-allowed; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.secondary:disabled { border-color: var(--mobile-border); background: var(--mobile-raised); color: var(--mobile-muted); }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.primary:disabled { border-color: var(--mobile-border); background: color-mix(in srgb, var(--mobile-accent) 9%, var(--mobile-surface)); color: var(--mobile-muted); }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button:active:not(:disabled) { transform: translateY(1px); }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-search { order: 1; flex: 1 1 100%; max-width: none; margin: 0; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-workspace { display: flex; flex-direction: column; min-height: 0; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar { padding: 12px; border-right: 0; border-bottom: 1px solid var(--jb-border); }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar nav { flex-direction: row; flex-wrap: wrap; }
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  align-items: stretch;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions {
+  order: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+body:has(.mobile-shell) .mail-app .mail-toolbar-actions button {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 10px;
+  gap: 6px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px) !important;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  justify-content: center;
+  box-shadow: none !important;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button,
+body:has(.mobile-shell) .ide-theme .mail-app .mail-toolbar-actions button {
+  border-radius: var(--mobile-radius-sm, 8px) !important;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.primary {
+  border-color: var(--mobile-accent);
+  background: var(--mobile-accent);
+  color: #fff;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button:disabled {
+  opacity: 1;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.secondary:disabled {
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.primary:disabled {
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-search,
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-search {
+  order: 1;
+  flex: none;
+  width: 100%;
+  max-width: none;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-muted);
+  box-sizing: border-box;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-search:focus-within,
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-search:focus-within {
+  outline: none;
+  border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 16%, transparent);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-search input,
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-search input {
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--mobile-text);
+  font-size: 13px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-banner {
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 24%, var(--mobile-border));
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: color-mix(in srgb, var(--mobile-accent-soft) 65%, var(--mobile-surface));
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar,
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-pane,
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader {
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-md, 12px);
+  background: var(--mobile-surface);
+  overflow: hidden;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar {
+  padding: 12px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-section-heading {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-section-heading small {
+  min-width: 20px;
+  padding: 1px 7px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-search {
+  background: var(--mobile-bg);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-results {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-list {
+  max-height: none;
+  overflow: visible;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-no-results {
+  padding: 10px 4px;
+  font-size: 12.5px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar > nav {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mobile-border);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar > nav button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar > nav:has(> button:only-child:disabled) {
+  display: none;
+}
 body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-sidebar .mail-hint { display: none; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-pane { border-right: 0; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools { min-height: 44px; padding: 8px 12px; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools button { min-height: 44px; height: auto; padding: 0 12px; border: 1px solid var(--mobile-border); border-radius: 10px; background: var(--mobile-raised); color: var(--mobile-text); font-size: 13px; font-weight: 600; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools button:disabled { color: var(--mobile-muted); opacity: 1; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-message-list { max-height: 220px; min-height: 0; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader { max-height: none; border-top: 1px solid var(--jb-border); }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader > .mail-empty { min-height: 128px; padding: 20px 14px; gap: 8px; }
-body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader > .mail-empty > svg { width: 26px; height: 26px; padding: 8px; border-radius: 10px; }
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--mobile-border);
+  background: color-mix(in srgb, var(--mobile-raised) 50%, var(--mobile-surface));
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mobile-text);
+  font-size: 13.5px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools small {
+  margin: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  border: 1px solid var(--mobile-border);
+  color: var(--mobile-muted);
+  font-variant-numeric: tabular-nums;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools button {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 550;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-tools button:disabled {
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  opacity: 1;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-message-list {
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-empty {
+  min-height: 156px;
+  padding: 26px 16px;
+  gap: 10px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-empty > svg {
+  width: 24px;
+  height: 24px;
+  padding: 11px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 22%, var(--mobile-border));
+  border-radius: 12px;
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-empty h3 {
+  font-size: 14.5px;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-empty p {
+  font-size: 12.5px;
+  color: var(--mobile-muted);
+  line-height: 1.55;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-empty-note {
+  padding: 6px 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 12px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader {
+  max-height: none;
+  overflow: visible;
+}
+/* 移动端没有邮件且未选中正文时，避免上下堆叠两张重复空状态卡片 */
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-list-pane:has(.mail-empty) + .mail-reader:has(> .mail-empty) {
+  display: none;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader > .mail-empty {
+  min-height: 92px;
+  padding: 16px 14px;
+  gap: 6px;
+}
+body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-reader > .mail-empty > svg {
+  width: 20px;
+  height: 20px;
+  padding: 8px;
+  border-radius: 10px;
+}
+@media (max-width: 390px) {
+  body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions > button.primary {
+    grid-column: 1 / -1;
+  }
+}

@@ -296,10 +296,10 @@
 }
 .notes-view-editor { position: relative; display: flex; min-width: 0; min-height: 140px; max-height: 62vh; overflow: hidden; border: 1px solid var(--jb-border, var(--jb-border)); border-radius: 4px; background: var(--jb-input, var(--jb-input)); }
 .notes-view-line-numbers { flex: 0 0 42px; box-sizing: border-box; max-height: 62vh; margin: 0; padding: 8px 8px 8px 4px; overflow: hidden; border-right: 1px solid var(--jb-border, var(--jb-border)); color: var(--jb-muted, var(--jb-muted)); background: var(--jb-surface-2, var(--jb-surface-2)); font: inherit; font-size: 12.5px; line-height: 1.65; text-align: right; user-select: none; }
-.notes-view-search-layer { position: absolute; z-index: 2; inset: 0 0 0 42px; overflow: hidden; pointer-events: none; }
-.notes-view-search-layer > pre { min-height: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; color: transparent; font: inherit; font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.notes-view-search-layer mark { border-radius: 2px; background: color-mix(in srgb, var(--jb-danger, #ef4444) 18%, transparent); color: var(--jb-danger, #ef4444); }
-.notes-view-search-layer mark.is-active { background: color-mix(in srgb, var(--jb-danger, #ef4444) 34%, transparent); color: var(--jb-danger, #ef4444); }
+.notes-view-search-layer { position: absolute; z-index: 0; inset: 0 0 0 42px; overflow: hidden; pointer-events: none; }
+.notes-view-search-layer > pre { min-height: 100%; box-sizing: border-box; margin: 0; padding: 8px 10px; color: transparent; font: inherit; font-size: 12.5px; line-height: 1.65; letter-spacing: inherit; tab-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-view-search-layer mark { border-radius: 3px; background: color-mix(in srgb, #f59e0b 28%, transparent); color: transparent; }
+.notes-view-search-layer mark.is-active { background: color-mix(in srgb, var(--jb-accent, #ea580c) 36%, transparent); color: transparent; }
 .notes-view-editor .notes-view-text { flex: 1 1 auto; min-width: 0; min-height: 138px; max-height: 62vh; border: 0; border-radius: 0; background: transparent; }
 .notes-view-editor .notes-view-text { position: relative; z-index: 1; }
 .notes-view-editor:focus-within { border-color: var(--jb-accent, var(--jb-accent)); box-shadow: 0 0 0 2px rgba(234, 88, 12, .15); }
@@ -705,126 +705,384 @@ body:has(.mobile-shell) .notes-group-manager .notes-schedule-row > button { min-
 
 /* 移动端备忘录：摘要与主操作并排，辅助工具降低视觉重量。
    使用 mobile-shell 作用域覆盖商店宿主的通用控件规则，平板同样适用。 */
-body:has(.mobile-shell) .notes-mobile {
-  gap: 10px; padding: 0; min-height: 0;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile {
+  gap: 7px; padding: 0; min-height: 0;
 }
-body:has(.mobile-shell) .notes-mobile .notes-header {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center; gap: 10px 8px;
+  align-items: center; gap: 7px 8px;
 }
-body:has(.mobile-shell) .notes-mobile .notes-heading p {
-  margin: 0; color: var(--mobile-muted); font-size: 12px; line-height: 1.5;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-heading p {
+  margin: 0; color: var(--mobile-muted); font-size: 12px; line-height: 1.3;
 }
-body:has(.mobile-shell) .notes-mobile .notes-header button.notes-create,
-body.theme-light:has(.mobile-shell) .notes-mobile .notes-header button.notes-create {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  min-height: 38px; height: 38px; padding: 0 14px; border: 1px solid var(--mobile-accent) !important;
-  border-radius: 10px; background: var(--mobile-accent) !important; color: #fff !important;
-  font-size: 13px; font-weight: 600; white-space: nowrap;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--mobile-accent) 24%, transparent);
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header button.notes-create,
+body.theme-light:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header button.notes-create {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 32px; height: 32px; padding: 0 12px; border: 1px solid var(--mobile-accent) !important;
+  border-radius: 7px; background: var(--mobile-accent) !important; color: #fff !important;
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; box-shadow: none;
 }
-body:has(.mobile-shell) .notes-mobile .notes-header-actions {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header-actions {
   display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: 100%; gap: 8px;
+  width: 100%; gap: 6px;
 }
-body:has(.mobile-shell) .notes-mobile .notes-header-switch { display: none; }
-body:has(.mobile-shell) .notes-mobile .notes-header-actions button {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header-switch { display: none; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header-actions button {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 0; min-height: 38px; height: 38px; padding: 0 6px; gap: 5px;
-  border: 1px solid var(--mobile-border); border-radius: 10px; background: var(--mobile-surface);
-  color: var(--mobile-text); font-size: 12.5px; font-weight: 500; box-shadow: none; white-space: nowrap;
+  min-width: 0; min-height: 32px; height: 32px; padding: 0 6px; gap: 5px;
+  border: 1px solid var(--mobile-border); border-radius: 7px; background: var(--mobile-surface);
+  color: var(--mobile-text); font-size: 12px; font-weight: 500; box-shadow: none; white-space: nowrap;
 }
-body:has(.mobile-shell) .notes-mobile .notes-toolbar { position: relative; gap: 0; }
-body:has(.mobile-shell) .notes-mobile .notes-search {
-  min-height: 40px; height: 40px; gap: 8px; padding: 0 58px 0 12px; border: 1px solid var(--mobile-border);
-  border-radius: 10px; background: var(--mobile-surface); color: var(--mobile-muted);
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-toolbar { position: relative; gap: 0; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-search {
+  min-height: 34px; height: 34px; gap: 7px; padding: 0 54px 0 10px; border: 1px solid var(--mobile-border);
+  border-radius: 8px; background: var(--mobile-surface); color: var(--mobile-muted);
 }
-body:has(.mobile-shell) .notes-mobile .notes-search input {
-  box-sizing: border-box; flex: 1; width: 0; min-width: 0; min-height: 38px; height: 38px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-search input {
+  box-sizing: border-box; flex: 1; width: 0; min-width: 0; min-height: 0; height: 100%;
   margin: 0; padding: 0; border: 0 !important; border-radius: 0;
   outline: none !important; background: transparent !important; box-shadow: none !important;
-  color: var(--mobile-text); font: inherit; font-size: 13.5px;
+  color: var(--mobile-text); font: inherit; font-size: 13px;
 }
-body:has(.mobile-shell) .notes-mobile .notes-search:focus-within {
-  outline: 2px solid var(--mobile-accent); outline-offset: 1px; box-shadow: none;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-search:focus-within {
+  outline: none; border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 16%, transparent);
 }
-body:has(.mobile-shell) .notes-mobile .notes-result-count {
-  position: absolute; right: 12px; pointer-events: none; color: var(--mobile-muted);
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-result-count {
+  position: absolute; right: 10px; pointer-events: none; color: var(--mobile-muted);
   font-size: 11px; font-variant-numeric: tabular-nums;
 }
-body:has(.mobile-shell) .notes-mobile .notes-filter-bar { order: 1; gap: 8px; }
-body:has(.mobile-shell) .notes-mobile .notes-selection-bar { order: 2; }
-body:has(.mobile-shell) .notes-mobile :is(.notes-grid, .notes-empty) { order: 3; }
-body:has(.mobile-shell) .notes-mobile .notes-filters { gap: 6px; }
-body:has(.mobile-shell) .notes-mobile .notes-chip {
-  min-height: 34px; height: 34px; padding: 0 11px; gap: 6px; border: 1px solid var(--mobile-border);
-  border-radius: 999px; background: var(--mobile-surface); color: var(--mobile-muted); font-size: 12.5px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-filter-bar { order: 1; gap: 6px; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-selection-bar { order: 2; min-height: 28px; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile :is(.notes-grid, .notes-empty) { order: 3; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-filters {
+  display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px;
 }
-body:has(.mobile-shell) .notes-mobile .notes-chip small {
-  padding: 1px 6px; border-radius: 999px; background: var(--mobile-raised); color: inherit; font-size: 11px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-filters::-webkit-scrollbar { display: none; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-chip {
+  flex: 0 0 auto; min-height: 28px; height: 28px; padding: 0 10px; gap: 5px;
+  border: 1px solid var(--mobile-border); border-radius: 999px;
+  background: var(--mobile-surface); color: var(--mobile-muted); font-size: 12px; white-space: nowrap;
 }
-body:has(.mobile-shell) .notes-mobile .notes-chip[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--mobile-accent) 34%, var(--mobile-border));
-  background: color-mix(in srgb, var(--mobile-accent) 10%, var(--mobile-surface));
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-chip small {
+  padding: 1px 5px; border-radius: 999px; background: var(--mobile-raised); color: inherit; font-size: 10.5px; line-height: 1.2;
+}
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-chip[aria-pressed="true"] {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong); font-weight: 600;
 }
-body:has(.mobile-shell) .notes-mobile .notes-selection-bar .sort-selection-controls {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-selection-bar .sort-selection-controls {
   display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px;
 }
-body:has(.mobile-shell) .notes-mobile .sort-select-all {
-  min-height: 34px; margin: 0; gap: 8px; color: var(--mobile-muted); font-size: 12px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .sort-select-all {
+  min-height: 28px; height: 28px; margin: 0; gap: 7px; color: var(--mobile-muted); font-size: 12px;
 }
-body:has(.mobile-shell) .notes-mobile .sort-mode-button {
-  min-height: 34px; height: 34px; padding: 0 12px;
-  border: 1px solid var(--mobile-border); border-radius: 9px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .sort-mode-button {
+  min-height: 28px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--mobile-border); border-radius: 6px;
   background: var(--mobile-surface); color: var(--mobile-text); font-size: 12px; box-shadow: none;
 }
-body:has(.mobile-shell) .notes-mobile .notes-grid { grid-template-columns: 1fr; gap: 12px; }
-body:has(.mobile-shell) .notes-mobile .notes-card {
-  gap: 8px; padding: 14px 14px 10px; border: 1px solid var(--mobile-border);
-  border-radius: 14px; background: var(--mobile-surface);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--mobile-text) 4%, transparent);
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-grid { grid-template-columns: 1fr; gap: 10px; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card {
+  gap: 6px; padding: 11px 12px 10px; border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-md, 12px); background: var(--mobile-surface); box-shadow: none;
 }
-body:has(.mobile-shell) .notes-mobile .notes-card.is-pinned {
-  border-left: 3px solid var(--mobile-accent); padding-left: 12px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card.is-pinned {
+  border-left: 3px solid var(--mobile-accent); padding-left: 11px;
 }
-body:has(.mobile-shell) .notes-mobile .notes-card-head { align-items: center; gap: 8px; }
-body:has(.mobile-shell) .notes-mobile .notes-card-title strong { font-size: 15px; font-weight: 650; line-height: 1.45; }
-body:has(.mobile-shell) .notes-mobile .notes-card-meta { gap: 6px; font-size: 11.5px; }
-body:has(.mobile-shell) .notes-mobile .notes-card-group {
-  padding: 2px 8px; border: 0; border-radius: 999px; background: var(--mobile-raised); color: var(--mobile-muted);
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-head { align-items: center; gap: 8px; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-title strong { font-size: 14.5px; font-weight: 650; line-height: 1.35; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-meta { gap: 6px; font-size: 11.5px; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-group {
+  padding: 1px 7px; border: 0; border-radius: 999px; background: var(--mobile-raised); color: var(--mobile-muted);
 }
-body:has(.mobile-shell) .notes-mobile .notes-card-body { font-size: 13px; line-height: 1.65; -webkit-line-clamp: 3; }
-body:has(.mobile-shell) .notes-mobile .notes-card-actions {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-body { font-size: 12.5px; line-height: 1.55; -webkit-line-clamp: 3; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-actions {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px; margin-top: 4px; padding-top: 10px; border-color: var(--mobile-border);
+  gap: 6px; margin-top: 2px; padding-top: 9px; border-color: var(--mobile-border);
 }
-body:has(.mobile-shell) .notes-mobile .notes-card-actions button {
-  min-width: 0; min-height: 36px; height: 36px; padding: 0 4px; gap: 4px;
-  border: 1px solid var(--mobile-border); border-radius: 9px;
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-actions button {
+  min-width: 0; min-height: 32px; height: 32px; padding: 0 4px; gap: 4px;
+  border: 1px solid var(--mobile-border); border-radius: 7px;
   background: var(--mobile-raised); color: var(--mobile-text); font-size: 12px; font-weight: 500;
   white-space: nowrap; box-shadow: none;
 }
-body:has(.mobile-shell) .notes-mobile .notes-card-actions button:first-child {
-  border-color: color-mix(in srgb, var(--mobile-accent) 28%, var(--mobile-border));
-  background: color-mix(in srgb, var(--mobile-accent) 8%, var(--mobile-surface));
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-actions button:first-child {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong); font-weight: 600;
 }
-body:has(.mobile-shell) .notes-mobile .notes-card-actions .notes-danger {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-card-actions .notes-danger {
   margin: 0;
-  border-color: color-mix(in srgb, var(--mobile-danger) 24%, var(--mobile-border));
-  background: color-mix(in srgb, var(--mobile-danger) 5%, var(--mobile-surface));
+  border-color: color-mix(in srgb, var(--mobile-danger) 28%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-danger) 7%, var(--mobile-surface));
   color: var(--mobile-danger);
 }
-body:has(.mobile-shell) .notes-mobile .notes-secret button { width: 44px; min-height: 44px; }
-body:has(.mobile-shell) .notes-mobile :is(.notes-header-actions button, .notes-card-actions button, .notes-chip, .sort-mode-button):hover:not(:disabled) {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-secret button { width: 36px; min-height: 36px; height: 36px; }
+body:has(.mobile-shell) .plugin-page-host .notes-mobile :is(.notes-header-actions button, .notes-card-actions button, .notes-chip, .sort-mode-button):hover:not(:disabled) {
   background: var(--mobile-accent-soft); color: var(--mobile-accent-strong);
 }
-body:has(.mobile-shell) .notes-mobile .notes-header button.notes-create:hover:not(:disabled),
-body.theme-light:has(.mobile-shell) .notes-mobile .notes-header button.notes-create:hover:not(:disabled) {
+body:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header button.notes-create:hover:not(:disabled),
+body.theme-light:has(.mobile-shell) .plugin-page-host .notes-mobile .notes-header button.notes-create:hover:not(:disabled) {
   background: var(--mobile-accent) !important;
   color: #fff !important;
   filter: brightness(1.06);
 }
 
 /* 回收站列表已在主规则中统一定义 */
+
+/* 移动端「编辑 / 新建备忘录」弹层视觉精修：统一 38px 控件行高、收进卡片内 legend、拉开背景层次 */
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-dialog-body {
+  gap: 12px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-field {
+  gap: 5px;
+  font-size: 12px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog :is(input:not([type="checkbox"]):not([type="radio"]):not(.notes-view-search-input), select) {
+  box-sizing: border-box;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  font-size: 13px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog textarea.notes-body-input {
+  box-sizing: border-box;
+  min-height: 128px;
+  padding: 10px 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  min-height: 38px;
+  margin: 0 !important;
+  padding: 0;
+  align-self: end;
+  font-size: 12.5px;
+  line-height: 1;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-check > input {
+  width: 15px;
+  height: 15px;
+  margin: 0 !important;
+  flex: 0 0 15px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-tag-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-tag-input > button {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 14px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog fieldset.notes-group {
+  display: block;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog fieldset.notes-group > legend {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog fieldset.notes-group > legend + * {
+  clear: both;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog fieldset.notes-group .notes-field-help {
+  display: block;
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog fieldset.notes-group .notes-field-help:last-child {
+  margin: 8px 0 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog fieldset.notes-group :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-schedule-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-schedule-row > button {
+  flex: 0 0 auto;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog > .modal-form-content > .modal-actions > button {
+  height: 38px !important;
+  min-height: 38px !important;
+  border-radius: var(--mobile-radius-sm, 8px);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+}
+@media (max-width: 520px) {
+  body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-schedule-row {
+    flex-wrap: wrap;
+  }
+  body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-schedule-row > .notes-field {
+    flex: 1 1 100%;
+  }
+}
+
+/* 移动端「查看备忘录正文」弹层精修：修复检索框双重描边、柔和化编辑器外框与行号区、收紧页脚按钮 */
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-body {
+  padding-top: 10px;
+  gap: 10px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-search {
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  margin: 0 0 8px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-bg);
+  box-shadow: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-search:focus-within {
+  border-color: var(--mobile-accent);
+  background: var(--mobile-surface);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 16%, transparent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-search > input {
+  box-sizing: border-box !important;
+  flex: 1 1 auto !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--mobile-text) !important;
+  font-size: 13px !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-search > button {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-search > button:hover:not(:disabled) {
+  background: var(--mobile-raised);
+  color: var(--mobile-accent-strong);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-editor {
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-surface);
+  overflow: hidden;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-editor:focus-within {
+  border-color: var(--mobile-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 14%, transparent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-line-numbers {
+  background: var(--mobile-raised);
+  border-right: 1px solid var(--mobile-border);
+  color: var(--mobile-muted);
+  font-size: 13px !important;
+  line-height: 21.45px !important;
+  padding: 10px 8px 10px 4px !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-search-layer > pre {
+  font-size: 13px !important;
+  line-height: 21.45px !important;
+  padding: 10px 12px !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog .notes-view-editor .notes-view-text {
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--mobile-text);
+  font-size: 13px !important;
+  line-height: 21.45px !important;
+  padding: 10px 12px !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.notes-dialog > .modal-actions > button {
+  height: 38px !important;
+  min-height: 38px !important;
+  border-radius: var(--mobile-radius-sm, 8px);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.dialog-common-theme.dialog-common-theme .notes-save-done {
+  border-color: color-mix(in srgb, #10b981 50%, var(--jb-border-strong)) !important;
+  background: color-mix(in srgb, #10b981 12%, var(--jb-surface)) !important;
+  color: #34d399 !important;
+}
+body.theme-light .dialog-common-theme.dialog-common-theme .notes-save-done {
+  border-color: color-mix(in srgb, #059669 45%, var(--jb-border-strong)) !important;
+  background: #ecfdf5 !important;
+  color: #059669 !important;
+}

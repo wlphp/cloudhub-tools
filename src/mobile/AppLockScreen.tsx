@@ -72,13 +72,18 @@ export function AppLockScreen({ status, onUnlocked }: AppLockScreenProps) {
     }
   };
 
-  // 指纹可用时进入锁屏即自动弹出系统验证框；StrictMode 重复挂载只弹一次。
+  // 指纹可用时仅在前台可见状态下自动弹出系统验证框，避免退出/切后台瞬间误弹指纹框。
   useEffect(() => {
-    if (mode === "biometric" && !autoBiometricRef.current) {
+    if (mode !== "biometric" || autoBiometricRef.current) return;
+    const triggerIfVisible = () => {
+      if (autoBiometricRef.current || document.visibilityState !== "visible") return;
       autoBiometricRef.current = true;
       void runBiometric(false);
-    }
-  }, []);
+    };
+    triggerIfVisible();
+    document.addEventListener("visibilitychange", triggerIfVisible);
+    return () => document.removeEventListener("visibilitychange", triggerIfVisible);
+  }, [mode]);
 
   const submitPin = async () => {
     if (busy || cooling || pin.length < 4) return;

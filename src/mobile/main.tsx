@@ -4,6 +4,7 @@ import { MobileApp } from "./MobileApp";
 import { StartupSplash } from "../features/app/StartupSplash";
 import { AppErrorBoundary } from "../shared/AppErrorBoundary";
 import { installPreloadRecovery } from "../shared/preloadRecovery";
+import { installMobileButtonFeedback } from "./mobileButtonFeedback";
 import { readUiTheme } from "../features/app/constants";
 import { preferencesClient } from "../platform/clients/preferences";
 import "./mobile-actions.css";
@@ -44,5 +45,6 @@ function MobileBootstrap() {
 }
 
 installPreloadRecovery();
+installMobileButtonFeedback();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode><AppErrorBoundary><MobileBootstrap /></AppErrorBoundary></React.StrictMode>);

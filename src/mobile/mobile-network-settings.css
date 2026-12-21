@@ -353,3 +353,43 @@
   margin: 8px 0 0;
   line-height: 1.6;
 }
+
+.network-pool-mobile-transfer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.network-pool-mobile-transfer > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: var(--mobile-fs-body);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.network-pool-mobile-transfer > button:disabled {
+  opacity: .5;
+}
+
+.network-pool-mobile-transfer > button:active:not(:disabled) {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+}
+
+.mnet-proxy-actions button {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--mobile-radius-sm, 8px);
+}

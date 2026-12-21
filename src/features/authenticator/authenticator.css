@@ -61,6 +61,7 @@
 .auth-panel .auth-copy-account { flex:none; background:transparent; border:0; padding:2px; color:var(--jb-muted,var(--jb-muted)); }
 .auth-provider-icon { display:grid; place-items:center; width:28px; height:28px; flex:none; color:var(--jb-muted,var(--jb-muted)); }
 .auth-provider-icon img { display:block; width:26px; height:26px; object-fit:contain; }
+body.theme-light .auth-provider-icon img.is-github-logo { filter: brightness(0.14); }
 .auth-identity { display:flex; flex:1; flex-direction:column; gap:4px; min-width:0; }
 .auth-identity strong,.auth-identity span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .auth-identity strong { font-size:14px; }
@@ -492,7 +493,7 @@
 .auth-panel.auth-mobile .auth-selection button { min-height: 36px; padding: 0 10px; border: 1px solid var(--mobile-border); border-radius: 8px; background: var(--mobile-surface); color: var(--mobile-muted); font: inherit; }
 .auth-panel.auth-mobile .auth-selection > .sort-selection-controls { display: flex; align-items: center; gap: 12px; }
 .auth-panel.auth-mobile .auth-card,
-.auth-panel.auth-mobile .auth-list .auth-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 12px; border: 1px solid var(--mobile-border); border-radius: 12px; background: var(--mobile-surface); }
+.auth-panel.auth-mobile .auth-list .auth-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 12px; border: 1px solid var(--mobile-border); border-radius: 12px; background: var(--mobile-surface); overflow: hidden; }
 .auth-panel.auth-mobile .auth-card-top { gap: 6px; min-height: 40px; }
 .auth-panel.auth-mobile .auth-card-top > button { display: grid; place-items: center; flex: 0 0 40px; min-width: 40px; width: 40px; min-height: 44px; padding: 0; }
 .auth-panel.auth-mobile .auth-card-top > label { min-height: 44px; padding-right: 4px; }

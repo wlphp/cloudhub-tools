@@ -1,11 +1,20 @@
 import { send, readBody } from "../core/http.mjs";
-import { listCertificateSummaries } from "../repositories/certificates.mjs";
+import { listCertificateSummaries, listBaotaSiteCertificates } from "../repositories/certificates.mjs";
 
 export async function handleLocalRoutes(req, res, url, services) {
   if (url.pathname === "/api/certificate-summaries") {
     if (req.method !== "GET") return send(res, 405, { error: "证书信息仅支持读取" });
     if ([...url.searchParams].length) return send(res, 400, { error: "证书读取参数无效" });
     return send(res, 200, (services.listCertificateSummaries ?? listCertificateSummaries)());
+  }
+  if (url.pathname === "/api/baota-site-certificates") {
+    if (req.method !== "GET") return send(res, 405, { error: "站点证书信息仅支持读取" });
+    const rawPanelId = url.searchParams.get("panelId");
+    const panelId = rawPanelId ? Number(rawPanelId) : null;
+    if (rawPanelId && (!Number.isSafeInteger(panelId) || panelId <= 0)) {
+      return send(res, 400, { error: "面板 ID 参数无效" });
+    }
+    return send(res, 200, (services.listBaotaSiteCertificates ?? listBaotaSiteCertificates)(panelId));
   }
   const { listAssets, deleteAsset, listApiLogs, clearApiLogs, clearOperationLogs, listManagedHosts, listPanelConnections, updatePanelOrder } = services;
   if (req.method === "GET" && url.pathname === "/api/managed-hosts") {

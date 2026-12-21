@@ -757,9 +757,81 @@
 
 .dev-toolbox-dialog-footer {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
+}
+
+.dev-toolbox-dialog-footer > .dev-toolbox-checkbox {
+  flex: 0 0 auto;
+  height: auto;
+  white-space: nowrap;
+}
+
+.dev-toolbox-dialog-footer > button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 88px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+body:has(.mobile-shell) .dev-toolbox-dialog-footer > button {
+  min-width: 88px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: var(--mobile-radius-sm, 8px);
+}
+
+body:has(.mobile-shell) .dev-toolbox-dialog-footer > button.secondary {
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+}
+
+body:has(.mobile-shell) .dev-toolbox-dialog-footer > button.primary {
+  border: 1px solid var(--mobile-accent) !important;
+  background: var(--mobile-accent) !important;
+  color: #fff !important;
+}
+
+#rsa-rule-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+#rsa-rule-form .dev-toolbox-form-field > button.secondary {
+  height: 38px !important;
+  min-height: 38px;
+  border-radius: 8px;
+  font-weight: 550;
+}
+
+body:has(.mobile-shell) #rsa-rule-form .dev-toolbox-form-field > :is(input, select, textarea) {
+  border-radius: var(--mobile-radius-sm, 8px);
+}
+
+body:has(.mobile-shell) .dev-toolbox-pem-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  line-height: 1.5;
 }
 
 @media (max-width: 900px) {
@@ -2145,5 +2217,369 @@ button.dev-toolbox-site-pill.is-clickable:focus-visible {
 
   .dev-toolbox-site-info-card {
     border-radius: 9px;
+  }
+}
+
+/* 移动端 H5 壳层适配：避免宽视口调试（.mobile-shell <= 720px）时未命中 @media(max-width:760px) 导致错位 */
+body:has(.mobile-shell) .plugin-page-host > .plugin-page-head:has(.dev-toolbox-egress-pill) {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-rows: 48px auto;
+  row-gap: 2px;
+  min-height: 0;
+  padding: 0 10px 10px;
+}
+
+body:has(.mobile-shell) .plugin-page-host > .plugin-page-head:has(.dev-toolbox-egress-pill) > .plugin-page-head-extra {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  margin-left: 0;
+  padding: 0 5px 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 12px;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-icon {
+  color: var(--mobile-accent);
+  flex: 0 0 auto;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-label {
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-ip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  line-height: 1;
+  border-radius: 6px;
+  background: var(--mobile-surface);
+  border: 1px solid var(--mobile-border);
+  color: var(--mobile-text);
+  box-shadow: none;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-ip code {
+  font-size: 12px;
+  line-height: 1;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-loc {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--mobile-border);
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-refresh {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--mobile-muted);
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-refresh:hover:not(:disabled) {
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox .dev-toolbox-tab {
+  height: 36px;
+  min-height: 36px;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox .dev-toolbox-submode-btn {
+  height: 34px;
+  min-height: 34px;
+}
+
+body:has(.mobile-shell) .plugin-page-host .dev-toolbox .dev-toolbox-link-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+
+body:has(.mobile-shell) .dev-toolbox {
+  --dt-surface: var(--mobile-surface);
+  --dt-surface-muted: var(--mobile-raised);
+  --dt-border: var(--mobile-border);
+  --dt-border-strong: var(--mobile-border);
+  --dt-text: var(--mobile-text);
+  --dt-muted: var(--mobile-muted);
+  --dt-accent: var(--mobile-accent);
+  --dt-accent-soft: var(--mobile-accent-soft);
+  --dt-danger: var(--mobile-danger);
+  gap: 10px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tabs {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+  border: 1px solid var(--mobile-border);
+  border-radius: var(--mobile-radius-md, 12px);
+  background: var(--mobile-raised);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tab {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--mobile-radius-sm, 8px);
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tab > svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tab > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tab.is-active {
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mobile-text) 6%, transparent);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-subtitle {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--mobile-muted);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-panel {
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--mobile-radius-md, 12px);
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-field-inline {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-field-inline label {
+  height: 40px;
+  font-size: 12.5px;
+  color: var(--mobile-muted);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-field-inline select,
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-field-inline input {
+  height: 40px !important;
+  min-height: 40px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  border-color: var(--mobile-border);
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  font-size: 13px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-btn {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  justify-content: center;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-toolbar > .dev-toolbox-checkbox {
+  grid-column: 1 / -1;
+  height: 28px;
+  margin-top: 0 !important;
+  font-size: 12.5px;
+  color: var(--mobile-text);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 10px 8px;
+  padding: 12px;
+  border-radius: var(--mobile-radius-md, 12px);
+  border: 1px dashed color-mix(in srgb, var(--mobile-accent) 28%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-accent-soft) 55%, var(--mobile-surface));
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner > span {
+  grid-column: 1 / -1;
+  color: var(--mobile-muted);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner > .dev-toolbox-btn {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  font-size: 13px;
+  font-weight: 550;
+  justify-content: center;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner > .dev-toolbox-btn:not(.is-primary) {
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner > .dev-toolbox-actions-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner > .dev-toolbox-actions-row > .dev-toolbox-btn {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--mobile-radius-sm, 8px);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-io-box textarea {
+  box-sizing: border-box;
+  min-height: 108px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  border-color: var(--mobile-border);
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-actions-row > .dev-toolbox-btn {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-btn.is-primary:disabled {
+  opacity: 1;
+  border-color: var(--mobile-border);
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-submode-group,
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-segmented {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  padding: 4px;
+  border-radius: var(--mobile-radius-md, 12px);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-submode-btn,
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-segmented > button {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  justify-content: center;
+}
+
+@media (max-width: 480px) {
+  body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body:has(.mobile-shell) .dev-toolbox .dev-toolbox-io-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body:has(.mobile-shell) .dev-toolbox .dev-toolbox-actions-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  body:has(.mobile-shell) .dev-toolbox .dev-toolbox-actions-row > .dev-toolbox-btn {
+    width: 100%;
   }
 }
