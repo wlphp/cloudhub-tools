@@ -1,41 +1,65 @@
 /* 桌面端应用锁：锁屏遮罩、九宫格图案与设置页样式 */
 
+.ide-theme.app-shell > main.desktop-app-lock-screen,
 .desktop-app-lock-screen {
   position: relative;
   flex: 1 1 auto;
+  width: 100%;
+  height: calc(100vh - var(--ide-topbar-height, 32px));
+  height: calc(100dvh - var(--ide-topbar-height, 32px));
   min-height: 0;
-  display: grid;
-  place-items: center;
-  padding: 28px 24px;
+  margin-top: var(--ide-topbar-height, 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 32px 24px 44px;
+  box-sizing: border-box;
   background:
-    radial-gradient(640px 420px at 50% 28%, color-mix(in srgb, var(--jb-accent) 10%, transparent), transparent 70%),
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--jb-text) 5%, transparent) 1px, transparent 0),
+    radial-gradient(680px 440px at 50% 42%, color-mix(in srgb, var(--jb-accent) 11%, transparent), transparent 72%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--jb-text) 6%, transparent) 1px, transparent 0),
     var(--jb-bg);
   background-size: 100% 100%, 24px 24px, 100% 100%;
   color: var(--jb-text);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+body.theme-light .ide-theme.app-shell > main.desktop-app-lock-screen,
+.theme-light .desktop-app-lock-screen {
+  background:
+    radial-gradient(720px 460px at 50% 42%, color-mix(in srgb, var(--jb-accent) 9%, transparent), transparent 70%),
+    radial-gradient(circle at 1px 1px, rgba(15, 23, 42, 0.055) 1px, transparent 0),
+    linear-gradient(180deg, #f3f4f6 0%, #eceef2 100%);
+  background-size: 100% 100%, 24px 24px, 100% 100%;
 }
 
 .desktop-app-lock-card {
-  width: min(368px, 100%);
+  width: min(376px, 100%);
+  margin: auto 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  padding: 30px 28px 24px;
+  padding: 32px 28px 26px;
   border: 1px solid var(--jb-border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--jb-surface) 94%, var(--jb-bg));
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.04),
-    0 12px 32px rgba(0, 0, 0, 0.08);
-  text-align: center;
-}
-
-.theme-dark .desktop-app-lock-card {
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--jb-surface) 96%, var(--jb-bg));
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 18px 44px rgba(0, 0, 0, 0.36);
+    0 20px 48px rgba(0, 0, 0, 0.42);
+  text-align: center;
+  box-sizing: border-box;
+}
+
+body.theme-light .desktop-app-lock-card,
+.theme-light .desktop-app-lock-card {
+  border-color: rgba(15, 23, 42, 0.08);
+  background: var(--jb-surface);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 14px 36px -6px rgba(15, 23, 42, 0.1);
 }
 
 .desktop-app-lock-brand {
@@ -47,7 +71,7 @@
   border-radius: 14px;
   border: 1px solid var(--jb-border);
   background: var(--jb-surface-2);
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
 .desktop-app-lock-logo {
@@ -66,14 +90,14 @@
   place-items: center;
   border-radius: 50%;
   border: 2px solid var(--jb-surface);
-  background: var(--jb-accent-strong, var(--jb-accent));
+  background: var(--jb-accent);
   color: #fff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
 }
 
 .desktop-app-lock-card h1 {
   margin: 2px 0 0;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--jb-text);
@@ -99,6 +123,7 @@
   box-sizing: border-box;
 }
 
+body.theme-light .desktop-app-lock-error,
 .theme-light .desktop-app-lock-error {
   color: #c92a2a;
 }
@@ -121,11 +146,11 @@
 
 .ide-theme .desktop-app-lock-pin-input {
   width: 100%;
-  height: 40px;
+  height: 42px;
   margin: 0;
   padding: 0 14px;
   border: 1px solid var(--jb-border-strong) !important;
-  border-radius: 8px;
+  border-radius: 9px !important;
   background: var(--jb-input, var(--jb-surface-2)) !important;
   color: var(--jb-text);
   font: inherit;
@@ -155,29 +180,46 @@
 
 .ide-theme .desktop-app-lock-submit {
   width: 100%;
-  height: 38px;
+  height: 40px;
   margin: 0;
-  border-radius: 8px;
-  border: 1px solid var(--jb-accent-strong, var(--jb-accent)) !important;
-  background: var(--jb-accent-strong, var(--jb-accent)) !important;
+  border-radius: 9px !important;
+  border: 1px solid var(--jb-accent) !important;
+  background: var(--jb-accent) !important;
   color: #fff !important;
   font-size: 13.5px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 
 .ide-theme .desktop-app-lock-submit:hover:not(:disabled) {
-  background: var(--jb-accent) !important;
-  border-color: var(--jb-accent) !important;
+  background: var(--jb-accent-strong, var(--jb-accent)) !important;
+  border-color: var(--jb-accent-strong, var(--jb-accent)) !important;
+}
+
+body.theme-light .ide-theme .desktop-app-lock-submit:not(:disabled) {
+  border-color: #f97316 !important;
+  background: #f97316 !important;
+  color: #fff !important;
+}
+
+body.theme-light .ide-theme .desktop-app-lock-submit:hover:not(:disabled) {
+  border-color: #ea580c !important;
+  background: #ea580c !important;
 }
 
 .ide-theme .desktop-app-lock-submit:disabled {
   border-color: var(--jb-border) !important;
   background: var(--jb-surface-2) !important;
-  color: var(--jb-muted) !important;
-  opacity: 1;
+  color: var(--jb-subtle) !important;
+  opacity: 1 !important;
   cursor: not-allowed;
+}
+
+body.theme-light .ide-theme .desktop-app-lock-submit:disabled {
+  border-color: #e2e5ea !important;
+  background: #f3f4f6 !important;
+  color: #9ca3af !important;
 }
 
 .desktop-app-lock-pattern-wrap {
@@ -201,7 +243,7 @@
   margin-top: 4px;
   padding: 4px;
   border: 1px solid var(--jb-border);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--jb-surface-2);
   box-sizing: border-box;
 }
@@ -211,10 +253,10 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--jb-subtle);
   font: inherit;
@@ -232,7 +274,7 @@
   background: var(--jb-surface);
   color: var(--jb-text);
   font-weight: 500;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .desktop-app-lock-modes button.is-active svg {
@@ -456,6 +498,10 @@
 
 .desktop-app-lock-pending {
   flex: 1 1 auto;
+  width: 100%;
+  height: calc(100vh - var(--ide-topbar-height, 32px));
+  height: calc(100dvh - var(--ide-topbar-height, 32px));
   min-height: 0;
+  margin-top: var(--ide-topbar-height, 32px);
   background: var(--jb-bg);
 }
