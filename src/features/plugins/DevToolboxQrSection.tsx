@@ -10,6 +10,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { platformErrorMessage, runningInTauri, runningOnPhone } from "../../platform/api";
+import { readDevToolboxClipboardImage } from "../../platform/clients/devToolbox";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 4096;
@@ -193,22 +195,84 @@ export function DevToolboxQrSection({
     [onToast, pushHistory, revokePreview],
   );
 
+  const processDataUrl = useCallback(
+    async (dataUrl: string, displayName = "剪贴板图片.png") => {
+      if (busyRef.current) return;
+      revokePreview();
+      setPreviewUrl(dataUrl);
+      setFileName(displayName);
+      setImageSize("");
+      setResult("");
+      setErrorText("");
+      setCopiedId("");
+      setBusy(true);
+      busyRef.current = true;
+      try {
+        const img = await loadImage(dataUrl);
+        if (img.naturalWidth > MAX_IMAGE_DIMENSION || img.naturalHeight > MAX_IMAGE_DIMENSION) {
+          throw new Error(`图片尺寸不能超过 ${MAX_IMAGE_DIMENSION}×${MAX_IMAGE_DIMENSION}`);
+        }
+        setImageSize(`${img.naturalWidth}×${img.naturalHeight}`);
+        const naturalMax = Math.max(img.naturalWidth, img.naturalHeight);
+        let text = decodeWithMaxDimension(img, FAST_DECODE_DIMENSION);
+        if (!text && naturalMax > FAST_DECODE_DIMENSION) {
+          text = decodeWithMaxDimension(img, MAX_IMAGE_DIMENSION);
+        }
+        if (!text) {
+          throw new Error("未在图片中识别到二维码，请确认图片清晰且包含完整二维码");
+        }
+        setResult(text);
+        pushHistory(text, displayName);
+        onToast?.({ message: "已识别二维码内容", tone: "success" });
+      } catch (error) {
+        setErrorText(error instanceof Error ? error.message : String(error));
+      } finally {
+        setBusy(false);
+        busyRef.current = false;
+      }
+    },
+    [onToast, pushHistory, revokePreview],
+  );
+
   useEffect(() => {
     function handlePaste(event: ClipboardEvent) {
       const items = event.clipboardData?.items;
-      if (!items) return;
-      const imageItem = Array.from(items).find(
-        (item) => item.kind === "file" && item.type.startsWith("image/"),
-      );
-      if (!imageItem) return;
-      const file = imageItem.getAsFile();
-      if (!file) return;
-      event.preventDefault();
-      void processFile(file);
+      if (items) {
+        const imageItem = Array.from(items).find(
+          (item) => item.kind === "file" && item.type.startsWith("image/"),
+        );
+        const file = imageItem?.getAsFile() ?? null;
+        if (file && file.size > 0) {
+          event.preventDefault();
+          void processFile(file);
+          return;
+        }
+      }
+      if (runningInTauri && !runningOnPhone) {
+        const target = event.target as HTMLElement | null;
+        const isEditable = Boolean(
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable),
+        );
+        if (isEditable) return;
+        event.preventDefault();
+        void (async () => {
+          try {
+            const nativeDataUrl = await readDevToolboxClipboardImage();
+            if (nativeDataUrl) {
+              await processDataUrl(nativeDataUrl, "剪贴板图片.png");
+            }
+          } catch (error) {
+            setErrorText(platformErrorMessage(error));
+          }
+        })();
+      }
     }
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [processFile]);
+  }, [processDataUrl, processFile]);
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -230,7 +294,18 @@ export function DevToolboxQrSection({
     if (pasteBusy || busyRef.current) return;
     setPasteBusy(true);
     try {
+      if (runningInTauri && !runningOnPhone) {
+        const nativeDataUrl = await readDevToolboxClipboardImage();
+        if (nativeDataUrl) {
+          await processDataUrl(nativeDataUrl, "剪贴板图片.png");
+          return;
+        }
+      }
       if (!navigator.clipboard?.read) {
+        if (runningInTauri && !runningOnPhone) {
+          setErrorText("剪贴板中没有图片，请先截图或复制图片后再粘贴");
+          return;
+        }
         throw new Error("当前环境不支持直接读取剪贴板");
       }
       const items = await navigator.clipboard.read();
@@ -238,6 +313,7 @@ export function DevToolboxQrSection({
         const imageType = item.types.find((type) => type.startsWith("image/"));
         if (!imageType) continue;
         const blob = await item.getType(imageType);
+        if (blob.size === 0) continue;
         const extension = imageType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
         const file = new File([blob], `剪贴板图片.${extension}`, { type: imageType });
         await processFile(file);
@@ -245,7 +321,7 @@ export function DevToolboxQrSection({
       }
       setErrorText("剪贴板中没有图片，请先复制图片或按 Ctrl+V 粘贴");
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = platformErrorMessage(error);
       setErrorText(`无法直接读取剪贴板（${message}），请按 Ctrl+V 粘贴图片`);
     } finally {
       setPasteBusy(false);

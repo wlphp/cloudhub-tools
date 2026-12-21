@@ -1,6 +1,6 @@
 [package]
 name = "cloudhub-tools"
-version = "0.1.189"
+version = "0.1.190"
 description = "本地阿里云资源管理客户端"
 authors = ["wanglei"]
 edition = "2021"
@@ -83,7 +83,7 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-updater = "2.10.1"
 # 单实例：软件商店桌面快捷方式二次启动时聚焦已有窗口并转发 --open-app= 直达参数。
 tauri-plugin-single-instance = "2"
-arboard = { version = "3", default-features = false }
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 # 桌宠语音：本地 whisper.cpp 推理与麦克风采集；ggml 模型由用户手动放置，不随安装包分发。
 whisper-rs = "0.16"
 cpal = "0.15"

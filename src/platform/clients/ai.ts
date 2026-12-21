@@ -5,7 +5,7 @@ import type { ProviderUsage } from "./codex-providers";
 
 export type AiProtocol = "openai_chat" | "openai_responses" | "claude" | "gemini";
 export type AiProfile = {
-  id: string; name: string; protocol: AiProtocol; baseUrl: string; model: string; models?: string[];
+  id: string; name: string; protocol: AiProtocol; baseUrl: string; model: string; models?: string[]; visionModels?: string[];
   enabled: boolean; isDefault: boolean; timeoutSeconds: number; maxOutputTokens: number;
   allowLoopbackHttp: boolean; hasKey: boolean; updatedAt: number; visionStatus: "unknown" | "supported" | "unsupported";
 };

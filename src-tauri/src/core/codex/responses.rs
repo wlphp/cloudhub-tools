@@ -1,8 +1,6 @@
 //! Responses protocol validation. Function tools are forwarded to the model;
 //! this module never invokes tools or interprets their arguments as commands.
 use serde_json::{json, Value};
-use base64::{engine::general_purpose::STANDARD, Engine};
-use std::io::Cursor;
 
 const INVALID: &str = "Responses 请求参数无效";
 
@@ -10,41 +8,19 @@ fn string<'a>(value: &'a Value, key: &str, max: usize) -> Result<&'a str, String
     value.get(key).and_then(Value::as_str)
         .filter(|s| !s.is_empty() && s.len() <= max).ok_or_else(|| INVALID.into())
 }
-fn image_part(part: &Value) -> Result<Value, String> {
-    const ERROR: &str = "图片输入无效，请使用不超过2MB、1600像素的PNG、JPEG或WebP内嵌图片";
-    if part.get("file_id").is_some() { return Err(ERROR.into()); }
-    let url = string(part, "image_url", 2_800_000)?;
-    let (header, encoded) = url.split_once(',').ok_or(ERROR)?;
-    let format = match header {
-        "data:image/png;base64" => image::ImageFormat::Png,
-        "data:image/jpeg;base64" => image::ImageFormat::Jpeg,
-        "data:image/webp;base64" => image::ImageFormat::WebP,
-        _ => return Err(ERROR.into()),
-    };
-    let bytes = STANDARD.decode(encoded).map_err(|_| ERROR)?;
-    if bytes.len() > 2_097_152 { return Err(ERROR.into()); }
-    let reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| ERROR)?;
-    if reader.format() != Some(format) { return Err(ERROR.into()); }
-    let (width, height) = reader.into_dimensions().map_err(|_| ERROR)?;
-    if width == 0 || height == 0 || width > 1600 || height > 1600 { return Err(ERROR.into()); }
-    if part.get("detail").is_some_and(|v| !matches!(v.as_str(), Some("auto" | "low" | "high"))) {
-        return Err(ERROR.into());
-    }
-    Ok(part.clone())
-}
 
 fn text_parts(value: &Value, role: &str) -> Result<Value, String> {
     let assistant = role == "assistant";
     if let Some(text) = value.as_str() {
         return Ok(json!([{"type":if assistant {"output_text"} else {"input_text"},"text":text}]));
     }
-    let parts = value.as_array().filter(|v| v.len() <= 200).ok_or("消息内容格式无效")?;
+    let parts = value.as_array().ok_or("消息内容格式无效")?;
     let mut result = Vec::new();
     for part in parts {
         match part.get("type").and_then(Value::as_str) {
             Some("input_image") => {
-                if role != "user" { return Err("图片仅允许用于用户消息".into()); }
-                result.push(image_part(part)?);
+                // Relay mode: pass image parts (data URL, remote URL, file_id, detail, dimensions) straight through to upstream.
+                result.push(part.clone());
             }
             Some("text" | "input_text" | "output_text") => {
                 if let Some(text) = part.get("text").and_then(Value::as_str) {
@@ -63,7 +39,7 @@ pub fn normalize(bytes: &[u8]) -> Result<(Value, bool), String> {
     let mut body: Value = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     // Codex 客户端附带的遥测/关联元数据不参与模型请求语义，不应转发给供应商。
     if let Some(object) = body.as_object_mut() { object.remove("client_metadata"); }
-    if !super::gateway::model_valid(string(&body, "model", 100)?) { return Err("模型 ID 无效".into()); }
+    if !super::gateway::model_valid(string(&body, "model", 256)?) { return Err("模型 ID 无效".into()); }
     if body.get("store").is_some_and(|v| v != &json!(false)) {
         return Err("本网关不支持服务端会话存储，请传递完整历史并设置 store=false".into());
     }
@@ -78,7 +54,7 @@ pub fn normalize(bytes: &[u8]) -> Result<(Value, bool), String> {
     let input = body.get("input").ok_or(INVALID)?;
     if input.as_str().is_some_and(str::is_empty) { return Err("输入不能为空".into()); }
     let rows = if input.is_string() { vec![json!({"role":"user","content":input})] }
-        else { input.as_array().filter(|v| !v.is_empty() && v.len() <= 2000).ok_or("输入消息数量无效")?.clone() };
+        else { input.as_array().filter(|v| !v.is_empty()).ok_or("输入消息数量无效")?.clone() };
     let mut normalized = Vec::new();
     for mut row in rows {
         match row.get("type").and_then(Value::as_str) {
@@ -158,22 +134,19 @@ mod tests {
         assert!(logged.contains("图片内容已隐藏"));
     }
     #[test]
-    fn invalid_images_and_non_user_images_are_rejected_without_echoing_data() {
+    fn relay_passes_image_parts_through_without_artificial_limits() {
         let (image, _) = crate::core::ai_images::challenge().unwrap();
         for part in [
             json!({"type":"input_image","image_url":"https://private.test/image"}),
-            json!({"type":"input_image","image_url":"data:image/jpeg;base64,test-only-private"}),
-            json!({"type":"input_image","image_url":image.data_url,"detail":"invalid"}),
-            json!({"type":"input_image","image_url":image.data_url,"file_id":"private"}),
-            json!({"type":"input_image","image_url":image.data_url.replace("image/jpeg", "image/png")}),
+            json!({"type":"input_image","image_url":"data:image/gif;base64,R0lGODlhAQABAAAAACw="}),
+            json!({"type":"input_image","image_url":image.data_url,"detail":"original"}),
+            json!({"type":"input_image","image_url":image.data_url,"file_id":"file_test"}),
         ] {
-            let error = normalize_value(json!({"model":"gpt-test","input":[{"role":"user","content":[part]}]})).unwrap_err();
-            assert!(!error.contains("private"));
-            assert!(!error.contains(&image.base64));
+            let (value, _) = normalize_value(json!({"model":"gpt-test","input":[{"role":"user","content":[part.clone()]}]})).unwrap();
+            assert_eq!(value["input"][0]["content"][0], part);
         }
-        for role in ["assistant", "system", "developer"] {
-            assert!(normalize_value(json!({"model":"gpt-test","input":[{"role":role,"content":[{"type":"input_image","image_url":image.data_url}]}]})).is_err());
-        }
+        let (value, _) = normalize_value(json!({"model":"gpt-test","input":[{"role":"assistant","content":[{"type":"input_image","image_url":image.data_url}]}]})).unwrap();
+        assert_eq!(value["input"][0]["content"][0]["type"], "input_image");
     }
     fn normalize_value(value: Value) -> Result<(Value, bool), String> { normalize(value.to_string().as_bytes()) }
     #[test]

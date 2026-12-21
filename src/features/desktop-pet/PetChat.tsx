@@ -1,7 +1,7 @@
 import type { PetSettings, PetSpeechPreset, PetVoiceStatus } from "../../platform/clients/desktopPet";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, ExternalLink, FileCode2, FolderOpen, ListChecks, MessageSquarePlus, Mic, Paperclip, Plus, ScissorsLineDashed, Send, ShieldAlert, Square, Trash2, Volume2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ExternalLink, FileCode2, FolderOpen, ListChecks, MessageSquarePlus, Mic, Paperclip, Plus, ScissorsLineDashed, Send, ShieldAlert, Square, Trash2, Volume2, X } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { desktopPetClient, type PetAgentApprovalRequest, type PetChatAttachment, type PetChatMessage, type PetChatService, type PetChatSession, type PetChatTraceStep, type PetChatTurn, type PetChatStreamEvent } from "../../platform/clients/desktopPet";
@@ -104,11 +104,12 @@ export interface PetVoiceTurn {
 export type { PetChatPage } from "./PetChatSettings";
 export type PetChatModelChoice = { channelId: string; model: string };
 
-export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageChange, skillsActions, alerts, visible, historyVersion, clearingHistory, pendingVoice, voiceActivity, onVoiceConsumed, onVoiceTranscript, voiceDraftText, onVoiceDraftSend, onVoiceDraftCancel, onPrepareSentence, onSpeakSentence, onInterruptSpeech, onVoiceReplyDone, onVoiceError, onReplay, onVoicePreview, onComputerCommand, client = desktopPetClient, mobile = false, preview = false, initialModelChoice, onModelChoice, onOpenAbout, mobileVoice, mobileSessionSlots, toolLink }: {
+export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageChange, skillsActions, alerts, visible, historyVersion, clearingHistory, pendingVoice, voiceActivity, onVoiceConsumed, onVoiceTranscript, voiceDraftText, onVoiceDraftSend, onVoiceDraftCancel, onPrepareSentence, onSpeakSentence, onInterruptSpeech, onVoiceReplyDone, onVoiceError, onReplay, onVoicePreview, onComputerCommand, client = desktopPetClient, mobile = false, preview = false, initialModelChoice, onModelChoice, onOpenAbout, mobileVoice, mobileSessionSlots, desktopSessionSlots, toolLink }: {
   onOpenAbout?: () => void;
   toolLink?: (scope: string) => { label: string; open: () => void } | undefined;
   mobileVoice?: { ready: boolean; canSpeak: boolean; settings: ReactNode; preparePlayback: () => void };
   mobileSessionSlots?: { trigger: HTMLElement | null; newAction: HTMLElement | null };
+  desktopSessionSlots?: { trigger: HTMLElement | null; newAction: HTMLElement | null };
   initialModelChoice?: PetChatModelChoice;
   onModelChoice?: (choice: PetChatModelChoice) => void;
   client?: typeof desktopPetClient;
@@ -178,8 +179,15 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
   const [forceCompactNext, setForceCompactNext] = useState(false);
   const activeSessionTitle = sessions.find(item => item.id === activeSessionId)?.title || "默认对话";
   useEffect(() => {
+    if (!chatVisible) setSessionMenuOpen(false);
+  }, [chatVisible]);
+  useEffect(() => {
     if (!accessMenuOpen && !sessionMenuOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
+    const closeAll = () => {
+      setAccessMenuOpen(false);
+      setSessionMenuOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (accessMenuOpen && accessControlRef.current && (!target || !accessControlRef.current.contains(target))) {
         setAccessMenuOpen(false);
@@ -189,16 +197,15 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setAccessMenuOpen(false);
-        setSessionMenuOpen(false);
-      }
+      if (event.key === "Escape") closeAll();
     };
-    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", closeAll);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", closeAll);
     };
   }, [accessMenuOpen, sessionMenuOpen]);
   async function refreshSessions() {
@@ -360,7 +367,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
   const service = services.find(item => item.id === serviceId);
   const selectedModel = service && modelChoice?.channelId === service.id && petChatModels(service).includes(modelChoice.model)
     ? modelChoice.model : service?.model ?? "";
-  const visionReady = !!service?.supportsImages && selectedModel === service.model;
+  const visionReady = Boolean(service && (service.visionModels?.includes(selectedModel) || (selectedModel === service.model && service.supportsImages)));
   const imageBusy = !!editingFile || imageReading || attachmentReading;
   const voiceInputActive = requestingMic || recording || transcribing;
   const [savingWake, setSavingWake] = useState(false);
@@ -383,7 +390,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
   function addImage(file: File) {
     if (busy || voiceInputActive) return;
     if (!visionReady) {
-      setAttachment({ name: file.name, text: `图片已附加，但当前聊天服务未启用图像识别，因此模型暂时看不到图片内容。文件类型：${file.type || "图片"}；大小：${file.size.toLocaleString()} 字节。可在 AI 设置中完成图像能力测试后重新拖入。` });
+      setAttachment({ name: file.name, text: `图片已附加，但当前模型未开启视觉能力，因此暂时看不到图片内容。文件类型：${file.type || "图片"}；大小：${file.size.toLocaleString()} 字节。可在模型供应商中为当前模型开启视觉能力后重新拖入。` });
       setError("");
       return;
     }
@@ -1063,7 +1070,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     <div className="pet-chat-main">
     {(() => {
       const sessionControl = <div className="pet-chat-session-control" ref={sessionControlRef}>
-        <button type="button" className="pet-chat-session-trigger" aria-haspopup="menu" aria-expanded={sessionMenuOpen} disabled={busy} onClick={() => setSessionMenuOpen(v => !v)}>
+        <button type="button" className="pet-chat-session-trigger" title={`${activeSessionTitle} · 切换会话`} aria-haspopup="menu" aria-expanded={sessionMenuOpen} disabled={busy} onClick={() => setSessionMenuOpen(v => !v)}>
           <span>{activeSessionTitle}</span>
           <ChevronDown size={12} aria-hidden="true" />
         </button>
@@ -1080,15 +1087,16 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
           ))}
         </div>}
       </div>;
-      const inMobileHeader = !!(mobile && mobileSessionSlots?.trigger && mobileSessionSlots?.newAction);
+      const headerSlots = mobile ? mobileSessionSlots : desktopSessionSlots;
+      const inHeader = !!(headerSlots?.trigger && headerSlots?.newAction);
       const newSessionBtn = <button type="button" className="pet-chat-session-new" disabled={busy} title="新建独立会话（/new）" aria-label="新建会话" onClick={() => { setSessionMenuOpen(false); void createNewSession(); }}>
-        <MessageSquarePlus size={inMobileHeader ? 19 : 13} aria-hidden="true" />
-        {!inMobileHeader && <span>新会话</span>}
+        <MessageSquarePlus size={inHeader ? (mobile ? 19 : 15) : 13} aria-hidden="true" />
+        {!inHeader && <span>新会话</span>}
       </button>;
-      if (inMobileHeader) {
+      if (inHeader) {
         return <>
-          {createPortal(sessionControl, mobileSessionSlots.trigger!)}
-          {createPortal(newSessionBtn, mobileSessionSlots.newAction!)}
+          {createPortal(sessionControl, headerSlots.trigger!)}
+          {createPortal(newSessionBtn, headerSlots.newAction!)}
         </>;
       }
       return <div className="pet-chat-session-bar" role="toolbar" aria-label="会话切换">
@@ -1214,13 +1222,14 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
             </button>}
           </div>}
         </div>}
-        {!mobile && <button type="button" aria-label={hasWindowsSnipping ? "系统截图" : "粘贴截图"} disabled={busy || imageReading || voiceInputActive || (!hasWindowsSnipping && !visionReady)}
-          title={hasWindowsSnipping ? "Windows 截图（Win+Shift+S），截完可用 Ctrl+V 粘贴" : "粘贴剪贴板里的图片"} onClick={captureScreenshot}><ScissorsLineDashed size={17} aria-hidden="true" /></button>}
+        {!mobile && modelButton}
+        {!mobile && <button type="button" className="pet-chat-snip-btn" aria-label={hasWindowsSnipping ? "系统截图" : "粘贴截图"} disabled={busy || imageReading || voiceInputActive || (!hasWindowsSnipping && !visionReady)}
+          title={hasWindowsSnipping ? "Windows 截图（Win+Shift+S），截完可用 Ctrl+V 粘贴" : "粘贴剪贴板里的图片"} onClick={captureScreenshot}><ScissorsLineDashed size={15} aria-hidden="true" /></button>}
         <div className="pet-chat-compose-actions">
-          {modelButton}
-          {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || (!mobile && !voiceStatus))} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={17} aria-hidden="true" /></button>}
-          {busy && <button type="button" className="pet-chat-stop" aria-label="停止生成" title="停止生成" onClick={() => void stop()}><Square size={12} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>}
-          {!busy && (mobile || hasDraft) && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!hasDraft || !historyReady || clearingHistory || imageBusy}><Send size={16} aria-hidden="true" /></button>}
+          {mobile && modelButton}
+          {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || (!mobile && !voiceStatus))} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={16} aria-hidden="true" /></button>}
+          {busy && <button type="button" className="pet-chat-stop" aria-label="停止生成" title="停止生成" onClick={() => void stop()}><Square size={11} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>}
+          {!busy && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!hasDraft || !historyReady || clearingHistory || imageBusy}>{mobile ? <Send size={16} aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.2} aria-hidden="true" />}</button>}
         </div>
       </div>
       <input hidden ref={fileInput} type="file" accept="*/*" aria-label="选择聊天附件" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) { if (file.type.startsWith("image/")) addImage(file); else void addDocumentFile(file); } }} />

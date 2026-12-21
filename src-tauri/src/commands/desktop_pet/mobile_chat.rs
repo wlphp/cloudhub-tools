@@ -107,8 +107,8 @@ pub async fn pet_chat_stream(
             if !profile.models.contains(&model) {
                 return Err("所选模型不在渠道配置中".into());
             }
+            profile.vision_status = if profile.vision_models.contains(&model) { "supported".into() } else { "unknown".into() };
             profile.model = model;
-            profile.vision_status = "unknown".into();
         }
         if message.trim().is_empty() || message.chars().count() > 2000 {
             return Err("请输入 1 至 2,000 字符的聊天消息".into());
@@ -128,7 +128,7 @@ pub async fn pet_chat_stream(
             message.clone()
         };
         let image = if let Some(image) = image {
-            chat_image_allowed(&profile.vision_status, image.reviewed)?;
+            chat_image_allowed(if profile.supports_vision(&profile.model) { "supported" } else { "unknown" }, image.reviewed)?;
             Some(tauri::async_runtime::spawn_blocking(move || ai_images::normalize(&image.data_url))
                 .await.map_err(|_| "处理图片失败")??)
         } else { None };

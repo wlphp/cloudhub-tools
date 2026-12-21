@@ -45,7 +45,7 @@ assert.ok(mobileHandlerMatch, "未找到移动端 Tauri 命令注册表");
 const handlerSource = desktopHandlerMatch[1];
 const petClientSource = await readFile(path.join(root, "src/platform/clients/desktopPet.ts"), "utf8");
 const petWindowSource = await readFile(path.join(root, "src-tauri/src/commands/desktop_pet.rs"), "utf8");
-const petAllowlist = petWindowSource.match(/\[LABEL, NOTICE_LABEL\]\.contains\(&invoke\.message\.webview_ref\(\)\.label\(\)\)\s*&&\s*!\[([\s\S]*?)\]\s*\.contains\(&invoke\.message\.command\(\)\)/);
+const petAllowlist = petWindowSource.match(/\[LABEL, NOTICE_LABEL(?:, CAPTURE_LABEL)?\]\.contains\(&invoke\.message\.webview_ref\(\)\.label\(\)\)\s*&&\s*!\[([\s\S]*?)\]\s*\.contains\(&invoke\.message\.command\(\)\)/);
 assert.ok(petAllowlist, "未找到桌宠窗口命令白名单");
 const petCommands = new Set([...petAllowlist[1].matchAll(/"(pet_\w+)"/g)].map(([, command]) => command));
 for (const [, command] of petClientSource.matchAll(/nativeOnly<[^\n]+?>\("(pet_\w+)"/g)) {

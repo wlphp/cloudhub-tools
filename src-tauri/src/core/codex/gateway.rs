@@ -21,11 +21,11 @@ use zeroize::Zeroizing;
 use super::gateway_controls::{CallLog, CallDetail, Controls, GatewaySettings, RoutingStrategy};
 use super::protocols::{self, Protocol};
 
-const MAX_BODY: usize = 4 * 1024 * 1024;
+const MAX_BODY: usize = 64 * 1024 * 1024;
 // Official catalogs include model instructions and other metadata, so their
-// response budget is separate from the local text request budget.
-const MAX_CATALOG_BODY: usize = 8 * 1024 * 1024;
-const MAX_OUTPUT: usize = 16 * 1024 * 1024;
+// response budget is separate from the local request budget.
+const MAX_CATALOG_BODY: usize = 64 * 1024 * 1024;
+const MAX_OUTPUT: usize = 64 * 1024 * 1024;
 
 pub(crate) fn lan_address(port: u16) -> Option<String> {
     // Route selection only; UDP connect sends no packet.
@@ -461,10 +461,11 @@ struct ChatRequest {
 }
 pub fn model_valid(model: &str) -> bool {
     !model.is_empty()
-        && model.len() <= 100
+        && model.len() <= 256
         && model
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'.' | b'_' | b'/' | b':'))
+        && !model.split('/').any(|part| part.is_empty() || part == "." || part == "..")
 }
 fn payload(request: &Request) -> Result<(Value, bool, bool), String> {
     if matches!(Protocol::for_path(&request.path),Protocol::Anthropic|Protocol::Gemini|Protocol::Completion) {
@@ -479,7 +480,7 @@ fn payload(request: &Request) -> Result<(Value, bool, bool), String> {
     let (model, input, instructions, stream, reasoning, max) = {
         let value: ChatRequest =
             serde_json::from_slice(&request.body).map_err(|_| "Chat 请求参数不受支持")?;
-        if value.messages.is_empty() || value.messages.len() > 100 {
+        if value.messages.is_empty() {
             return Err("消息数量无效".into());
         }
         (
@@ -491,7 +492,7 @@ fn payload(request: &Request) -> Result<(Value, bool, bool), String> {
             value.max_tokens,
         )
     };
-    if !model_valid(&model) || max.is_some_and(|v| v == 0 || v > 32768) {
+    if !model_valid(&model) || max.is_some_and(|v| v == 0) {
         return Err("模型或输出限制参数无效".into());
     }
     let input = if let Some(text) = input.as_str() {
@@ -783,7 +784,7 @@ impl SseDecoder {
     pub(crate) fn is_complete(&self)->bool {self.buffer.iter().all(|b|b.is_ascii_whitespace())}
     pub(crate) fn feed(&mut self, chunk: &[u8]) -> Result<Vec<Value>, String> {
         self.total += chunk.len();
-        if self.total > MAX_OUTPUT || self.buffer.len() + chunk.len() > 1024 * 1024 {
+        if self.total > MAX_OUTPUT || self.buffer.len() + chunk.len() > 16 * 1024 * 1024 {
             return Err("上游流超出限制".into());
         }
         self.buffer.extend_from_slice(chunk);

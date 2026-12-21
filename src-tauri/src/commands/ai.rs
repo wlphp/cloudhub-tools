@@ -116,13 +116,16 @@ pub(crate) async fn ai_run(
     if let Some(model) = input.model {
         if model != profile.model {
             if !profile.models.contains(&model) { return Err(error("请使用已配置的模型ID".into())); }
-            if input.image.is_some() { return Err(error("请先将所选模型设为默认并完成图像测试".into())); }
+            if input.image.is_some() && !profile.vision_models.contains(&model) {
+                return Err(error("当前模型未开启视觉能力，请先在模型供应商中开启".into()));
+            }
+            profile.vision_status = if profile.vision_models.contains(&model) { "supported".into() } else { "unknown".into() };
             profile.model = model;
         }
     }
     let image = if let Some(image) = input.image {
-        if !image.reviewed || profile.vision_status != "supported" {
-            return Err(error("请先完成图像能力测试并确认截图已裁剪遮挡".into()));
+        if !image.reviewed || !profile.supports_vision(&profile.model) {
+            return Err(error("当前模型未开启视觉能力，或尚未确认截图已裁剪遮挡".into()));
         }
         Some(
             tauri::async_runtime::spawn_blocking(move || {

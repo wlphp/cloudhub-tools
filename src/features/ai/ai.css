@@ -729,7 +729,7 @@ body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .
   background: var(--jb-input);
 }
 .ai-config-form .ai-model-catalog-row {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px;
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 30px;
   align-items: center; gap: 8px; padding: 6px 8px; margin: 0;
 }
 .ai-config-form .ai-model-catalog-row + .ai-model-catalog-row {
@@ -757,6 +757,24 @@ body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .
   border-color: var(--jb-accent); color: var(--jb-accent);
   background: color-mix(in srgb, var(--jb-accent) 7%, var(--jb-surface));
 }
+.ai-config-form .ai-model-catalog-row > .ai-model-vision-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 30px; min-height: 30px; padding: 0 9px; margin: 0;
+  border: 1px solid var(--jb-border); border-radius: 999px;
+  background: var(--jb-surface); color: var(--jb-muted);
+  font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  cursor: pointer; transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+.ai-config-form .ai-model-catalog-row > .ai-model-vision-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 45%, var(--jb-border));
+  color: var(--jb-text);
+}
+.ai-config-form .ai-model-catalog-row > .ai-model-vision-btn.is-active {
+  border-color: color-mix(in srgb, var(--jb-success, var(--jb-green)) 40%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, var(--jb-green)) 12%, var(--jb-surface));
+  color: var(--jb-success, var(--jb-green));
+  font-weight: 600;
+}
 .ai-config-form .ai-model-catalog-row > .ai-model-remove-btn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--jb-danger, var(--jb-red)) 45%, var(--jb-border));
   color: var(--jb-danger, var(--jb-red));
@@ -775,8 +793,9 @@ body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .
   .ai-config-form .ai-models-toolbar .ai-model-query-button,
   .ai-config-form .ai-models-toolbar .ai-model-query-cancel,
   .ai-config-form .ai-model-add-btn { min-height: 44px; height: auto; }
-  .ai-config-form .ai-model-catalog-row { grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 6px; padding: 7px; }
+  .ai-config-form .ai-model-catalog-row { grid-template-columns: 40px minmax(0, 1fr) auto 40px; gap: 6px; padding: 7px; }
   .ai-config-form .ai-model-catalog-row > input { height: 42px; min-height: 42px; }
+  .ai-config-form .ai-model-catalog-row > .ai-model-vision-btn { height: 42px; min-height: 42px; padding: 0 11px; font-size: 12.5px; }
   .ai-config-form .ai-model-catalog-row > .ai-model-star-btn,
   .ai-config-form .ai-model-catalog-row > .ai-model-remove-btn { width: 40px; min-width: 40px; height: 42px; min-height: 42px; }
 }

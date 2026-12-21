@@ -96,10 +96,10 @@ impl ChatStream {
             events.push(self.event(json!({"type":"response.output_text.delta","item_id":self.output[index]["id"],"output_index":index,"content_index":0,"delta":text})));
         }
         for tool in delta["tool_calls"].as_array().into_iter().flatten() {
-            let tool_index=tool["index"].as_u64().filter(|v|*v<128).ok_or("上游工具索引无效")?;
+            let tool_index=tool["index"].as_u64().ok_or("上游工具索引无效")?;
             let index=if let Some(index)=self.tools.get(&tool_index){*index}else{
-                let call_id=tool["id"].as_str().filter(|v|!v.is_empty()&&v.len()<=256&&!v.chars().any(char::is_control)).ok_or("上游工具标识无效")?;
-                let name=tool["function"]["name"].as_str().filter(|v|!v.is_empty()&&v.len()<=128&&v.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-".contains(&b))).ok_or("上游工具名称无效")?;
+                let call_id=tool["id"].as_str().filter(|v|!v.is_empty()&&!v.chars().any(char::is_control)).ok_or("上游工具标识无效")?;
+                let name=tool["function"]["name"].as_str().filter(|v|!v.is_empty()&&!v.chars().any(char::is_control)).ok_or("上游工具名称无效")?;
                 let index=self.output.len();self.tools.insert(tool_index,index);
                 let item=json!({"id":format!("fc_{}",uuid::Uuid::new_v4()),"type":"function_call","status":"in_progress","call_id":call_id,"name":name,"arguments":""});self.output.push(item.clone());
                 events.push(self.event(json!({"type":"response.output_item.added","output_index":index,"item":item})));index
@@ -107,7 +107,6 @@ impl ChatStream {
             if tool["id"].as_str().is_some_and(|id|self.output[index]["call_id"]!=id) || tool["function"]["name"].as_str().is_some_and(|name|self.output[index]["name"]!=name) {return Err("上游工具身份发生变化".into());}
             if let Some(arguments)=tool["function"]["arguments"].as_str().filter(|v|!v.is_empty()) {
                 let previous=self.output[index]["arguments"].as_str().unwrap_or("").to_string();
-                if previous.len()+arguments.len()>512*1024 {return Err("上游工具参数超过限制".into());}
                 self.output[index]["arguments"]=json!(previous+arguments);
                 events.push(self.event(json!({"type":"response.function_call_arguments.delta","item_id":self.output[index]["id"],"output_index":index,"delta":arguments})));
             }

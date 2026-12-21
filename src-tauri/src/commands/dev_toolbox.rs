@@ -2422,6 +2422,54 @@ pub(crate) async fn dev_toolbox_check_tls_cert(
     .map_err(Into::into)
 }
 
+#[tauri::command]
+pub(crate) async fn dev_toolbox_read_clipboard_image(
+    app: tauri::AppHandle,
+) -> PlatformResult<Option<String>> {
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        return Ok(None);
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
+        tokio::task::spawn_blocking(move || -> PlatformResult<Option<String>> {
+            use image::{ImageBuffer, Rgba};
+
+            let mut clipboard = match arboard::Clipboard::new() {
+                Ok(cb) => cb,
+                Err(_) => return Ok(None),
+            };
+            let clip_image = match clipboard.get_image() {
+                Ok(img) => img,
+                Err(_) => return Ok(None),
+            };
+            let width = u32::try_from(clip_image.width)
+                .map_err(|_| "剪贴板图片宽度无效".to_string())?;
+            let height = u32::try_from(clip_image.height)
+                .map_err(|_| "剪贴板图片高度无效".to_string())?;
+            if width == 0 || height == 0 {
+                return Ok(None);
+            }
+            if width > 4096 || height > 4096 {
+                return Err("图片尺寸不能超过 4096×4096".to_string().into());
+            }
+            let rgba = clip_image.bytes.into_owned();
+            let buffer: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(width, height, rgba)
+                .ok_or_else(|| "剪贴板图片像素格式无效".to_string())?;
+            let mut png_bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgba8(buffer)
+                .write_to(&mut png_bytes, image::ImageFormat::Png)
+                .map_err(|error| format!("编码剪贴板图片失败：{error}"))?;
+            let encoded = BASE64_STANDARD.encode(png_bytes.into_inner());
+            Ok(Some(format!("data:image/png;base64,{encoded}")))
+        })
+        .await
+        .map_err(|error| format!("读取剪贴板图片任务异常：{error}"))?
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

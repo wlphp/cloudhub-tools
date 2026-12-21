@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use super::paths::data_dir;
 
-const CURRENT_SCHEMA_VERSION: i64 = 63;
+const CURRENT_SCHEMA_VERSION: i64 = 64;
 pub const MAIL_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS mail_accounts(id TEXT PRIMARY KEY,config TEXT NOT NULL,secret_ciphertext TEXT NOT NULL);";
 
 // Local measurement summaries only; intentionally not part of cross-device sync.
@@ -533,6 +533,36 @@ fn migrate_connection_inner(conn: &mut Connection) -> Result<(), String> {
             ensure_column("cloud_accounts", "proxy_id", "TEXT")?;
         }
         transaction.pragma_update(None, "user_version", 63).map_err(|_| "保存云账号代理字段版本失败")?;
+    }
+    if version < 64 {
+        let has_ai_table: bool = transaction
+            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_profiles')", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        if has_ai_table {
+            ensure_column("ai_profiles", "vision_models_json", "TEXT NOT NULL DEFAULT '[]'")?;
+            let has_caps_table: bool = transaction
+                .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_capabilities')", [], |row| row.get(0))
+                .map_err(|error| error.to_string())?;
+            if has_caps_table {
+                // Backfill legacy passed vision test on the current default model so existing suppliers stay ready.
+                let mut stmt = transaction
+                    .prepare("SELECT p.id, p.model FROM ai_profiles p JOIN ai_capabilities c ON c.profile_id = p.id WHERE c.config_revision = p.updated_at AND c.vision_status = 'supported' AND p.vision_models_json = '[]'")
+                    .map_err(|_| "读取旧视觉能力状态失败")?;
+                let rows = stmt
+                    .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+                    .map_err(|_| "读取旧视觉能力状态失败")?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(|_| "读取旧视觉能力状态失败")?;
+                drop(stmt);
+                for (id, model) in rows {
+                    let json = serde_json::to_string(&vec![model]).map_err(|_| "迁移视觉能力配置失败")?;
+                    transaction
+                        .execute("UPDATE ai_profiles SET vision_models_json=?2 WHERE id=?1", rusqlite::params![id, json])
+                        .map_err(|_| "迁移视觉能力配置失败")?;
+                }
+            }
+        }
+        transaction.pragma_update(None, "user_version", 64).map_err(|_| "保存AI视觉能力字段版本失败")?;
     }
     transaction.commit().map_err(|error| format!("提交 SQLite 迁移失败: {error}"))?;
 

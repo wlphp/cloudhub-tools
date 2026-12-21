@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { petChatParentPage } from "./PetChatSettings";
 import type { PetComputerAction, PetMonitor } from "../../platform/clients/desktopPet";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { Bell, ChevronRight, Box, Droplets, Home, Moon, Move, Settings, X, EyeOff, MessageCircle, Footprints, Briefcase, Heart, Plane, Power, RotateCw, MonitorCog, LockKeyhole, FolderOpen, Mic, Minus, Pin, PinOff, Trash2, Maximize2, Minimize2 } from "lucide-react";
+import { Bell, Camera, ChevronRight, Box, Droplets, Home, Moon, Move, Settings, Square, Video, X, EyeOff, MessageCircle, Footprints, Briefcase, Heart, Plane, Power, RotateCw, MonitorCog, LockKeyhole, FolderOpen, Mic, Minus, Pin, PinOff, Trash2, Maximize2, Minimize2 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { defaultPetSettings, isMimoSpeechPreset, sortPetAlerts, desktopPetClient as client, type PetSettings, type PetSnapshot, type PetAlert, type PetSpeechPreset } from "../../platform/clients/desktopPet";
@@ -47,6 +47,8 @@ export function PetWindow() {
   const [brightnessChoice, setBrightnessChoice] = useState<{ monitors: PetMonitor[]; percent: number; resolve: (target: string) => void } | null>(null);
   const [brightnessTarget, setBrightnessTarget] = useState("");
   const [computerBusy, setComputerBusy] = useState(false);
+  const [captureBusy, setCaptureBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
   const computerPending = useRef(false);
   /// AI 提议的 CMD 命令：弹窗展示完整命令，用户确认后才调用 pet_shell_command 执行。
   const [shellConfirm, setShellConfirm] = useState<{ command: string; summary: string } | null>(null);
@@ -107,6 +109,8 @@ export function PetWindow() {
   const [chatPage, setChatPage] = useState<PetChatPage>("chat");
   const [chatPinned, setChatPinned] = useState(true);
   const [chatMaximized, setChatMaximized] = useState(false);
+  const [sessionTriggerSlot, setSessionTriggerSlot] = useState<HTMLElement | null>(null);
+  const [sessionNewSlot, setSessionNewSlot] = useState<HTMLElement | null>(null);
   const [chatTraceSplit, setChatTraceSplit] = useState(520);
   const [chatTraceWidth, setChatTraceWidth] = useState<number | null>(null);
   const chatCard = useRef<HTMLElement>(null);
@@ -312,6 +316,51 @@ export function PetWindow() {
     await work(async () => { await client.computerAction(action); setComputerConfirm(null); });
     computerPending.current = false; setComputerBusy(false);
   }
+  useEffect(() => {
+    if (!runningInTauri || !runningOnWindows) return;
+    void client.screenRecordStatus().then(status => setRecording(Boolean(status.recording))).catch(() => {});
+    const cleanups: Array<() => void> = [];
+    void listen<string>("pet-capture-notice", event => {
+      if (event.payload) showCaptureNotice(event.payload);
+    }).then(fn => cleanups.push(fn));
+    void listen<{ recording?: boolean }>("pet-record-state", event => {
+      setRecording(Boolean(event.payload?.recording));
+    }).then(fn => cleanups.push(fn));
+    return () => { cleanups.forEach(fn => fn()); };
+  }, []);
+  function showCaptureNotice(message: string) {
+    if (chatVisible) {
+      setCopyNotice(message);
+      return;
+    }
+    setVoiceHint(message);
+    window.setTimeout(() => {
+      setVoiceHint(current => (current === message ? "" : current));
+    }, 4500);
+  }
+  async function openCaptureTool(mode: "screenshot" | "record") {
+    if (captureBusy) return;
+    setCaptureBusy(true);
+    try {
+      if (mode === "record" && recording) {
+        await work(async () => {
+          const result = await client.stopScreenRecording();
+          setRecording(false);
+          showCaptureNotice(`已保存录屏到桌面：${result.fileName}`);
+        });
+        return;
+      }
+      if (panel === "menu") {
+        closePanel();
+        await new Promise(resolve => window.setTimeout(resolve, 140));
+      }
+      await work(async () => {
+        await client.openCaptureOverlay(mode);
+      });
+    } finally {
+      setCaptureBusy(false);
+    }
+  }
   async function chatComputerCommand(command: PetComputerCommand): Promise<string> {
     if ("folders" in command) {
       if (command.folders === null) throw new Error("每次可以创建 1 到 20 个桌面文件夹。");
@@ -400,7 +449,8 @@ export function PetWindow() {
   }
   function openChatMenu(event: MouseEvent<HTMLElement>) {
     if (!(event.target instanceof Element)) return;
-    if (chatPage !== "chat" && !event.target.closest(".pet-panel-titlebar")) return;
+    if (chatPage !== "chat") return;
+    if (!event.target.closest(".pet-chat-log, .pet-chat-trace-panel")) return;
     event.preventDefault();
     setChatMenu({ x: event.clientX, y: event.clientY, copyText: petChatCopyTarget(event.target) });
   }
@@ -439,7 +489,7 @@ export function PetWindow() {
     setHistoryClearOpen(true);
   }
   function dragPanel(e: React.PointerEvent<HTMLElement>) {
-    if (e.button !== 0 || (chatVisible && chatMaximized) || (e.target as HTMLElement).closest("button")) return;
+    if (e.button !== 0 || (chatVisible && chatMaximized) || (e.target as HTMLElement).closest("button, .pet-chat-session-menu")) return;
     e.preventDefault();
     void work(async () => { await getCurrentWindow().startDragging(); await client.move(0, 0, false, true); });
   }
@@ -498,6 +548,8 @@ export function PetWindow() {
       { label: "锁定电脑", icon: LockKeyhole, disabled: computerBusy, onClick: () => void computerAction("lock") },
       { label: "重启电脑", icon: RotateCw, disabled: computerBusy, danger: true, onClick: () => requestPowerAction("restart") },
       { label: "关闭电脑", icon: Power, disabled: computerBusy, danger: true, onClick: () => requestPowerAction("shutdown") },
+      { label: "截图", icon: Camera, disabled: computerBusy || captureBusy, title: "打开区域截图工具条（默认保存到桌面）", onClick: () => void openCaptureTool("screenshot") },
+      { label: recording ? "停止录屏" : "录屏", icon: recording ? Square : Video, disabled: computerBusy || captureBusy, danger: recording, title: recording ? "停止录屏并保存到桌面" : "打开区域录屏工具条（默认保存到桌面）", onClick: () => void openCaptureTool("record") },
     ],
   });
   const quickChatActions = {
@@ -523,17 +575,27 @@ export function PetWindow() {
   });
   return <main className={`pet-stage ${docked ? "pet-docked-stage" : dockEdge === "top" && panelOpen ? "pet-top-stage" : ""} ${reduced ? "pet-reduced" : ""}`} data-chat-open={chatVisible || undefined} data-docked={docked ? "true" : undefined} data-edge={docked ? dockEdge : undefined} style={{ "--pet-size": `${settings.size}px`, ...(petAppearances[appearance].sprite ? { "--pet-sprite-image": `url("${petAppearances[appearance].sprite}")` } : {}), "--pet-edge-shift": `${edgeShift}px` } as React.CSSProperties}>
     {chatStarted && <section ref={chatCard} hidden={!chatVisible} style={chatVisible ? { "--pet-chat-trace-split": `${chatTraceSplit}px`, "--pet-chat-main-width": chatTraceWidth === null ? undefined : `${chatTraceWidth}px` } as React.CSSProperties : { display: "none" }} className="modal-form-layout dialog-common-theme pet-floating-card pet-chat-card" data-page={chatPage} data-maximized={chatMaximized || undefined} data-trace-visible={chatVisible && settings.harnessTraceEnabled || undefined} role="dialog" aria-label={`与${petName}聊天`} onContextMenu={openChatMenu}>
-      <header className="pet-panel-titlebar" onPointerDown={dragPanel} title="拖动标题栏移动 · 右键打开菜单">
-        <strong><PetPortrait appearance={settings.appearance} pose="happy" /><span>{petName}</span></strong>
+      <header className="pet-panel-titlebar" onPointerDown={dragPanel} title="拖动标题栏移动">
+        <div className="pet-chat-title-identity">
+          <strong><PetPortrait appearance={settings.appearance} pose="happy" /><span>{petName}</span></strong>
+          {chatPage === "chat" && <>
+            <span className="pet-chat-title-sep" aria-hidden="true">/</span>
+            <div className="pet-chat-session-slot" ref={setSessionTriggerSlot} />
+          </>}
+        </div>
         <div className="pet-chat-title-tools">
-          <button type="button" aria-label="置顶窗口" title={chatPinned ? "取消置顶" : "置顶窗口"} aria-pressed={chatPinned} onClick={() => setChatPinned(value => !value)}>{chatPinned ? <Pin size={15} aria-hidden="true" /> : <PinOff size={15} aria-hidden="true" />}</button>
-          {chatPage === "chat" && <button type="button" aria-label="设置" title="设置" onClick={() => setChatPage("settings")}><Settings size={16} aria-hidden="true" /></button>}
-          <button type="button" aria-label="收起到桌宠" title="收起到桌宠" onClick={closePanel}><Minus size={16} aria-hidden="true" /></button>
+          {chatPage === "chat" && <>
+            <span className="pet-chat-new-slot" ref={setSessionNewSlot} />
+            <button type="button" aria-label="设置" title="设置" onClick={() => setChatPage("settings")}><Settings size={15} aria-hidden="true" /></button>
+            <span className="pet-chat-tools-divider" aria-hidden="true" />
+          </>}
+          <button type="button" aria-label="置顶窗口" title={chatPinned ? "取消置顶" : "置顶窗口"} aria-pressed={chatPinned} onClick={() => setChatPinned(value => !value)}>{chatPinned ? <Pin size={14} aria-hidden="true" /> : <PinOff size={14} aria-hidden="true" />}</button>
+          <button type="button" aria-label="收起到桌宠" title="收起到桌宠" onClick={closePanel}><Minus size={15} aria-hidden="true" /></button>
           <DialogHeaderActions expanded={chatMaximized} onExpandedChange={expanded => {
             setChatMaximized(expanded);
             if (!expanded && settings.harnessTraceEnabled) void client.save({ ...settings, harnessTraceEnabled: false }).catch(reason => setError(platformErrorMessage(reason, "无法关闭步骤面板")));
           }} resizeLabels={{ expand: "最大化窗口", restore: "还原窗口" }}>
-            <button type="button" className="pet-chat-close" aria-label="关闭" title="关闭（Esc）" onClick={() => { setChatPage("chat"); closePanel(); }}><X size={16} aria-hidden="true" /></button>
+            <button type="button" className="pet-chat-close" aria-label="关闭" title="关闭（Esc）" onClick={() => { setChatPage("chat"); closePanel(); }}><X size={15} aria-hidden="true" /></button>
           </DialogHeaderActions>
         </div>
       </header>
@@ -550,6 +612,7 @@ export function PetWindow() {
           try { await client.save(next); }
           catch (reason) { if (!settings.harnessTraceEnabled) setChatTraceWidth(null); throw reason; }
         }} page={chatPage} onPageChange={changeChatPage}
+        desktopSessionSlots={{ trigger: sessionTriggerSlot, newAction: sessionNewSlot }}
         skillsActions={<PetActionGroups groups={[companionActions, chatActions, ...desktopActions]} />}
         alerts={{ count: pending.length, page: <PetAlertsPage key={focusedAlert?.key ?? "alerts"} snapshot={snapshot} monitoring={settings.monitoring} initialAlert={focusedAlert} onSnapshotChange={setSnapshot} /> }}
         visible={chatVisible} historyVersion={historyVersion} clearingHistory={historyClearOpen} pendingVoice={pendingVoice[0]}
@@ -647,6 +710,7 @@ export function PetWindow() {
       </button>
       {pose === "spray" && !reduced && <div className={`pet-water ${direction < 0 ? "to-left" : ""}`} aria-hidden="true">{Array.from({ length: 7 },(_,i) => <i key={i} style={{ "--drop": i } as React.CSSProperties} />)}</div>}
       {petVoice.listening && <span className={`pet-voice-badge${petVoice.listeningError ? " pet-voice-badge-error" : ""}`} role="status" aria-label={petVoice.listeningError ? `语音监听异常：${petVoice.listeningError}` : `正在监听唤醒词：${settings.voice.wakeWord}`} title={`正在监听唤醒词“${settings.voice.wakeWord}”${petVoice.listeningError ? `（${petVoice.listeningError}）` : ""}`}><Mic size={12} aria-hidden="true" />{petVoice.listeningError ? "监听异常" : "监听中"}</span>}
+      {!petVoice.listening && recording && <span className="pet-voice-badge pet-voice-badge-error" role="status" aria-label="正在录屏中" title="正在录屏中，右键桌宠可停止"><Video size={12} aria-hidden="true" />录屏中</span>}
       {pending.length > 0 && <button className="pet-alert-badge" aria-label={`${pending.length}项待处理提醒`} onClick={() => openChatPage("alerts")}>{pending.length}</button>}
     </div>
     </>}

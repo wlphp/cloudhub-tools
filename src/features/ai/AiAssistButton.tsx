@@ -26,9 +26,9 @@ function Workbench({task,title="AI 辅助",current,onApply,onApplyItems,initialT
   const [model, setModel] = useState("");
   const profile=profiles.find(p=>p.id===profileId);
   useEffect(() => { setModel(profile?.model || ""); }, [profileId, profile?.model]);
-  const visionReady = profile?.visionStatus === "supported" && model === profile.model;
+  const visionReady = Boolean(profile && (profile.visionModels?.includes(model) || (model === profile.model && profile.visionStatus === "supported")));
   function addImage(file:File){
-    if(!visionReady){setError("当前模型不支持图片，请切换到已测试图像能力的模型。");return;}
+    if(!visionReady){setError("当前模型未开启视觉能力，请在模型供应商中开启。");return;}
     if(!["image/png","image/jpeg"].includes(file.type)){setError("请选择PNG或JPEG图片。");return;}
     setPendingImage(file);setImageEditor(true);setImage(null);setPreview(null);setReply(null);setError("");
   }
@@ -45,7 +45,7 @@ function Workbench({task,title="AI 辅助",current,onApply,onApplyItems,initialT
       setImageDropActive(inside&&payload.type!=="drop");
       if(payload.type!=="drop"||!inside)return;
       if(payload.paths.length!==1){setError("请一次拖入一张图片。");return;}
-      if(!visionReady){setError("当前模型不支持图片，请切换到已测试图像能力的模型。");return;}
+      if(!visionReady){setError("当前模型未开启视觉能力，请在模型供应商中开启。");return;}
       void aiClient.readImageFile(payload.paths[0]).then(async dataUrl=>{
         if(!/^data:image\/(png|jpeg);base64,/.test(dataUrl))throw new Error("请选择PNG或JPEG图片。");
         const blob=await(await fetch(dataUrl)).blob();
@@ -77,7 +77,7 @@ function Workbench({task,title="AI 辅助",current,onApply,onApplyItems,initialT
           <label htmlFor={composerId}>分析内容</label>
           <div className="ai-composer-tools">
             <span className="ai-composer-hint">支持粘贴或拖入截图</span>
-            <button type="button" disabled={busy||!visionReady} title={visionReady ? "选择PNG或JPEG图片" : "当前模型暂不支持图像识别"} onClick={()=>imageInput.current?.click()}><ImagePlus size={14} aria-hidden="true" />添加图片</button>
+            <button type="button" disabled={busy||!visionReady} title={visionReady ? "选择PNG或JPEG图片" : "当前模型未开启视觉能力"} onClick={()=>imageInput.current?.click()}><ImagePlus size={14} aria-hidden="true" />添加图片</button>
             <input ref={imageInput} className="ai-image-file-input" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-label="选择PNG或JPEG图片" onChange={event=>{const file=event.target.files?.[0];event.currentTarget.value="";if(file)addImage(file);}}/>
           </div>
         </div>

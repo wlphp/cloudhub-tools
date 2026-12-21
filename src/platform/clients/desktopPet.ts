@@ -74,7 +74,7 @@ export const defaultPetLife: PetLifeSettings = {
   ignoreHolidays: true, restDates: [], workDates: [], water: true, waterMinutes: 60, waterRoam: true, stretch: false, stretchMinutes: 90,
 };
 export const emptyPetLifeState: PetLifeState = { notices: [], weatherCheckedAt: 0, weatherAttemptAt: 0, weatherError: null, region: "", calendarYear: 0, calendarSupported: false };
-export interface PetChatService { id: string; name: string; model: string; models?: string[]; revision: number; supportsImages: boolean; supportsMimoSpeech: boolean }
+export interface PetChatService { id: string; name: string; model: string; models?: string[]; visionModels?: string[]; revision: number; supportsImages: boolean; supportsMimoSpeech: boolean }
 export interface PetChatAttachment { name: string; text: string }
 export interface PetChatMessage { role: "user" | "assistant"; text: string; image?: string; attachment?: PetChatAttachment }
 export interface PetChatSession {
@@ -178,6 +178,13 @@ export const desktopPetClient = {
   reveal: () => nativeOnly<void>("pet_move", { dx: 0, dy: 0, reset: false, remember: false, reveal: true }),
   open: (section: string, key?: string) => nativeOnly<void>("pet_open", { section, key: key ?? null }),
   computerAction: (action: PetComputerAction) => nativeOnly<void>("pet_computer_action", { action }),
+  openCaptureOverlay: (mode: "screenshot" | "record") => nativeOnly<void>("pet_capture_open", { mode }),
+  resizeCaptureBar: (x: number, y: number, width: number, height: number) => nativeOnly<void>("pet_capture_bar", { x, y, width, height }),
+  closeCaptureOverlay: () => nativeOnly<void>("pet_capture_close"),
+  takeScreenshot: (region?: PetCaptureRegion, copyOnly = false) => nativeOnly<PetScreenshotResult>("pet_take_screenshot", { region: region ?? null, copyOnly }),
+  startScreenRecording: (region?: PetCaptureRegion) => nativeOnly<PetScreenRecordStatus>("pet_screen_record_start", { region: region ?? null }),
+  stopScreenRecording: () => nativeOnly<PetScreenRecordResult>("pet_screen_record_stop"),
+  screenRecordStatus: () => nativeOnly<PetScreenRecordStatus>("pet_screen_record_status"),
   createDesktopFolders: (count: number) => nativeOnly<{ created: string[]; error: string | null }>("pet_create_desktop_folders", { count }),
   createDesktopHtml: (content: string) => nativeOnly<string>("pet_create_desktop_html", { content }),
   createDesktopWorkbook: () => nativeOnly<string>("pet_create_desktop_workbook"),
@@ -187,6 +194,31 @@ export const desktopPetClient = {
   ignore: (keys: string[], ignored = true) => nativeOnly<PetSnapshot>("pet_ignore", { keys, ignored }),
   clearSelected: (keys: string[]) => nativeOnly<PetSnapshot>("pet_clear_selected", { keys }),
 };
+export interface PetCaptureRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface PetScreenshotResult {
+  path: string;
+  fileName: string;
+  width: number;
+  height: number;
+  copied: boolean;
+}
+export interface PetScreenRecordStatus {
+  recording: boolean;
+  fileName?: string | null;
+  elapsedMs?: number | null;
+  backend?: string | null;
+}
+export interface PetScreenRecordResult {
+  path: string;
+  fileName: string;
+  durationMs: number;
+  backend: string;
+}
 export interface PetChatCall {
   id: string;
   startedAt: number;

@@ -27,7 +27,7 @@ impl Protocol {
 pub fn gemini_path(path: &str) -> Option<(&str, bool)> {
     let tail = path.strip_prefix("/v1beta/models/")?;
     let (model, method) = tail.split_once(':')?;
-    if !super::gateway::model_valid(model) {
+    if model.contains('/') || !super::gateway::model_valid(model) {
         return None;
     }
     match method {
@@ -49,7 +49,6 @@ fn text(value: &Value) -> Result<String, String> {
     }
     let parts = value
         .as_array()
-        .filter(|parts| parts.len() <= 100)
         .ok_or("仅支持文本和函数工具内容")?;
     let mut result = String::new();
     for part in parts {
@@ -164,7 +163,7 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
             }
             let messages = source["messages"]
                 .as_array()
-                .filter(|v| !v.is_empty() && v.len() <= 256)
+                .filter(|v| !v.is_empty())
                 .ok_or("messages 数量无效")?;
             for message in messages {
                 fields(message, &["role", "content"])?;
@@ -178,7 +177,6 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
                 }
                 let parts = message["content"]
                     .as_array()
-                    .filter(|v| v.len() <= 100)
                     .ok_or("消息内容无效")?;
                 for part in parts {
                     match part["type"].as_str() {
@@ -226,7 +224,6 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
             if let Some(tools) = source.get("tools") {
                 let tools = tools
                     .as_array()
-                    .filter(|v| v.len() <= 128)
                     .ok_or("工具数量无效")?;
                 let mut mapped = Vec::new();
                 for tool in tools {
@@ -274,7 +271,6 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
                 fields(system, &["role", "parts"])?;
                 let parts = system["parts"]
                     .as_array()
-                    .filter(|v| v.len() <= 100)
                     .ok_or("系统指令无效")?;
                 let mut instruction = String::new();
                 for part in parts {
@@ -333,7 +329,7 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
             }
             let contents = source["contents"]
                 .as_array()
-                .filter(|v| !v.is_empty() && v.len() <= 256)
+                .filter(|v| !v.is_empty())
                 .ok_or("contents 数量无效")?;
             let mut pending: HashMap<String, VecDeque<String>> = HashMap::new();
             for content in contents {
@@ -345,7 +341,6 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
                 };
                 let parts = content["parts"]
                     .as_array()
-                    .filter(|v| v.len() <= 100)
                     .ok_or("parts 数量无效")?;
                 for part in parts {
                     fields(part, &["text", "functionCall", "functionResponse"])?;
@@ -400,13 +395,11 @@ pub fn normalize(path: &str, bytes: &[u8]) -> Result<(Value, bool), String> {
                 let mut mapped = Vec::new();
                 for tool in tools
                     .as_array()
-                    .filter(|v| v.len() <= 128)
                     .ok_or("工具数量无效")?
                 {
                     fields(tool, &["functionDeclarations"])?;
                     for declaration in tool["functionDeclarations"]
                         .as_array()
-                        .filter(|v| v.len() <= 128)
                         .ok_or("函数声明无效")?
                     {
                         fields(
@@ -470,10 +463,10 @@ pub fn valid_output(value: &Value) -> bool {
             item["type"] != "function_call"
                 || (item["call_id"]
                     .as_str()
-                    .is_some_and(|s| !s.is_empty() && s.len() <= 256)
+                    .is_some_and(|s| !s.is_empty())
                     && item["name"]
                         .as_str()
-                        .is_some_and(|s| !s.is_empty() && s.len() <= 128)
+                        .is_some_and(|s| !s.is_empty())
                     && item["arguments"]
                         .as_str()
                         .and_then(|s| serde_json::from_str::<Value>(s).ok())

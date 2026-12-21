@@ -38,7 +38,10 @@ export function PetChatModelDialog({ services, current, currentModel, busy, onAp
         setModel(services.find(service => service.id === event.target.value)?.model ?? "");
       }}>{services.map(service => <option value={service.id} key={service.id}>{service.name}</option>)}</select></label>
       <label>模型<select value={modelToApply ?? ""} onChange={event => setModel(event.target.value)}>
-        {models.map(name => <option value={name} key={name}>{name}</option>)}
+        {models.map(name => {
+          const hasVision = Boolean(channel.visionModels?.includes(name) || (name === channel.model && channel.supportsImages));
+          return <option value={name} key={name}>{name}{hasVision ? " · 视觉" : ""}</option>;
+        })}
       </select></label>
     </div> : <p>还没有启用的聊天渠道，请先在 AI 设置中配置。</p>}
   </Dialog>;

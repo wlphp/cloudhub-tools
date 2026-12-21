@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Bell, Box, ChevronRight, History, Info, LayoutGrid, MessageCircle, Mic, Paperclip, Terminal, AudioLines } from "lucide-react";
+import { ArrowLeft, Bell, Box, ChevronRight, History, Info, LayoutGrid, MessageCircle, Mic, Paperclip, RefreshCw, ShieldCheck, Terminal, AudioLines } from "lucide-react";
 import { version } from "../../../package.json";
 import { platformErrorMessage } from "../../platform/api";
 import { desktopPetClient as client, type PetSettings, type PetSpeechPreset } from "../../platform/clients/desktopPet";
@@ -182,7 +182,7 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
       </article>
       <article className="pet-chat-settings-group">
         <h2><Paperclip size={18} aria-hidden="true" />图片聊天</h2>
-        <div className="pet-chat-skill-row"><span>{supportsImages ? "在聊天中选择、粘贴或拖入图片" : "在 AI 设置中测试所选服务的图像能力"}</span>
+        <div className="pet-chat-skill-row"><span>{supportsImages ? "在聊天中选择、粘贴或拖入图片" : "在模型供应商中为当前模型开启视觉能力"}</span>
           <button type="button" className="pet-chat-pill" onClick={() => supportsImages ? onPageChange("chat") : mobile ? onManageAi() : open("settings")}>{supportsImages ? "去聊天" : "去设置"}</button>
         </div>
       </article>
@@ -197,11 +197,79 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
       </article>
       </>}
     </div>}
-    {page === "about" && <>
-      <div className="pet-chat-settings-group">
-        <div className="pet-chat-about-version"><strong>当前版本　{version}</strong><button type="button" className="pet-chat-pill" onClick={onOpenAbout ?? (() => open("about"))}>查看更新</button></div>
-      </div>
-      <p className="pet-chat-about-caption">云枢工具箱 · {mobile ? "小小驼" : "桌面陪伴"}</p>
-    </>}
+    {page === "about" && <div className="pet-chat-about">
+      <section className="pet-chat-about-hero" aria-label="桌宠信息">
+        <div className="pet-chat-about-avatar">
+          <PetPortrait appearance={settings.appearance} pose="happy" />
+        </div>
+        <div className="pet-chat-about-title">
+          <strong>{name}</strong>
+          <span className="pet-chat-about-badge">v{version}</span>
+        </div>
+        <p className="pet-chat-about-sub">云枢工具箱 · {mobile ? "移动端助手" : "桌面陪伴"}</p>
+        <div className="pet-chat-about-actions">
+          <button type="button" className="pet-chat-about-primary" onClick={onOpenAbout ?? (() => open("about"))}>
+            <RefreshCw size={13} aria-hidden="true" />
+            <span>查看更新</span>
+          </button>
+          <button type="button" className="pet-chat-about-secondary" onClick={() => onPageChange("skills")}>
+            <Box size={13} aria-hidden="true" />
+            <span>{mobile ? "云枢技能" : "本机技能"}</span>
+          </button>
+        </div>
+      </section>
+
+      <section className="pet-chat-settings-section">
+        <h2>版本与运行</h2>
+        <div className="pet-chat-settings-group pet-chat-about-meta">
+          <div className="pet-chat-about-row"><span>当前版本</span><strong>v{version}</strong></div>
+          <div className="pet-chat-about-row"><span>当前形象</span><strong>{name}</strong></div>
+          <div className="pet-chat-about-row"><span>所属产品</span><strong>云枢工具箱</strong></div>
+          <div className="pet-chat-about-row"><span>运行环境</span><strong>{mobile ? (preview ? "H5 调试预览" : "移动端客户端") : "桌面客户端"}</strong></div>
+        </div>
+      </section>
+
+      <section className="pet-chat-settings-section">
+        <h2>核心能力</h2>
+        <div className="pet-chat-about-grid">
+          <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("chat")}>
+            <span className="pet-chat-about-icon"><MessageCircle size={15} aria-hidden="true" /></span>
+            <strong>对话问答</strong>
+            <small>多轮会话与流式回复</small>
+          </button>
+          <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("skills")}>
+            <span className="pet-chat-about-icon"><Box size={15} aria-hidden="true" /></span>
+            <strong>{mobile ? "云枢技能" : "本机技能"}</strong>
+            <small>资产查询与快捷指令</small>
+          </button>
+          <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("alerts")}>
+            <span className="pet-chat-about-icon"><Bell size={15} aria-hidden="true" /></span>
+            <strong>提醒监控</strong>
+            <small>{alerts.count > 0 ? `${alerts.count} 项待处理` : "状态与异常提醒"}</small>
+          </button>
+          <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("general")}>
+            <span className="pet-chat-about-icon"><Mic size={15} aria-hidden="true" /></span>
+            <strong>语音陪伴</strong>
+            <small>唤醒、识别与播报</small>
+          </button>
+        </div>
+      </section>
+
+      <section className="pet-chat-settings-section">
+        <h2>快捷入口</h2>
+        <div className="pet-chat-settings-group">
+          <button type="button" onClick={() => onPageChange("records")}><History size={17} aria-hidden="true" />调用记录<ChevronRight size={15} aria-hidden="true" /></button>
+          <button type="button" onClick={() => onPageChange("general")}><LayoutGrid size={17} aria-hidden="true" />通用设置<ChevronRight size={15} aria-hidden="true" /></button>
+          {!mobile && <button type="button" onClick={() => open("petSettings")}><Terminal size={17} aria-hidden="true" />高级设置<ChevronRight size={15} aria-hidden="true" /></button>}
+        </div>
+      </section>
+
+      <details className="pet-chat-about-details">
+        <summary><ShieldCheck size={14} aria-hidden="true" /><span>数据与隐私说明</span><ChevronRight size={14} aria-hidden="true" /></summary>
+        <p>聊天记录与偏好保存在本机隔离存储中；调用第三方模型或云端语音服务时，仅发送本次对话所需内容。涉及关机、重启等敏感操作前均会请求确认。</p>
+      </details>
+
+      <p className="pet-chat-about-caption">云枢工具箱 · CloudHub Tools</p>
+    </div>}
   </div>;
 }

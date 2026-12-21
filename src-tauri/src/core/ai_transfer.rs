@@ -169,7 +169,7 @@ pub(crate) fn import_into_with(conn: &Connection, payload: &Payload, ids: &[Stri
         let revision = chrono::Utc::now().timestamp_millis();
         conn.execute("INSERT INTO ai_profiles(id,name,protocol,base_url,model,key_ciphertext,enabled,is_default,timeout_seconds,max_output_tokens,allow_loopback_http,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![id,name,p.protocol,p.base_url,p.model,cipher,restore && p.enabled,restore && p.is_default,p.timeout_seconds,p.max_output_tokens,p.allow_loopback_http,revision]).map_err(|_|"导入AI配置失败，未写入任何配置")?;
         let models = ai::normalize_models(&p.base_url, &p.protocol, &p.model, &p.models, p.allow_loopback_http)?;
-        conn.execute("UPDATE ai_profiles SET models_json=?2 WHERE id=?1", params![id, serde_json::to_string(&models).map_err(|_| "模型配置无效")?]).map_err(|_| "导入AI配置失败，未写入任何配置")?;
+        conn.execute("UPDATE ai_profiles SET models_json=?2,vision_models_json=?3 WHERE id=?1", params![id, serde_json::to_string(&models).map_err(|_| "模型配置无效")?, serde_json::to_string(&p.vision_models.iter().filter(|m| models.contains(m)).cloned().collect::<Vec<_>>()).map_err(|_| "视觉能力配置无效")?]).map_err(|_| "导入AI配置失败，未写入任何配置")?;
         if restore && p.vision_status != "unknown" {
             conn.execute("INSERT INTO ai_capabilities(profile_id,config_revision,vision_status,checked_at) VALUES(?1,?2,?3,?2)", params![id,revision,p.vision_status]).map_err(|_| "导入AI配置失败，未写入任何配置")?;
         }
@@ -188,6 +188,7 @@ mod tests {
                 base_url: "https://example.test".into(),
                 model: "fixture".into(),
                 models: vec!["fixture".into(), "fixture-other".into()],
+                vision_models: vec![],
                 enabled: true,
                 is_default: true,
                 timeout_seconds: 60,

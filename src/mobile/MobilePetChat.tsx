@@ -36,7 +36,7 @@ const previewApi: typeof desktopPetClient = {
   ...desktopPetClient,
   open: manageAi,
   async chatServices() {
-    return [{ id: "preview", name: "H5 调试", model: "预览模型", models: ["预览模型", "预览模型 2"], revision: 0, supportsImages: true, supportsMimoSpeech: true }];
+    return [{ id: "preview", name: "H5 调试", model: "预览模型", models: ["预览模型", "预览模型 2"], visionModels: ["预览模型"], revision: 0, supportsImages: true, supportsMimoSpeech: true }];
   },
   async chatSessions() { return [...previewSessions]; },
   async createChatSession(title) {

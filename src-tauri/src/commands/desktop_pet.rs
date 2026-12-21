@@ -21,6 +21,8 @@ mod docking;
 #[cfg(desktop)]
 mod computer;
 #[cfg(desktop)]
+mod capture;
+#[cfg(desktop)]
 mod shell;
 #[cfg(desktop)]
 mod voice;
@@ -50,6 +52,7 @@ const LEGACY_HISTORY: &str = "desktop-pet-alerts-v1";
 const POSITION: &str = "desktop-pet-position-v1";
 const LABEL: &str = "desktop-pet";
 const NOTICE_LABEL: &str = "desktop-pet-alert";
+const CAPTURE_LABEL: &str = "desktop-pet-capture";
 fn default_enabled() -> bool { true }
 fn migrate_product_switches(mut value: Value) -> Value {
     if let Some(object) = value.as_object_mut() {
@@ -492,7 +495,7 @@ fn save_json<T: Serialize>(key: &str, value: &T) -> Result<(), String> {
     )
 }
 fn caller(window: &tauri::WebviewWindow) -> Result<(), String> {
-    if ["main", LABEL, NOTICE_LABEL].contains(&window.label()) {
+    if ["main", LABEL, NOTICE_LABEL, CAPTURE_LABEL].contains(&window.label()) {
         Ok(())
     } else {
         Err("此窗口不支持桌宠操作".into())
@@ -518,7 +521,7 @@ pub fn restricted<R: tauri::Runtime>(
             }
             return environment_handler(invoke);
         }
-        if [LABEL, NOTICE_LABEL].contains(&invoke.message.webview_ref().label())
+        if [LABEL, NOTICE_LABEL, CAPTURE_LABEL].contains(&invoke.message.webview_ref().label())
             && ![
                 "pet_settings",
                 "pet_snapshot",
@@ -530,6 +533,13 @@ pub fn restricted<R: tauri::Runtime>(
                 "pet_move",
                 "pet_open",
                 "pet_computer_action",
+                "pet_capture_open",
+                "pet_capture_bar",
+                "pet_capture_close",
+                "pet_take_screenshot",
+                "pet_screen_record_start",
+                "pet_screen_record_stop",
+                "pet_screen_record_status",
                 "pet_create_desktop_folders",
                 "pet_create_desktop_html",
                 "pet_create_desktop_workbook",
@@ -666,6 +676,179 @@ pub async fn pet_computer_action(window: tauri::WebviewWindow, app: tauri::AppHa
     activity::record(&app, activity::Kind::Operation, started, title,
         if result.is_ok() { "成功" } else { "失败" }, result.as_ref().err().map(String::as_str));
     result.map_err(Into::into)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pet_capture_open(window: tauri::WebviewWindow, app: tauri::AppHandle, mode: String) -> PlatformResult<()> {
+    if window.label() != LABEL { return Err("截屏与录屏工具仅允许从桌宠窗口打开".into()); }
+    let mode_norm = if mode == "record" { "record" } else { "screenshot" };
+    if let Some(existing) = app.get_webview_window(CAPTURE_LABEL) {
+        let _ = existing.close();
+    }
+    #[cfg(target_os = "windows")]
+    let (vx, vy, vw, vh) = capture::virtual_screen_bounds();
+    #[cfg(not(target_os = "windows"))]
+    let (vx, vy, vw, vh) = (0i32, 0i32, 1920i32, 1080i32);
+
+    let url = format!("index.html?desktopPetCapture=1&mode={mode_norm}");
+    let w = tauri::WebviewWindowBuilder::new(
+        &app,
+        CAPTURE_LABEL,
+        tauri::WebviewUrl::App(url.into()),
+    )
+    .title("CloudHub 屏幕工具")
+    .transparent(true)
+    .decorations(false)
+    .resizable(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .shadow(false)
+    .visible(false)
+    .build()
+    .map_err(|_| "无法打开屏幕选择遮罩窗口")?;
+
+    let _ = w.set_position(tauri::PhysicalPosition::new(vx, vy));
+    let _ = w.set_size(tauri::PhysicalSize::new(vw.max(1) as u32, vh.max(1) as u32));
+    let _ = w.show();
+    let _ = w.set_focus();
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pet_capture_bar(window: tauri::WebviewWindow, app: tauri::AppHandle, x: i32, y: i32, width: u32, height: u32) -> PlatformResult<()> {
+    if ![LABEL, CAPTURE_LABEL].contains(&window.label()) {
+        return Err("无权调整屏幕工具条位置".into());
+    }
+    if let Some(w) = app.get_webview_window(CAPTURE_LABEL) {
+        let _ = w.set_size(tauri::LogicalSize::new(width.max(160) as f64, height.max(40) as f64));
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        let _ = w.show();
+    }
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pet_capture_close(window: tauri::WebviewWindow, app: tauri::AppHandle) -> PlatformResult<()> {
+    if ![LABEL, CAPTURE_LABEL].contains(&window.label()) {
+        return Err("无权关闭屏幕工具窗口".into());
+    }
+    if let Some(w) = app.get_webview_window(CAPTURE_LABEL) {
+        let _ = w.close();
+    }
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pet_take_screenshot(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    region: Option<capture::CaptureRegion>,
+    copy_only: Option<bool>,
+) -> PlatformResult<capture::ScreenshotResult> {
+    if ![LABEL, CAPTURE_LABEL].contains(&window.label()) {
+        return Err("快捷截图仅允许从桌宠或截图工具窗口执行".into());
+    }
+    if let Some(w) = app.get_webview_window(CAPTURE_LABEL) {
+        let _ = w.hide();
+        tokio::time::sleep(Duration::from_millis(110)).await;
+    }
+    let copy_only = copy_only.unwrap_or(false);
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(move || capture::take_screenshot(region, copy_only))
+        .await
+        .map_err(|_| "快捷截图执行失败".to_string())
+        .and_then(|result| result);
+    if let Some(w) = app.get_webview_window(CAPTURE_LABEL) {
+        let _ = w.close();
+    }
+    match &result {
+        Ok(item) => {
+            let notice = if copy_only {
+                "已复制截图到剪贴板".to_string()
+            } else if item.copied {
+                format!("已保存截图到桌面并复制：{}", item.file_name)
+            } else {
+                format!("已保存截图到桌面：{}", item.file_name)
+            };
+            let _ = app.emit_to(LABEL, "pet-capture-notice", &notice);
+            activity::record(
+                &app,
+                activity::Kind::Operation,
+                started,
+                if copy_only { "复制区域截图" } else { "桌面截图" },
+                "成功",
+                Some(if copy_only { "已复制到剪贴板" } else { &item.file_name }),
+            );
+        }
+        Err(error) => {
+            activity::record(&app, activity::Kind::Operation, started, "桌面截图", "失败", Some(error));
+        }
+    }
+    result.map_err(Into::into)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pet_screen_record_start(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    region: Option<capture::CaptureRegion>,
+) -> PlatformResult<capture::ScreenRecordStatus> {
+    if ![LABEL, CAPTURE_LABEL].contains(&window.label()) {
+        return Err("快捷录屏仅允许从桌宠或录屏工具窗口执行".into());
+    }
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(move || capture::start_screen_recording(region))
+        .await
+        .map_err(|_| "启动录屏失败".to_string())
+        .and_then(|result| result);
+    match &result {
+        Ok(status) => {
+            let _ = app.emit_to(LABEL, "pet-record-state", status);
+            activity::record(&app, activity::Kind::Operation, started, "开始录屏", "成功", status.file_name.as_deref());
+        }
+        Err(error) => activity::record(&app, activity::Kind::Operation, started, "开始录屏", "失败", Some(error)),
+    }
+    result.map_err(Into::into)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn pet_screen_record_stop(window: tauri::WebviewWindow, app: tauri::AppHandle) -> PlatformResult<capture::ScreenRecordResult> {
+    if ![LABEL, CAPTURE_LABEL].contains(&window.label()) {
+        return Err("快捷录屏仅允许从桌宠或录屏工具窗口执行".into());
+    }
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(capture::stop_screen_recording)
+        .await
+        .map_err(|_| "停止录屏失败".to_string())
+        .and_then(|result| result);
+    if let Some(w) = app.get_webview_window(CAPTURE_LABEL) {
+        let _ = w.close();
+    }
+    let _ = app.emit_to(LABEL, "pet-record-state", capture::screen_record_status());
+    match &result {
+        Ok(item) => {
+            let notice = format!("已保存录屏到桌面：{}", item.file_name);
+            let _ = app.emit_to(LABEL, "pet-capture-notice", &notice);
+            activity::record(&app, activity::Kind::Operation, started, "停止录屏", "成功", Some(&item.file_name));
+        }
+        Err(error) => activity::record(&app, activity::Kind::Operation, started, "停止录屏", "失败", Some(error)),
+    }
+    result.map_err(Into::into)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub fn pet_screen_record_status(window: tauri::WebviewWindow) -> PlatformResult<capture::ScreenRecordStatus> {
+    if ![LABEL, CAPTURE_LABEL].contains(&window.label()) {
+        return Err("录屏状态仅允许从桌宠窗口查询".into());
+    }
+    Ok(capture::screen_record_status())
 }
 
 #[cfg(desktop)]
@@ -888,6 +1071,8 @@ pub struct ChatService {
     name: String,
     model: String,
     models: Vec<String>,
+    #[serde(default)]
+    vision_models: Vec<String>,
     revision: i64,
     supports_images: bool,
     supports_mimo_speech: bool,
@@ -915,7 +1100,12 @@ pub fn pet_chat_services(window: tauri::WebviewWindow) -> PlatformResult<Vec<Cha
             let supports_mimo_speech = voice::mimo_profile_available(&p);
             #[cfg(mobile)]
             let supports_mimo_speech = p.enabled && p.has_key && crate::core::pet_speech::mimo_endpoint(&p.base_url).is_some();
-            ChatService { id: p.id, name: p.name, model: p.model, models: p.models, revision: p.updated_at, supports_images: p.vision_status == "supported", supports_mimo_speech }
+            let supports_images = p.supports_vision(&p.model);
+            let mut vision_models = p.vision_models;
+            if supports_images && !vision_models.contains(&p.model) {
+                vision_models.push(p.model.clone());
+            }
+            ChatService { id: p.id, name: p.name, model: p.model, models: p.models, vision_models, revision: p.updated_at, supports_images, supports_mimo_speech }
         }).collect())
 }
 #[cfg(desktop)]
@@ -951,7 +1141,7 @@ pub async fn pet_chat_read_document_bytes(window: tauri::WebviewWindow, name: St
 }
 fn chat_image_allowed(status: &str, reviewed: bool) -> Result<(), String> {
     if status != "supported" || !reviewed {
-        return Err("请先完成图像能力测试并确认截图已裁剪遮挡".into());
+        return Err("当前模型未开启视觉能力，或尚未确认截图已裁剪遮挡".into());
     }
     Ok(())
 }
@@ -1113,8 +1303,8 @@ pub async fn pet_chat_stream(
     if limit_response { profile.max_output_tokens = profile.max_output_tokens.min(1024); }
     if let Some(model) = model.filter(|model| *model != profile.model) {
         if !profile.models.contains(&model) { return Err("所选模型不在这个渠道的已配置模型中。".into()); }
+        profile.vision_status = if profile.vision_models.contains(&model) { "supported".into() } else { "unknown".into() };
         profile.model = model;
-        profile.vision_status = "unknown".into();
     }
     if let Some(attachment) = &attachment {
         if attachment.name.chars().count() > 180 || attachment.name.chars().any(char::is_control)
@@ -1170,7 +1360,7 @@ pub async fn pet_chat_stream(
         ..crate::core::pet_agent::AgentConfig::default()
     };
     let image = if let Some(image) = image {
-        chat_image_allowed(&profile.vision_status, image.reviewed)?;
+        chat_image_allowed(if profile.supports_vision(&profile.model) { "supported" } else { "unknown" }, image.reviewed)?;
         Some(tauri::async_runtime::spawn_blocking(move || crate::core::ai_images::normalize(&image.data_url))
             .await.map_err(|_| "处理截图失败".to_string())??)
     } else { None };

@@ -874,6 +874,16 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   font-size: 12.5px;
 }
 
+.mobile-pet-chat.pet-stage .pet-chat-card .pet-chat-about-actions button {
+  min-height: 44px;
+  height: 44px;
+  padding: 0 18px;
+  font-size: 13.5px;
+}
+.mobile-pet-chat .pet-chat-about-details summary {
+  min-height: 44px;
+}
+
 @media (max-height: 480px) {
   .mobile-pet-chat .pet-chat-trace-panel { max-height: 22%; }
   .mobile-pet-chat .pet-chat-composer textarea { height: 40px; }

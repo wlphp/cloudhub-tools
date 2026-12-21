@@ -303,12 +303,12 @@ body:has(.mobile-shell) .flow-mobile-card .flow-row-actions button { display: in
 .flow-detail-toolbar .ai-log-hint summary{padding:4px 8px;border-radius:5px;color:var(--jb-muted);font-size:11px;cursor:pointer;user-select:none}
 .flow-detail-toolbar .ai-log-hint summary:hover{background:var(--jb-surface-2);color:var(--jb-text)}
 .flow-detail-toolbar .ai-log-hint small{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:min(320px,72vw);padding:9px 11px;border:1px solid var(--jb-border-strong);border-radius:7px;background:var(--jb-surface);color:var(--jb-muted);line-height:1.55;box-shadow:0 10px 26px color-mix(in srgb,#000 18%,transparent)}
-.flow-details-dialog .flow-details-content{flex:1 1 auto;min-height:0;overflow:auto}
+.flow-details-dialog .flow-details-content{flex:1 1 auto;min-height:0;overflow:auto;background:var(--jb-bg)}
 .flow-details-dialog .flow-details-content.history{overflow:hidden}
-.flow-details-dialog .flow-details-content.history>.flow-modal-run-detail{min-width:0;min-height:100%;overflow:auto}
+.flow-details-dialog .flow-details-content.history>.flow-modal-run-detail{width:auto;min-width:0;min-height:100%;overflow:auto}
 .flow-details-dialog .flow-history-list{background:var(--jb-surface);border-right:1px solid var(--jb-border)}
-.flow-details-dialog .flow-modal-run-detail{display:block;min-height:100%;padding:0;overflow:visible;background-color:var(--jb-bg);background-image:radial-gradient(color-mix(in srgb,var(--jb-muted) 22%,transparent) 1px,transparent 1px);background-size:18px 18px}
-.flow-details-dialog .flow-stage-lanes{display:flex;align-items:flex-start;gap:0;width:max-content;min-width:100%;min-height:430px;padding:24px 24px 28px;overflow:visible;background:transparent}
+.flow-details-dialog .flow-modal-run-detail{display:flex;flex-direction:column;width:max-content;min-width:100%;min-height:100%;padding:0;overflow:visible;background:var(--jb-bg)}
+.flow-details-dialog .flow-stage-lanes{display:flex;flex:1 0 auto;align-items:flex-start;gap:0;width:max-content;min-width:100%;min-height:430px;padding:24px 24px 28px;overflow:visible;background-color:var(--jb-bg);background-image:radial-gradient(color-mix(in srgb,var(--jb-muted) 22%,transparent) 1px,transparent 1px);background-size:18px 18px}
 .flow-details-dialog .flow-stage-lane{position:relative;display:flex;flex-direction:column;flex:1 0 270px;max-width:380px;min-height:0;padding:0 24px 0 0;border-right:0}
 .flow-details-dialog .flow-stage-lane:last-child{padding-right:0}
 .flow-details-dialog .flow-run-origin{align-self:auto;gap:0;border-right:0;background:transparent;overflow:visible}

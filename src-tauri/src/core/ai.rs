@@ -1381,6 +1381,7 @@ mod tests {
             base_url: "https://example.test".into(),
             model: "fixture".into(),
             models: vec![],
+            vision_models: vec![],
             enabled: true,
             is_default: true,
             timeout_seconds: 5,

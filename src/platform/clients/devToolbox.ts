@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { invokeOrWeb, jsonRequest } from "./base";
+import { invokeOrWeb, jsonRequest, nativeOnly } from "./base";
 
 export type DevToolboxAesAlgorithm = "aes-128-cbc" | "aes-192-cbc" | "aes-256-cbc";
 export type DevToolboxKeyEncoding = "hex" | "utf8";
@@ -436,6 +436,10 @@ export function checkDevToolboxTlsCert(payload: { domain: string; port?: number 
     payload,
     { path: "/api/dev-toolbox-tls-cert", init: jsonRequest("POST", payload) },
   );
+}
+
+export function readDevToolboxClipboardImage() {
+  return nativeOnly<string | null>("dev_toolbox_read_clipboard_image");
 }
 
 export function verifyDevToolboxPepperArgon2Hash(payload: {

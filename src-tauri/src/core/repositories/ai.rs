@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 pub const CAPABILITIES_SCHEMA:&str="CREATE TABLE IF NOT EXISTS ai_capabilities(profile_id TEXT PRIMARY KEY REFERENCES ai_profiles(id) ON DELETE CASCADE,config_revision INTEGER NOT NULL,vision_status TEXT NOT NULL CHECK(vision_status IN ('supported','unsupported')),checked_at INTEGER NOT NULL);";
-pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ai_profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL,protocol TEXT NOT NULL,base_url TEXT NOT NULL,model TEXT NOT NULL,models_json TEXT NOT NULL DEFAULT '[]',key_ciphertext TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,is_default INTEGER NOT NULL DEFAULT 0,timeout_seconds INTEGER NOT NULL DEFAULT 60,max_output_tokens INTEGER NOT NULL DEFAULT 2048,allow_loopback_http INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS ai_one_default ON ai_profiles(is_default) WHERE is_default=1; CREATE TABLE IF NOT EXISTS ai_capabilities(profile_id TEXT PRIMARY KEY REFERENCES ai_profiles(id) ON DELETE CASCADE,config_revision INTEGER NOT NULL,vision_status TEXT NOT NULL CHECK(vision_status IN ('supported','unsupported')),checked_at INTEGER NOT NULL);";
+pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS ai_profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL,protocol TEXT NOT NULL,base_url TEXT NOT NULL,model TEXT NOT NULL,models_json TEXT NOT NULL DEFAULT '[]',vision_models_json TEXT NOT NULL DEFAULT '[]',key_ciphertext TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,is_default INTEGER NOT NULL DEFAULT 0,timeout_seconds INTEGER NOT NULL DEFAULT 60,max_output_tokens INTEGER NOT NULL DEFAULT 2048,allow_loopback_http INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS ai_one_default ON ai_profiles(is_default) WHERE is_default=1; CREATE TABLE IF NOT EXISTS ai_capabilities(profile_id TEXT PRIMARY KEY REFERENCES ai_profiles(id) ON DELETE CASCADE,config_revision INTEGER NOT NULL,vision_status TEXT NOT NULL CHECK(vision_status IN ('supported','unsupported')),checked_at INTEGER NOT NULL);";
 fn unknown_vision() -> String {
     "unknown".into()
 }
@@ -19,6 +19,8 @@ pub struct Profile {
     pub model: String,
     #[serde(default)]
     pub models: Vec<String>,
+    #[serde(default)]
+    pub vision_models: Vec<String>,
     pub enabled: bool,
     pub is_default: bool,
     pub timeout_seconds: u64,
@@ -31,6 +33,13 @@ pub struct Profile {
     pub vision_status: String,
 }
 
+impl Profile {
+    pub fn supports_vision(&self, model: &str) -> bool {
+        self.vision_models.iter().any(|item| item == model)
+            || (model == self.model && self.vision_status == "supported")
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SaveProfile {
@@ -41,6 +50,8 @@ pub struct SaveProfile {
     pub model: String,
     #[serde(default)]
     pub models: Vec<String>,
+    #[serde(default)]
+    pub vision_models: Vec<String>,
     pub api_key: Option<String>,
     pub enabled: bool,
     pub is_default: bool,
@@ -66,11 +77,13 @@ fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Profile> {
         vision_status: row.get(12)?,
         models: serde_json::from_str(&row.get::<_, String>(13)?)
             .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        vision_models: serde_json::from_str(&row.get::<_, String>(14)?)
+            .unwrap_or_default(),
     })
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<Profile>, String> {
-    let mut statement=conn.prepare("SELECT id,name,protocol,base_url,model,enabled,is_default,timeout_seconds,max_output_tokens,allow_loopback_http,length(key_ciphertext)>0,updated_at,COALESCE((SELECT CASE WHEN config_revision=ai_profiles.updated_at THEN vision_status ELSE 'unknown' END FROM ai_capabilities WHERE profile_id=ai_profiles.id),'unknown'),models_json FROM ai_profiles ORDER BY is_default DESC,updated_at DESC").map_err(|_|"读取AI配置失败")?;
+    let mut statement=conn.prepare("SELECT id,name,protocol,base_url,model,enabled,is_default,timeout_seconds,max_output_tokens,allow_loopback_http,length(key_ciphertext)>0,updated_at,COALESCE((SELECT CASE WHEN config_revision=ai_profiles.updated_at THEN vision_status ELSE 'unknown' END FROM ai_capabilities WHERE profile_id=ai_profiles.id),'unknown'),models_json,vision_models_json FROM ai_profiles ORDER BY is_default DESC,updated_at DESC").map_err(|_|"读取AI配置失败")?;
     let result = statement
         .query_map([], row)
         .map_err(|_| "读取AI配置失败")?
@@ -169,6 +182,14 @@ fn save_with_encrypt(
         &input.models,
         input.allow_loopback_http,
     )?;
+    let mut vision_models: Vec<String> = Vec::new();
+    for model in input.vision_models {
+        let trimmed = model.trim().to_string();
+        if !trimmed.is_empty() && input.models.contains(&trimmed) && !vision_models.contains(&trimmed) {
+            vision_models.push(trimmed);
+        }
+    }
+    input.vision_models = vision_models;
     let supplied = Zeroizing::new(input.api_key.take().unwrap_or_default());
     if supplied.len() > 4096 || supplied.chars().any(char::is_control) {
         return Err("AI密钥格式无效".into());
@@ -223,10 +244,11 @@ fn save_with_encrypt(
     }
     tx.execute("INSERT INTO ai_profiles(id,name,protocol,base_url,model,key_ciphertext,enabled,is_default,timeout_seconds,max_output_tokens,allow_loopback_http,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) ON CONFLICT(id) DO UPDATE SET name=excluded.name,protocol=excluded.protocol,base_url=excluded.base_url,model=excluded.model,key_ciphertext=excluded.key_ciphertext,enabled=excluded.enabled,is_default=excluded.is_default,timeout_seconds=excluded.timeout_seconds,max_output_tokens=excluded.max_output_tokens,allow_loopback_http=excluded.allow_loopback_http,updated_at=excluded.updated_at",params![id,input.name,input.protocol,input.base_url,input.model,cipher,input.enabled,is_default,input.timeout_seconds,input.max_output_tokens,input.allow_loopback_http,chrono::Utc::now().timestamp_millis()]).map_err(|_|"保存AI配置失败")?;
     tx.execute(
-        "UPDATE ai_profiles SET models_json=?2 WHERE id=?1",
+        "UPDATE ai_profiles SET models_json=?2,vision_models_json=?3 WHERE id=?1",
         params![
             id,
-            serde_json::to_string(&input.models).map_err(|_| "模型配置无效")?
+            serde_json::to_string(&input.models).map_err(|_| "模型配置无效")?,
+            serde_json::to_string(&input.vision_models).map_err(|_| "视觉能力配置无效")?
         ],
     )
     .map_err(|_| "保存AI配置失败")?;
@@ -252,6 +274,25 @@ pub fn record_vision(
     let changed=conn.execute("INSERT INTO ai_capabilities(profile_id,config_revision,vision_status,checked_at) SELECT id,updated_at,?3,?4 FROM ai_profiles WHERE id=?1 AND updated_at=?2 AND enabled=1 ON CONFLICT(profile_id) DO UPDATE SET config_revision=excluded.config_revision,vision_status=excluded.vision_status,checked_at=excluded.checked_at",params![id,revision,if supported{"supported"}else{"unsupported"},chrono::Utc::now().timestamp_millis()]).map_err(|_|"保存图像测试结果失败")?;
     if changed != 1 {
         return Err("AI配置已变更，请关闭辅助面板后重新打开".into());
+    }
+    if supported {
+        let (model, raw_vision): (String, String) = conn
+            .query_row(
+                "SELECT model, vision_models_json FROM ai_profiles WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|_| "读取AI配置失败")?;
+        let mut vision_models: Vec<String> = serde_json::from_str(&raw_vision).unwrap_or_default();
+        if !vision_models.contains(&model) {
+            vision_models.push(model);
+            let encoded = serde_json::to_string(&vision_models).map_err(|_| "视觉能力配置无效")?;
+            conn.execute(
+                "UPDATE ai_profiles SET vision_models_json=?2 WHERE id=?1",
+                params![id, encoded],
+            )
+            .map_err(|_| "保存视觉能力状态失败")?;
+        }
     }
     list(conn)?
         .into_iter()
@@ -318,6 +359,7 @@ mod tests {
             base_url: base.into(),
             model: "fixture".into(),
             models: vec![],
+            vision_models: vec![],
             api_key: key,
             enabled: true,
             is_default: true,
@@ -451,6 +493,7 @@ mod tests {
                     base_url: "https://example.test".into(),
                     model: "fixture".into(),
                     models: vec![],
+                    vision_models: vec![],
                     api_key: Some("test-only-reopen-key".into()),
                     enabled: true,
                     is_default: true,
@@ -490,6 +533,7 @@ mod tests {
                     base_url: p.base_url,
                     model: p.model,
                     models: p.models,
+                    vision_models: p.vision_models,
                     api_key: None,
                     enabled: true,
                     is_default: true,
@@ -605,6 +649,7 @@ pub fn query_configuration(
             base_url: input.base_url,
             model: "catalog".into(),
             models: vec![],
+            vision_models: vec![],
             enabled: true,
             is_default: false,
             timeout_seconds: input.timeout_seconds,
