@@ -63,6 +63,7 @@ export const memberClient = {
   messages: (page = 1) => runningInTauri ? nativeOnly<MemberMessagePage>("member_messages", { page }) : previewRequest<MemberMessagePage>("messages", { page }),
   message: (id: number) => runningInTauri ? nativeOnly<MemberMessage>("member_message", { id }) : previewRequest<MemberMessage>("message", { id }),
   markAllMessagesRead: () => runningInTauri ? nativeOnly<number>("member_messages_read_all") : previewRequest<number>("messages_read_all"),
+  saveIdentityCardPng: (filename: string, dataUrl: string) => nativeOnly<string>("member_save_identity_card_png", { filename, dataUrl }),
   async logout() {
     if (runningInTauri) return nativeOnly<boolean>("member_logout");
     try { return await previewRequest<boolean>("logout"); }

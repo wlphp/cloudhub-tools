@@ -69,6 +69,7 @@
 .shared-dialog-backdrop .member-identity-desktop .mobile-identity-confetti.is-two{top:68px;right:19%;transform:rotate(35deg);background:#f5cc68}
 .shared-dialog-backdrop .member-identity-desktop .mobile-identity-confetti.is-three{top:150px;left:9%;transform:rotate(42deg);background:#f5cc68}
 .shared-dialog-backdrop .member-identity-desktop .mobile-identity-card-error{position:relative;z-index:1;margin:0;color:#ffaaa5;font-size:12px}
+.shared-dialog-backdrop .member-identity-desktop .mobile-identity-card-success{position:relative;z-index:1;max-width:100%;margin:0;color:#8ee6b7;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 @media(max-width:520px){.shared-dialog-backdrop .member-identity-desktop{width:calc(100vw - 48px);max-width:calc(100vw - 48px)}.shared-dialog-backdrop .member-identity-desktop .mobile-identity-card{min-height:360px;padding:78px 18px 20px}.shared-dialog-backdrop .member-identity-desktop .mobile-identity-brand{margin-top:24px}.shared-dialog-backdrop .member-identity-desktop .mobile-identity-card h3{font-size:24px}.shared-dialog-backdrop .member-identity-desktop .mobile-identity-card>p{font-size:14px}.shared-dialog-backdrop .member-identity-desktop .mobile-identity-save{min-height:56px;font-size:16px}}
 .member-login-history{min-width:0;border:1px solid var(--jb-border);border-radius:8px;overflow:hidden;background:var(--jb-surface)}
 .member-history-heading{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--jb-border)}

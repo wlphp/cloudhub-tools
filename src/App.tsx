@@ -356,6 +356,7 @@ function apiLogProxyLabel(requestParams: string): string {
 const cloudHubRepoUrl = "https://github.com/wlphp/cloudhub-tools";
 const cloudHubReleasesUrl = "https://github.com/wlphp/cloudhub-tools/releases";
 const baotaOfficialUrl = "https://www.bt.cn/u/0tflcA";
+const manualDiskMountGuideUrl = "https://www.wlphp.com/blog.php/detail/237";
 
 function maskMemberEmail(email: string) {
   const separator = email.lastIndexOf("@");
@@ -6953,6 +6954,21 @@ function App() {
                     <button type="button" role="radio" aria-checked={installAction === "mount_and_install"} className={installAction === "mount_and_install" ? "active" : ""} onClick={() => { setPanelInstallDraft((current) => ({ ...current, action: "mount_and_install" })); setPanelInstallError(""); }}>先分区再安装</button>
                     <button type="button" role="radio" aria-checked={installAction === "mount_only"} className={installAction === "mount_only" ? "active" : ""} onClick={() => { setPanelInstallDraft((current) => ({ ...current, action: "mount_only" })); setPanelInstallError(""); }}>仅分区挂载</button>
                   </div>
+                  <a
+                    href={manualDiskMountGuideUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="panel-install-guide-link"
+                    title="打开博客查看手动分区并挂载数据盘教程"
+                    onClick={(event) => {
+                      if (!runningInTauri) return;
+                      event.preventDefault();
+                      openExternalLink(manualDiskMountGuideUrl);
+                    }}
+                  >
+                    <ExternalLink size={12} aria-hidden="true" />
+                    <span>如何手动分区挂载</span>
+                  </a>
                 </div>
                 {(isMountOnlyAction || isMountAndInstallAction) && (
                   <div className="panel-bind-disclosure panel-install-disk-disclosure">

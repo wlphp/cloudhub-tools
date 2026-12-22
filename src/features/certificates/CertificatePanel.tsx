@@ -2,8 +2,8 @@ import { SharedDialog } from "../../shared/SharedDialog";
 import { SecretField } from "../../shared/SecretField";
 import { PaginationBar } from "../../shared/PaginationBar";
 import { AiLogAnalysis } from "../ai/AiLogAnalysis";
-import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, Eye, Plus, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Download, Eye, Plus, RefreshCw, Search, ShieldCheck, Terminal, Trash2 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { certificatesClient } from "../../platform/clients";
 import type { EsaCertificateTarget } from "../../platform/clients/certificates";
@@ -100,6 +100,16 @@ export function CertificatePanel({ accounts, localAssets, onStatus, onConfirm, r
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const [requestLogs, setRequestLogs] = useState<CertificateLog[]>([]);
+  const [requestLogsCopied, setRequestLogsCopied] = useState(false);
+  const requestLogBodyRef = useRef<HTMLDivElement | null>(null);
+  const requestLogCopyTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const el = requestLogBodyRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [requestLogs, loading]);
+  useEffect(() => () => {
+    if (requestLogCopyTimerRef.current !== null) window.clearTimeout(requestLogCopyTimerRef.current);
+  }, []);
   const [detail, setDetail] = useState<Certificate | null>(null);
   const [detailPreview, setDetailPreview] = useState<CertificatePreview | null>(null);
   const [detailPreviewLoading, setDetailPreviewLoading] = useState(false);
@@ -621,17 +631,67 @@ export function CertificatePanel({ accounts, localAssets, onStatus, onConfirm, r
             ) : null}
             <section className="certificate-request-log" aria-live="polite" aria-label="证书申请日志">
               <AiLogAnalysis scope=".certificate-request-log-body" title="AI 分析选中证书申请日志" />
-              <div className="certificate-request-log-head">
-                <span>证书申请日志</span>
-                <small>{loading ? "实时输出中" : requestLogs.length ? "已完成" : "等待开始"}</small>
-              </div>
-              <div className="certificate-request-log-body">
-                {requestLogs.length ? requestLogs.map((entry, index) => (
-                  <div key={`${entry.timestamp}-${index}`} className={`certificate-log-${entry.level}`}>
-                    <time>{new Date(entry.timestamp).toLocaleTimeString()}</time>
-                    <span>{entry.message}</span>
+              <div className="certificate-request-terminal">
+                <div className="certificate-request-log-head">
+                  <div className="certificate-request-log-title">
+                    <span className="certificate-terminal-dots" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <Terminal size={13} aria-hidden="true" />
+                    <span>证书申请日志</span>
                   </div>
-                )) : <div className="certificate-log-info"><span>申请开始后会显示 DNS 验证与失败原因（敏感凭据不会显示）。</span></div>}
+                  <div className="certificate-request-log-meta">
+                    <small className={loading ? "is-running" : requestLogs.length ? "is-done" : ""}>
+                      {loading ? <i className="certificate-terminal-pulse" aria-hidden="true" /> : null}
+                      {loading ? "实时输出中" : requestLogs.length ? "已完成" : "等待开始"}
+                    </small>
+                    {requestLogs.length > 0 ? (
+                      <button
+                        type="button"
+                        className="certificate-terminal-copy"
+                        onClick={() => {
+                          const text = requestLogs
+                            .map((entry) => `${new Date(entry.timestamp).toLocaleTimeString()} ${entry.message}`)
+                            .join("\n");
+                          void navigator.clipboard?.writeText(text).then(() => {
+                            setRequestLogsCopied(true);
+                            if (requestLogCopyTimerRef.current !== null) window.clearTimeout(requestLogCopyTimerRef.current);
+                            requestLogCopyTimerRef.current = window.setTimeout(() => setRequestLogsCopied(false), 1600);
+                          });
+                        }}
+                      >
+                        {requestLogsCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                        <span>{requestLogsCopied ? "已复制" : "复制"}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <div ref={requestLogBodyRef} className="certificate-request-log-body">
+                  {requestLogs.length ? (
+                    <>
+                      {requestLogs.map((entry, index) => (
+                        <div key={`${entry.timestamp}-${index}`} className={`certificate-log-line certificate-log-${entry.level}`}>
+                          <time>{new Date(entry.timestamp).toLocaleTimeString()}</time>
+                          <em className="certificate-log-prompt" aria-hidden="true">›</em>
+                          <span>{entry.message}</span>
+                        </div>
+                      ))}
+                      {loading ? (
+                        <div className="certificate-log-line certificate-log-cursor" aria-hidden="true">
+                          <em className="certificate-log-prompt">$</em>
+                          <span className="certificate-terminal-caret" />
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className="certificate-log-line certificate-log-empty">
+                      <em className="certificate-log-prompt" aria-hidden="true">$</em>
+                      <span>申请开始后会显示 DNS 验证与失败原因（敏感凭据不会显示）。</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
             {error && <div className="form-error">{error}</div>}

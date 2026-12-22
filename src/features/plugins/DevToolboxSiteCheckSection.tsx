@@ -14,11 +14,16 @@ import {
   Play,
   Plus,
   Radar,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
   Server,
+  Shield,
   ShieldAlert,
+  ShieldCheck,
+  ShieldPlus,
+  ShieldX,
   Terminal,
   Trash2,
   X,
@@ -26,6 +31,7 @@ import {
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { platformErrorMessage, runningInTauri } from "../../platform/api";
+import { accountsClient, resourcesClient } from "../../platform/clients";
 import {
   checkDevToolboxTlsCert,
   lookupDevToolboxSiteOwnership,
@@ -39,6 +45,19 @@ import {
   type DevToolboxTlsCertReport,
 } from "../../platform/clients/devToolbox";
 import { ipLocationClient, type EgressProbeReport } from "../../platform/clients/ip-location";
+import { ConfirmDialog } from "../../shared/ConfirmDialog";
+import type { Account, LocalAsset } from "../../shared/types";
+import { SecurityGroupManager, type SecuritySnapshot } from "../servers/SecurityGroupManager";
+import { buildTargetHostFromPayload } from "../servers/SecurityLocalTestDialog";
+import { PortSecurityAllowDialog } from "./PortSecurityAllowDialog";
+import {
+  commonPortService,
+  evaluatePortSecurity,
+  isIpAddress,
+  matchCloudServersByIps,
+  type MatchedCloudServer,
+  type PortSecurityStatus,
+} from "./portSecurityLink";
 
 const PORT_SCAN_CONCURRENCY = 8;
 
@@ -653,11 +672,28 @@ export function DevToolboxSiteCheckSection() {
   const [scanning, setScanning] = useState(false);
   const [portError, setPortError] = useState("");
   const [portResults, setPortResults] = useState<DevToolboxPortScanItem[]>([]);
-  const [portStatusFilter, setPortStatusFilter] = useState<"all" | "open" | "closed" | "timeout">("all");
+  const [activeScanHost, setActiveScanHost] = useState("");
+  const [portStatusFilter, setPortStatusFilter] = useState<"all" | "open" | "closed" | "timeout" | "sg_allowed" | "sg_blocked">("all");
   const [ipGeoState, setIpGeoState] = useState<{ ip: string; loading: boolean; text: string; error: string } | null>(null);
   const [dnsIpGeoMap, setDnsIpGeoMap] = useState<Record<string, { loading: boolean; text: string; error: string }>>({});
   const [scanTotal, setScanTotal] = useState(0);
   const [scanStatusText, setScanStatusText] = useState("");
+
+  const [cloudAccounts, setCloudAccounts] = useState<Account[]>([]);
+  const [cloudServerAssets, setCloudServerAssets] = useState<LocalAsset[]>([]);
+  const [cloudInventoryLoaded, setCloudInventoryLoaded] = useState(false);
+  const [cloudInventoryLoading, setCloudInventoryLoading] = useState(false);
+  const [selectedServerKey, setSelectedServerKey] = useState("");
+  const [sgSnapshot, setSgSnapshot] = useState<SecuritySnapshot | null>(null);
+  const [sgLoading, setSgLoading] = useState(false);
+  const [sgError, setSgError] = useState("");
+  const [sgNotice, setSgNotice] = useState("");
+  const [allowDialogPorts, setAllowDialogPorts] = useState<string | null>(null);
+  const [fullSgManagerOpen, setFullSgManagerOpen] = useState(false);
+  const [sgConfirmState, setSgConfirmState] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
+  const [reprobingPorts, setReprobingPorts] = useState<number[]>([]);
+  const sgGenerationRef = useRef(0);
+  const sgNoticeTimerRef = useRef<number | null>(null);
 
   const [domainInput, setDomainInput] = useState("");
   const [parsedDomainInput, setParsedDomainInput] = useState("");
@@ -714,7 +750,9 @@ export function DevToolboxSiteCheckSection() {
       domainGenerationRef.current += 1;
       ownershipGenerationRef.current += 1;
       scanGenerationRef.current += 1;
+      sgGenerationRef.current += 1;
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (sgNoticeTimerRef.current !== null) window.clearTimeout(sgNoticeTimerRef.current);
       closeDomainSocket();
     },
     [closeDomainSocket],
@@ -965,14 +1003,191 @@ export function DevToolboxSiteCheckSection() {
     return { open, closed, timeout, tunnelSuspected, resolvedIp };
   }, [portResults]);
 
+  const showSgNotice = useCallback((message: string) => {
+    setSgNotice(message);
+    if (sgNoticeTimerRef.current !== null) window.clearTimeout(sgNoticeTimerRef.current);
+    sgNoticeTimerRef.current = window.setTimeout(() => {
+      setSgNotice(current => (current === message ? "" : current));
+    }, 4500);
+  }, []);
+
+  const loadCloudInventory = useCallback(async () => {
+    setCloudInventoryLoading(true);
+    try {
+      const [accounts, ecsAssets, swasAssets] = await Promise.all([
+        accountsClient.list(),
+        resourcesClient.listLocal({ resourceType: "ecs" }),
+        resourcesClient.listLocal({ resourceType: "swas" }),
+      ]);
+      setCloudAccounts(accounts);
+      setCloudServerAssets([...ecsAssets, ...swasAssets]);
+      setCloudInventoryLoaded(true);
+    } catch {
+      // 忽略本地资产缓存读取异常，避免阻断正常端口扫描
+    } finally {
+      setCloudInventoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "port" || cloudInventoryLoaded || cloudInventoryLoading) return;
+    void loadCloudInventory();
+  }, [mode, cloudInventoryLoaded, cloudInventoryLoading, loadCloudInventory]);
+
+  const matchedCloudServers = useMemo<MatchedCloudServer[]>(() => {
+    const candidateIps: string[] = [];
+    if (portSummary.resolvedIp) candidateIps.push(portSummary.resolvedIp);
+    if (activeScanHost && isIpAddress(activeScanHost)) candidateIps.push(activeScanHost);
+    if (candidateIps.length === 0) return [];
+    return matchCloudServersByIps(candidateIps, cloudAccounts, cloudServerAssets);
+  }, [portSummary.resolvedIp, activeScanHost, cloudAccounts, cloudServerAssets]);
+
+  const selectedCloudServer = useMemo<MatchedCloudServer | null>(() => {
+    if (matchedCloudServers.length === 0) return null;
+    return matchedCloudServers.find(item => item.key === selectedServerKey) ?? matchedCloudServers[0];
+  }, [matchedCloudServers, selectedServerKey]);
+
+  const loadSecuritySnapshot = useCallback(
+    async (server: MatchedCloudServer | null, groupId?: string): Promise<SecuritySnapshot | null> => {
+      const generation = sgGenerationRef.current + 1;
+      sgGenerationRef.current = generation;
+      if (!server || !server.adapter) {
+        setSgSnapshot(null);
+        setSgLoading(false);
+        setSgError("");
+        return null;
+      }
+      setSgLoading(true);
+      setSgError("");
+      try {
+        const snapshot = await server.adapter.load(groupId);
+        if (sgGenerationRef.current !== generation) return null;
+        setSgSnapshot(snapshot);
+        return snapshot;
+      } catch (reason) {
+        if (sgGenerationRef.current !== generation) return null;
+        setSgError(platformErrorMessage(reason, "读取安全组规则失败"));
+        return null;
+      } finally {
+        if (sgGenerationRef.current === generation) setSgLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!selectedCloudServer) {
+      sgGenerationRef.current += 1;
+      setSgSnapshot(null);
+      setSgLoading(false);
+      setSgError("");
+      setAllowDialogPorts(null);
+      setFullSgManagerOpen(false);
+      return;
+    }
+    setSelectedServerKey(selectedCloudServer.key);
+    void loadSecuritySnapshot(selectedCloudServer);
+  }, [selectedCloudServer, loadSecuritySnapshot]);
+
+  const portSecurityMap = useMemo(() => {
+    const map = new Map<number, PortSecurityStatus>();
+    if (!sgSnapshot || !selectedCloudServer?.adapter) return map;
+    const hasPriority = Boolean(
+      selectedCloudServer.adapter.editPriority || selectedCloudServer.account.cloud_type === "tencent",
+    );
+    for (const item of portResults) {
+      map.set(item.port, evaluatePortSecurity(sgSnapshot.rules, item.port, { hasPriority }));
+    }
+    return map;
+  }, [sgSnapshot, selectedCloudServer, portResults]);
+
+  const sgSummary = useMemo(() => {
+    let allowed = 0;
+    let restricted = 0;
+    let blocked = 0;
+    for (const status of portSecurityMap.values()) {
+      if (status.kind === "allowed") allowed += 1;
+      else if (status.kind === "restricted") restricted += 1;
+      else blocked += 1;
+    }
+    return { allowed, restricted, blocked };
+  }, [portSecurityMap]);
+
+  const showSgColumn = Boolean(selectedCloudServer?.adapter);
+
   const filteredPortResults = useMemo(() => {
     if (portStatusFilter === "all") return portResults;
+    if (portStatusFilter === "sg_allowed") {
+      return portResults.filter(item => {
+        const sg = portSecurityMap.get(item.port);
+        return sg ? sg.kind === "allowed" || sg.kind === "restricted" : false;
+      });
+    }
+    if (portStatusFilter === "sg_blocked") {
+      return portResults.filter(item => {
+        const sg = portSecurityMap.get(item.port);
+        return sg ? sg.kind === "blocked" || sg.kind === "denied" || sg.kind === "conflict" : false;
+      });
+    }
     return portResults.filter(item => {
       if (portStatusFilter === "open") return item.status === "open";
       if (portStatusFilter === "timeout") return item.status === "timeout";
       return item.status !== "open" && item.status !== "timeout";
     });
-  }, [portResults, portStatusFilter]);
+  }, [portResults, portStatusFilter, portSecurityMap]);
+
+  const reprobeScannedPorts = useCallback(
+    async (host: string, ports: number[]) => {
+      if (!host || ports.length === 0) return;
+      setReprobingPorts(ports);
+      try {
+        const refreshed = await scanDevToolboxPorts({ host, ports });
+        setPortResults(current => {
+          if (current.length === 0) return current;
+          const byPort = new Map(current.map(item => [item.port, item]));
+          for (const item of refreshed) byPort.set(item.port, item);
+          return [...byPort.values()].sort((a, b) => a.port - b.port);
+        });
+      } catch {
+        // 复测失败不阻断已成功添加的安全组规则反馈
+      } finally {
+        setReprobingPorts([]);
+      }
+    },
+    [],
+  );
+
+  const handleAllowRuleSuccess = useCallback(
+    (payload: { addedRanges: string[]; reprobePorts: number[]; shouldReprobe: boolean; groupId: string }) => {
+      setAllowDialogPorts(null);
+      const addedText = payload.addedRanges.map(range => {
+        const [start, end] = range.split("/");
+        return end && end !== start ? `${start}-${end}` : start;
+      }).join("、");
+      showSgNotice(
+        payload.shouldReprobe
+          ? `安全组已放行端口 ${addedText}，正在刷新规则并复测…`
+          : `安全组已放行端口 ${addedText}，正在刷新规则…`,
+      );
+      void (async () => {
+        await new Promise(resolve => window.setTimeout(resolve, 1200));
+        await loadSecuritySnapshot(selectedCloudServer, payload.groupId);
+        if (payload.shouldReprobe && activeScanHost && payload.reprobePorts.length > 0) {
+          await reprobeScannedPorts(activeScanHost, payload.reprobePorts);
+          showSgNotice(`安全组已放行端口 ${addedText}，已完成规则刷新与端口复测`);
+        } else {
+          showSgNotice(`安全组已放行端口 ${addedText}`);
+        }
+      })();
+    },
+    [selectedCloudServer, activeScanHost, loadSecuritySnapshot, reprobeScannedPorts, showSgNotice],
+  );
+
+  const requestSgConfirm = useCallback((message: string) => {
+    return new Promise<boolean>(resolve => {
+      setSgConfirmState({ message, resolve });
+    });
+  }, []);
 
   async function handleLookupResolvedIp(ip: string) {
     if (!ip || (ipGeoState?.ip === ip && ipGeoState.loading)) return;
@@ -1015,12 +1230,17 @@ export function DevToolboxSiteCheckSection() {
     }
     const generation = scanGenerationRef.current + 1;
     scanGenerationRef.current = generation;
+    setActiveScanHost(host);
     setPortError("");
     setPortResults([]);
     setPortStatusFilter("all");
     setIpGeoState(null);
+    setSgNotice("");
     setScanTotal(parsed.ports.length);
     setScanning(true);
+    if (!cloudInventoryLoaded && !cloudInventoryLoading) {
+      void loadCloudInventory();
+    }
     const workers = Math.min(PORT_SCAN_CONCURRENCY, parsed.ports.length);
     setScanStatusText(`正在并行扫描（${workers} 并发）：0/${parsed.ports.length}...`);
     const collected: DevToolboxPortScanItem[] = [];
@@ -1108,10 +1328,17 @@ export function DevToolboxSiteCheckSection() {
 
   function clearPortResults() {
     scanGenerationRef.current += 1;
+    sgGenerationRef.current += 1;
     setScanning(false);
+    setActiveScanHost("");
     setPortResults([]);
     setPortStatusFilter("all");
     setIpGeoState(null);
+    setSgSnapshot(null);
+    setSgError("");
+    setSgNotice("");
+    setAllowDialogPorts(null);
+    setFullSgManagerOpen(false);
     setScanTotal(0);
     setPortError("");
     setScanStatusText("");
@@ -1739,23 +1966,207 @@ export function DevToolboxSiteCheckSection() {
                       超时 {portSummary.timeout}
                     </button>
                   ) : null}
+                  {!selectedCloudServer && cloudInventoryLoaded && (portSummary.resolvedIp || isIpAddress(activeScanHost)) ? (
+                    <span
+                      className="dev-toolbox-site-pill is-info"
+                      title="未在本地云账号服务器资产（ECS/轻量）中匹配到该 IP；可在「资产管理」同步云端服务器后自动联动安全组检测"
+                    >
+                      <Server size={11} aria-hidden="true" />
+                      未匹配云资产
+                    </span>
+                  ) : null}
                 </div>
               </div>
+              {selectedCloudServer ? (
+                <div className="dev-toolbox-site-sg-bar" role="region" aria-label="云服务器安全组联动">
+                  <div className="dev-toolbox-site-sg-server">
+                    <span className="dev-toolbox-site-sg-icon" aria-hidden="true">
+                      <Shield size={14} />
+                    </span>
+                    <div className="dev-toolbox-site-sg-identity">
+                      <div className="dev-toolbox-site-sg-title-row">
+                        <span className="dev-toolbox-site-pill is-info">{selectedCloudServer.providerLabel}</span>
+                        <strong>{selectedCloudServer.instanceName}</strong>
+                        <span className="dev-toolbox-site-sg-meta">
+                          {selectedCloudServer.account.account_name}
+                          {selectedCloudServer.regionId ? ` · ${selectedCloudServer.regionId}` : ""}
+                          {` · ${selectedCloudServer.matchedIp}${selectedCloudServer.isPrivateMatch ? " (内网)" : ""}`}
+                        </span>
+                      </div>
+                      {matchedCloudServers.length > 1 ? (
+                        <label className="dev-toolbox-site-sg-select">
+                          <span>匹配实例</span>
+                          <select
+                            value={selectedCloudServer.key}
+                            onChange={event => setSelectedServerKey(event.target.value)}
+                          >
+                            {matchedCloudServers.map(item => (
+                              <option key={item.key} value={item.key}>
+                                {item.providerLabel} / {item.account.account_name} / {item.instanceName} ({item.matchedIp})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
+                    </div>
+                  </div>
+                  {selectedCloudServer.adapter ? (
+                    <div className="dev-toolbox-site-sg-controls">
+                      {sgSnapshot && sgSnapshot.groups.length > 1 ? (
+                        <label className="dev-toolbox-site-sg-select">
+                          <span>安全组</span>
+                          <select
+                            value={sgSnapshot.selected}
+                            disabled={sgLoading}
+                            onChange={event => void loadSecuritySnapshot(selectedCloudServer, event.target.value)}
+                          >
+                            {sgSnapshot.groups.map(group => (
+                              <option key={group.id} value={group.id}>
+                                {group.name === group.id ? group.id : `${group.name} (${group.id})`}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : sgSnapshot?.groups[0] ? (
+                        <span className="dev-toolbox-site-sg-group-name" title={sgSnapshot.groups[0].id}>
+                          安全组：{sgSnapshot.groups[0].name}
+                        </span>
+                      ) : null}
+
+                      {sgLoading ? (
+                        <span className="dev-toolbox-site-pill is-info">
+                          <Loader2 size={11} className="dev-toolbox-site-spin" aria-hidden="true" />
+                          读取安全组规则中…
+                        </span>
+                      ) : sgSnapshot ? (
+                        <>
+                          <button
+                            type="button"
+                            aria-pressed={portStatusFilter === "sg_allowed"}
+                            className={`dev-toolbox-site-pill is-ok is-clickable${portStatusFilter === "sg_allowed" ? " is-active" : ""}`}
+                            title="点击筛选安全组已放行的端口"
+                            onClick={() => setPortStatusFilter(current => current === "sg_allowed" ? "all" : "sg_allowed")}
+                          >
+                            已放行 {sgSummary.allowed}
+                          </button>
+                          {sgSummary.restricted > 0 ? (
+                            <span className="dev-toolbox-site-pill is-warn">限定放行 {sgSummary.restricted}</span>
+                          ) : null}
+                          <button
+                            type="button"
+                            aria-pressed={portStatusFilter === "sg_blocked"}
+                            className={`dev-toolbox-site-pill is-bad is-clickable${portStatusFilter === "sg_blocked" ? " is-active" : ""}`}
+                            title="点击筛选安全组未放行的端口"
+                            onClick={() => setPortStatusFilter(current => current === "sg_blocked" ? "all" : "sg_blocked")}
+                          >
+                            未放行 {sgSummary.blocked}
+                          </button>
+                        </>
+                      ) : null}
+
+                      <div className="dev-toolbox-site-sg-actions">
+                        <button
+                          type="button"
+                          className="dev-toolbox-link-btn"
+                          disabled={sgLoading}
+                          onClick={() => void loadSecuritySnapshot(selectedCloudServer, sgSnapshot?.selected)}
+                          title="重新拉取云端安全组规则"
+                        >
+                          <RefreshCw size={12} className={sgLoading ? "dev-toolbox-site-spin" : undefined} aria-hidden="true" />
+                          <span>刷新规则</span>
+                        </button>
+                        {sgSnapshot && (!selectedCloudServer.adapter.canCreate || selectedCloudServer.adapter.canCreate(sgSnapshot)) ? (
+                          <button
+                            type="button"
+                            className="dev-toolbox-link-btn"
+                            disabled={sgLoading}
+                            onClick={() => {
+                              const blockedPorts = portResults
+                                .filter(item => {
+                                  const status = portSecurityMap.get(item.port);
+                                  return status && (status.kind === "blocked" || status.kind === "denied");
+                                })
+                                .slice(0, 10)
+                                .map(item => String(item.port))
+                                .join(",");
+                              setAllowDialogPorts(blockedPorts || String(portResults[0]?.port ?? 80));
+                            }}
+                            title="手动添加安全组放行规则"
+                          >
+                            <ShieldPlus size={12} aria-hidden="true" />
+                            <span>添加规则</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="dev-toolbox-link-btn"
+                          onClick={() => setFullSgManagerOpen(true)}
+                          title="打开完整的安全组规则管理弹层"
+                        >
+                          <Shield size={12} aria-hidden="true" />
+                          <span>管理全部规则</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="dev-toolbox-site-sg-unsupported">
+                      当前云厂商（{selectedCloudServer.providerLabel}）暂未接入安全组接口，请登录云控制台检查放行规则。
+                    </span>
+                  )}
+                  {sgError ? (
+                    <p className="dev-toolbox-site-sg-error" role="alert">
+                      {sgError}
+                    </p>
+                  ) : null}
+                  {sgNotice ? (
+                    <p className="dev-toolbox-site-sg-notice" role="status">
+                      <CheckCircle2 size={13} aria-hidden="true" />
+                      <span>{sgNotice}</span>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="dev-toolbox-table-wrap dev-toolbox-site-table-wrap">
-                <table className="dev-toolbox-table dev-toolbox-site-port-table">
+                <table className={`dev-toolbox-table dev-toolbox-site-port-table${showSgColumn ? " has-sg-col" : ""}`}>
                   <thead>
                     <tr>
-                      <th>端口</th>
-                      <th>状态</th>
-                      <th>响应时间</th>
+                      <th className="col-port">端口</th>
+                      <th className="col-status">探测状态</th>
+                      {showSgColumn ? <th className="col-sg-status">安全组</th> : null}
+                      {showSgColumn ? <th className="col-sg-rules">命中规则 / 说明</th> : <th className="col-service">常见服务</th>}
+                      <th className="col-latency">响应时间</th>
+                      {showSgColumn ? <th className="col-sg-ops">操作</th> : null}
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredPortResults.length > 0 ? filteredPortResults.map(item => (
+                    {filteredPortResults.length > 0 ? filteredPortResults.map(item => {
+                      const sgStatus = showSgColumn ? portSecurityMap.get(item.port) : undefined;
+                      const serviceName = commonPortService(item.port);
+                      const isReprobing = reprobingPorts.includes(item.port);
+                      const canAddRule = Boolean(
+                        selectedCloudServer?.adapter &&
+                          sgSnapshot &&
+                          (!selectedCloudServer.adapter.canCreate || selectedCloudServer.adapter.canCreate(sgSnapshot)),
+                      );
+                      const visibleRules = sgStatus ? sgStatus.ruleSummaries.slice(0, 2) : [];
+                      const extraRulesCount = sgStatus ? Math.max(0, sgStatus.ruleSummaries.length - visibleRules.length) : 0;
+                      return (
                       <tr key={item.port}>
-                        <td className="is-mono">{item.port}</td>
-                        <td>
-                          {item.status === "open" && item.tunnelSuspected ? (
+                        <td className="col-port">
+                          <div className="dev-toolbox-site-port-cell">
+                            <span className="is-mono dev-toolbox-site-port-num">{item.port}</span>
+                            {showSgColumn && serviceName ? (
+                              <span className="dev-toolbox-site-port-service">{serviceName}</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="col-status">
+                          {isReprobing ? (
+                            <span className="dev-toolbox-site-pill is-info">
+                              <Loader2 size={11} className="dev-toolbox-site-spin" aria-hidden="true" />
+                              复测中…
+                            </span>
+                          ) : item.status === "open" && item.tunnelSuspected ? (
                             <span
                               className="dev-toolbox-site-pill is-warn"
                               title={item.detail ?? "疑似本机 TUN/透明代理接管"}
@@ -1780,11 +2191,103 @@ export function DevToolboxSiteCheckSection() {
                             </span>
                           )}
                         </td>
-                        <td>{item.responseTimeMs !== null ? `${item.responseTimeMs} ms` : "-"}</td>
+                        {showSgColumn ? (
+                          <td className="col-sg-status">
+                            {sgLoading && !sgSnapshot ? (
+                              <span className="dev-toolbox-site-pill is-info">
+                                <Loader2 size={11} className="dev-toolbox-site-spin" aria-hidden="true" />
+                                检测中…
+                              </span>
+                            ) : sgStatus ? (
+                              sgStatus.kind === "allowed" ? (
+                                <span className="dev-toolbox-site-pill is-ok" title={sgStatus.detail}>
+                                  <ShieldCheck size={12} aria-hidden="true" />
+                                  {sgStatus.summary}
+                                </span>
+                              ) : sgStatus.kind === "restricted" ? (
+                                <span className="dev-toolbox-site-pill is-warn" title={sgStatus.detail}>
+                                  <Shield size={12} aria-hidden="true" />
+                                  {sgStatus.summary}
+                                </span>
+                              ) : sgStatus.kind === "conflict" ? (
+                                <span className="dev-toolbox-site-pill is-warn" title={sgStatus.detail}>
+                                  <AlertTriangle size={12} aria-hidden="true" />
+                                  {sgStatus.summary}
+                                </span>
+                              ) : (
+                                <span className="dev-toolbox-site-pill is-bad" title={sgStatus.detail}>
+                                  <ShieldX size={12} aria-hidden="true" />
+                                  {sgStatus.summary}
+                                </span>
+                              )
+                            ) : (
+                              <span className="dev-toolbox-site-sg-muted">-</span>
+                            )}
+                          </td>
+                        ) : null}
+                        {showSgColumn ? (
+                          <td className="col-sg-rules">
+                            {sgLoading && !sgSnapshot ? (
+                              <span className="dev-toolbox-site-sg-muted">正在读取安全组入方向规则…</span>
+                            ) : sgStatus && visibleRules.length > 0 ? (
+                              <div className="dev-toolbox-site-sg-rule-list" title={sgStatus.detail}>
+                                {visibleRules.map(rule => (
+                                  <span
+                                    key={rule.key}
+                                    className={`dev-toolbox-site-sg-rule-item${rule.policy === "drop" ? " is-drop" : ""}`}
+                                  >
+                                    <code className="dev-toolbox-site-sg-rule-proto">
+                                      {rule.policy === "drop" ? "拒绝 " : ""}
+                                      {rule.protocol} {rule.ports}
+                                    </code>
+                                    <code className="dev-toolbox-site-sg-rule-source">{rule.source}</code>
+                                    {rule.description ? (
+                                      <span className="dev-toolbox-site-sg-rule-desc">{rule.description}</span>
+                                    ) : null}
+                                  </span>
+                                ))}
+                                {extraRulesCount > 0 ? (
+                                  <span className="dev-toolbox-site-sg-rule-more">+{extraRulesCount} 条</span>
+                                ) : null}
+                              </div>
+                            ) : sgStatus ? (
+                              <span className="dev-toolbox-site-sg-muted">当前安全组无入方向放行规则</span>
+                            ) : (
+                              <span className="dev-toolbox-site-sg-muted">-</span>
+                            )}
+                          </td>
+                        ) : (
+                          <td className="col-service">
+                            <span className="dev-toolbox-site-sg-muted">{serviceName || "-"}</span>
+                          </td>
+                        )}
+                        <td className="col-latency is-mono">
+                          {item.responseTimeMs !== null ? `${item.responseTimeMs} ms` : "-"}
+                        </td>
+                        {showSgColumn ? (
+                          <td className="col-sg-ops">
+                            {sgStatus && sgStatus.kind !== "allowed" && canAddRule ? (
+                              <button
+                                type="button"
+                                className="dev-toolbox-site-sg-action"
+                                title={`在安全组中放行 TCP ${item.port}`}
+                                onClick={() => setAllowDialogPorts(String(item.port))}
+                              >
+                                <ShieldPlus size={12} aria-hidden="true" />
+                                <span>{sgStatus.kind === "restricted" ? "补充放行" : "放行"}</span>
+                              </button>
+                            ) : sgStatus?.kind === "allowed" ? (
+                              <span className="dev-toolbox-site-sg-muted">已覆盖</span>
+                            ) : (
+                              <span className="dev-toolbox-site-sg-muted">-</span>
+                            )}
+                          </td>
+                        ) : null}
                       </tr>
-                    )) : (
+                      );
+                    }) : (
                       <tr>
-                        <td colSpan={3} className="dev-toolbox-site-filter-empty">
+                        <td colSpan={showSgColumn ? 6 : 4} className="dev-toolbox-site-filter-empty">
                           <span>当前筛选条件下没有端口结果</span>
                           <button type="button" className="dev-toolbox-link-btn" onClick={() => setPortStatusFilter("all")}>显示全部</button>
                         </td>
@@ -2535,6 +3038,46 @@ export function DevToolboxSiteCheckSection() {
           </section>
         </>
       )}
+      {allowDialogPorts !== null && selectedCloudServer && selectedCloudServer.adapter && sgSnapshot ? (
+        <PortSecurityAllowDialog
+          server={selectedCloudServer}
+          adapter={selectedCloudServer.adapter}
+          snapshot={sgSnapshot}
+          initialPorts={allowDialogPorts}
+          onChangeGroup={groupId => loadSecuritySnapshot(selectedCloudServer, groupId)}
+          onClose={() => setAllowDialogPorts(null)}
+          onSuccess={handleAllowRuleSuccess}
+        />
+      ) : null}
+      {fullSgManagerOpen && selectedCloudServer && selectedCloudServer.adapter ? (() => {
+        const targetHost = buildTargetHostFromPayload(selectedCloudServer.asset.payload || {}, selectedCloudServer.instanceName);
+        return (
+          <SecurityGroupManager
+            account={selectedCloudServer.account}
+            adapter={selectedCloudServer.adapter}
+            resourceKey={`${selectedCloudServer.key}:${sgSnapshot?.selected || ""}`}
+            targetHosts={targetHost ? [targetHost] : undefined}
+            onClose={() => {
+              setFullSgManagerOpen(false);
+              void loadSecuritySnapshot(selectedCloudServer, sgSnapshot?.selected);
+            }}
+            onConfirm={requestSgConfirm}
+            onNotice={showSgNotice}
+          />
+        );
+      })() : null}
+      {sgConfirmState ? (
+        <ConfirmDialog
+          message={sgConfirmState.message}
+          tone="danger"
+          confirmLabel="确认删除"
+          onResolve={confirmed => {
+            const pending = sgConfirmState;
+            setSgConfirmState(null);
+            pending.resolve(confirmed);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

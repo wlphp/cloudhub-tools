@@ -59,19 +59,23 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog {
   max-width: calc(100vw - 48px);
   max-height: none !important;
   overflow: visible;
-  border: 0;
+  border: 0 !important;
   border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog > .modal-head {
-  position: absolute;
+  position: absolute !important;
   z-index: 4;
   inset: 0 0 auto;
   display: block;
   min-height: 0;
   padding: 0;
   overflow: visible;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  pointer-events: none;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog > .modal-head > :is(svg, .shared-dialog-mobile-icon),
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog .shared-dialog-heading {
@@ -88,6 +92,7 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog .
   right: -14px;
   z-index: 2;
   margin: 0;
+  pointer-events: auto;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog .dialog-header-actions > button.close {
   width: 40px;
@@ -205,6 +210,7 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-confetti.is-one
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-confetti.is-two { top: 52px; right: 19%; transform: rotate(35deg); background: #f5cc68; }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-confetti.is-three { top: 120px; left: 9%; transform: rotate(42deg); background: #f5cc68; }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card-error { position: relative; z-index: 1; margin: 0; color: #ffaaa5; font-size: var(--mobile-fs-body); }
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card-success { position: relative; z-index: 1; max-width: 100%; margin: 0; color: #8ee6b7; font-size: var(--mobile-fs-meta); line-height: 1.45; overflow-wrap: anywhere; }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card-error + .mobile-identity-save { margin-top: 2px; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog > .modal-head {
   position: relative;

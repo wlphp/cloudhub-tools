@@ -237,6 +237,53 @@ pub(crate) async fn member_logout() -> PlatformResult<bool> {
     Ok(revoked)
 }
 
+#[tauri::command]
+pub(crate) fn member_save_identity_card_png(filename: String, data_url: String) -> PlatformResult<String> {
+    use base64::Engine;
+    let trimmed = filename.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 120
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.chars().any(char::is_control)
+        || !trimmed.to_ascii_lowercase().ends_with(".png")
+    {
+        return Err("保存文件名无效，仅支持 .png 文件名".into());
+    }
+    if data_url.len() > 12 * 1024 * 1024 {
+        return Err("身份卡图片超过大小限制".into());
+    }
+    let encoded = data_url
+        .strip_prefix("data:image/png;base64,")
+        .ok_or("图片格式无效，请重新生成")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "图片数据解码失败，请重试")?;
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("图片格式无效，请重新生成".into());
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap_or_default());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap_or_default());
+    if width == 0 || height == 0 || width > 4096 || height > 4096 {
+        return Err("图片尺寸超出限制".into());
+    }
+    let base = dirs::home_dir()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
+    let desktop = dirs::desktop_dir().unwrap_or_else(|| base.join("Desktop"));
+    let dir = if desktop.exists() {
+        desktop
+    } else if let Some(download) = dirs::download_dir().filter(|p| p.exists()) {
+        download
+    } else {
+        desktop
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建保存目录失败: {e}"))?;
+    let path = dir.join(trimmed);
+    std::fs::write(&path, bytes).map_err(|e| format!("保存身份卡图片失败: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

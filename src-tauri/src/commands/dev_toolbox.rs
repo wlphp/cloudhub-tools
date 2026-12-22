@@ -16,6 +16,7 @@ use rsa::{
     pss::{SigningKey as PssSigningKey, VerifyingKey as PssVerifyingKey},
     pkcs1v15::{SigningKey as Pkcs1v15SigningKey, VerifyingKey as Pkcs1v15VerifyingKey},
     signature::{RandomizedSigner, SignatureEncoding, Verifier},
+    traits::PublicKeyParts,
     Oaep, Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -919,6 +920,17 @@ pub struct DevToolboxRsaVerifyResult {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolboxRsaKeyFilesResult {
+    pub public_key_pem: Option<String>,
+    pub private_key_pem: Option<String>,
+    pub key_bits: Option<i64>,
+    pub public_file: Option<String>,
+    pub private_file: Option<String>,
+    pub warnings: Vec<String>,
+}
+
 fn normalize_rsa_key_bits(bits: i64) -> PlatformResult<usize> {
     match bits {
         1024 | 2048 | 3072 | 4096 => Ok(bits as usize),
@@ -1505,6 +1517,227 @@ pub(crate) fn dev_toolbox_rsa_verify(
         } else {
             "验签失败：签名与原文不匹配或公钥/算法不一致".to_string()
         },
+    })
+}
+
+const RSA_KEY_FILE_MAX_COUNT: usize = 6;
+const RSA_KEY_FILE_MAX_BYTES: u64 = 256 * 1024;
+
+fn supported_rsa_bits(bits: usize) -> Option<i64> {
+    match bits {
+        1024 | 2048 | 3072 | 4096 => Some(bits as i64),
+        _ => None,
+    }
+}
+
+fn wrap_pem_block(label: &str, base64_body: &str) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("-----BEGIN {label}-----\n"));
+    let bytes = base64_body.as_bytes();
+    for chunk in bytes.chunks(64) {
+        if let Ok(line) = std::str::from_utf8(chunk) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push_str(&format!("-----END {label}-----"));
+    out
+}
+
+fn extract_pem_blocks(content: &str) -> Vec<(String, String)> {
+    let mut blocks = Vec::new();
+    let normalized = content.replace("\r\n", "\n");
+    let mut current_label: Option<String> = None;
+    let mut current_lines: Vec<&str> = Vec::new();
+    for line in normalized.lines() {
+        let trimmed = line.trim();
+        if current_label.is_none() {
+            if let Some(rest) = trimmed.strip_prefix("-----BEGIN ") {
+                if let Some(label) = rest.strip_suffix("-----") {
+                    let label = label.trim();
+                    if !label.is_empty() {
+                        current_label = Some(label.to_string());
+                        current_lines.clear();
+                        current_lines.push(trimmed);
+                    }
+                }
+            }
+        } else {
+            current_lines.push(trimmed);
+            if let Some(label) = &current_label {
+                let end_marker = format!("-----END {label}-----");
+                if trimmed == end_marker {
+                    blocks.push((label.clone(), current_lines.join("\n")));
+                    current_label = None;
+                    current_lines.clear();
+                }
+            }
+        }
+    }
+    blocks
+}
+
+#[tauri::command]
+pub(crate) fn dev_toolbox_rsa_read_key_files(
+    paths: Vec<String>,
+) -> PlatformResult<DevToolboxRsaKeyFilesResult> {
+    if paths.is_empty() {
+        return Err("未收到可识别的密钥文件".into());
+    }
+    if paths.len() > RSA_KEY_FILE_MAX_COUNT {
+        return Err(format!("单次最多拖入 {RSA_KEY_FILE_MAX_COUNT} 个文件").into());
+    }
+
+    let mut public_key_pem: Option<String> = None;
+    let mut private_key_pem: Option<String> = None;
+    let mut key_bits: Option<i64> = None;
+    let mut public_file: Option<String> = None;
+    let mut private_file: Option<String> = None;
+    let mut warnings: Vec<String> = Vec::new();
+
+    for raw_path in paths {
+        let trimmed_path = raw_path.trim();
+        if trimmed_path.is_empty() {
+            continue;
+        }
+        let path = std::path::Path::new(trimmed_path);
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("文件")
+            .to_string();
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(_) => {
+                warnings.push(format!("{file_name}：无法读取文件信息"));
+                continue;
+            }
+        };
+        if !meta.is_file() {
+            warnings.push(format!("{file_name}：不是普通文件，已跳过"));
+            continue;
+        }
+        if meta.len() > RSA_KEY_FILE_MAX_BYTES {
+            warnings.push(format!("{file_name}：文件超过 256 KB，已跳过"));
+            continue;
+        }
+        let content = match std::fs::read_to_string(path) {
+            Ok(text) => text.trim_start_matches('\u{feff}').to_string(),
+            Err(_) => {
+                warnings.push(format!("{file_name}：不是 UTF-8 文本文件，已跳过"));
+                continue;
+            }
+        };
+
+        let blocks = extract_pem_blocks(&content);
+        let mut matched_this_file = false;
+        if !blocks.is_empty() {
+            for (label, block) in blocks {
+                let upper = label.to_ascii_uppercase();
+                if upper == "ENCRYPTED PRIVATE KEY" || block.contains("ENCRYPTED") {
+                    warnings.push(format!(
+                        "{file_name}：暂不支持带口令加密的私钥 PEM，请先解密为明文 PKCS#8 / PKCS#1"
+                    ));
+                    continue;
+                }
+                if upper == "PUBLIC KEY" || upper == "RSA PUBLIC KEY" {
+                    match parse_rsa_public_key_pem(&block) {
+                        Ok(pub_key) => {
+                            public_key_pem = Some(block);
+                            public_file = Some(file_name.clone());
+                            if let Some(bits) = supported_rsa_bits(pub_key.size() * 8) {
+                                key_bits = Some(bits);
+                            }
+                            matched_this_file = true;
+                        }
+                        Err(_) => {
+                            warnings.push(format!("{file_name}：公钥 PEM 格式无效或非 RSA 公钥"));
+                        }
+                    }
+                    continue;
+                }
+                if upper == "PRIVATE KEY" || upper == "RSA PRIVATE KEY" {
+                    match parse_rsa_private_key_pem(&block) {
+                        Ok(priv_key) => {
+                            private_key_pem = Some(block);
+                            private_file = Some(file_name.clone());
+                            if let Some(bits) = supported_rsa_bits(priv_key.size() * 8) {
+                                key_bits = Some(bits);
+                            }
+                            matched_this_file = true;
+                        }
+                        Err(_) => {
+                            warnings.push(format!("{file_name}：私钥 PEM 格式无效或非 RSA 私钥"));
+                        }
+                    }
+                    continue;
+                }
+                if upper == "CERTIFICATE" {
+                    warnings.push(format!(
+                        "{file_name}：检测到 X.509 证书，请导入公钥 PEM（PUBLIC KEY）或私钥 PEM（PRIVATE KEY）"
+                    ));
+                }
+            }
+        } else {
+            // 兼容对接方常见的裸 Base64 密钥文本（无 -----BEGIN ...----- 头尾）
+            let compact: String = content.chars().filter(|ch| !ch.is_whitespace()).collect();
+            if compact.len() >= 120 && BASE64_STANDARD.decode(compact.as_bytes()).is_ok() {
+                let pub_candidates = [
+                    wrap_pem_block("PUBLIC KEY", &compact),
+                    wrap_pem_block("RSA PUBLIC KEY", &compact),
+                ];
+                let priv_candidates = [
+                    wrap_pem_block("PRIVATE KEY", &compact),
+                    wrap_pem_block("RSA PRIVATE KEY", &compact),
+                ];
+                for candidate in pub_candidates {
+                    if let Ok(pub_key) = parse_rsa_public_key_pem(&candidate) {
+                        public_key_pem = Some(candidate);
+                        public_file = Some(file_name.clone());
+                        if let Some(bits) = supported_rsa_bits(pub_key.size() * 8) {
+                            key_bits = Some(bits);
+                        }
+                        matched_this_file = true;
+                        break;
+                    }
+                }
+                if !matched_this_file {
+                    for candidate in priv_candidates {
+                        if let Ok(priv_key) = parse_rsa_private_key_pem(&candidate) {
+                            private_key_pem = Some(candidate);
+                            private_file = Some(file_name.clone());
+                            if let Some(bits) = supported_rsa_bits(priv_key.size() * 8) {
+                                key_bits = Some(bits);
+                            }
+                            matched_this_file = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !matched_this_file && !warnings.iter().any(|w| w.starts_with(&format!("{file_name}："))) {
+            warnings.push(format!("{file_name}：未识别到有效的 RSA 公钥或私钥内容"));
+        }
+    }
+
+    if public_key_pem.is_none() && private_key_pem.is_none() {
+        let message = if warnings.is_empty() {
+            "未识别到有效的 RSA 公钥或私钥 PEM 文件".to_string()
+        } else {
+            warnings.join("；")
+        };
+        return Err(message.into());
+    }
+
+    Ok(DevToolboxRsaKeyFilesResult {
+        public_key_pem,
+        private_key_pem,
+        key_bits,
+        public_file,
+        private_file,
+        warnings,
     })
 }
 

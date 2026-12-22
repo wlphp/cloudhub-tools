@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   ArrowDown,
   Check,
@@ -20,6 +22,8 @@ import {
   Unlock,
   Upload,
 } from "lucide-react";
+import { platformErrorMessage, runningInTauri } from "../../platform/api";
+import { useDialogDocument } from "../../shared/DialogDocument";
 import { SharedDialog } from "../../shared/SharedDialog";
 import {
   deleteDevToolboxRsaKey,
@@ -27,6 +31,7 @@ import {
   exportDevToolboxPlainTextFile,
   generateDevToolboxRsaKeypair,
   listDevToolboxRsaKeys,
+  readDevToolboxRsaKeyFiles,
   revealDevToolboxRsaKey,
   saveDevToolboxRsaKey,
   setDefaultDevToolboxRsaKey,
@@ -34,6 +39,7 @@ import {
   verifyDevToolboxRsa,
   type DevToolboxRsaEncryptionPadding,
   type DevToolboxRsaKeyBits,
+  type DevToolboxRsaKeyFilesResult,
   type DevToolboxRsaKeySummary,
   type DevToolboxRsaOutputFormat,
   type DevToolboxRsaSignatureScheme,
@@ -88,6 +94,248 @@ interface RsaRuleFormState {
   privateKeyPem: string;
   hasExistingPrivateKey: boolean;
   isDefault: boolean;
+}
+
+const RSA_KEY_FILE_MAX_COUNT = 6;
+const RSA_KEY_FILE_MAX_BYTES = 256 * 1024;
+
+function wrapPemBlock(label: string, compactBase64: string): string {
+  const lines: string[] = [];
+  for (let i = 0; i < compactBase64.length; i += 64) {
+    lines.push(compactBase64.slice(i, i + 64));
+  }
+  return `-----BEGIN ${label}-----\n${lines.join("\n")}\n-----END ${label}-----`;
+}
+
+function extractPemBlocks(content: string): Array<{ label: string; block: string }> {
+  const blocks: Array<{ label: string; block: string }> = [];
+  const normalized = content.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  let currentLabel: string | null = null;
+  let currentLines: string[] = [];
+  for (const rawLine of normalized.split("\n")) {
+    const line = rawLine.trim();
+    if (!currentLabel) {
+      const match = /^-----BEGIN ([A-Z0-9 _-]+)-----$/.exec(line);
+      if (match) {
+        currentLabel = match[1].trim();
+        currentLines = [line];
+      }
+    } else {
+      currentLines.push(line);
+      if (line === `-----END ${currentLabel}-----`) {
+        blocks.push({ label: currentLabel, block: currentLines.join("\n") });
+        currentLabel = null;
+        currentLines = [];
+      }
+    }
+  }
+  return blocks;
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer | null {
+  try {
+    const binary = window.atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  } catch {
+    return null;
+  }
+}
+
+async function inspectWebCryptoRsaKey(
+  format: "spki" | "pkcs8",
+  compactBase64: string,
+): Promise<{ ok: boolean; bits: DevToolboxRsaKeyBits | null }> {
+  if (!window.crypto?.subtle) return { ok: false, bits: null };
+  const buffer = base64ToArrayBuffer(compactBase64);
+  if (!buffer) return { ok: false, bits: null };
+  try {
+    const key = await window.crypto.subtle.importKey(
+      format,
+      buffer,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      format === "spki" ? ["verify"] : ["sign"],
+    );
+    const modulusLength = (key.algorithm as RsaHashedKeyAlgorithm).modulusLength;
+    const bits = VALID_RSA_BITS.includes(modulusLength as DevToolboxRsaKeyBits)
+      ? (modulusLength as DevToolboxRsaKeyBits)
+      : null;
+    return { ok: true, bits };
+  } catch {
+    return { ok: false, bits: null };
+  }
+}
+
+async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyFilesResult> {
+  if (files.length === 0) throw new Error("未收到可识别的密钥文件");
+  if (files.length > RSA_KEY_FILE_MAX_COUNT) {
+    throw new Error(`单次最多拖入 ${RSA_KEY_FILE_MAX_COUNT} 个文件`);
+  }
+
+  let publicKeyPem: string | null = null;
+  let privateKeyPem: string | null = null;
+  let keyBits: DevToolboxRsaKeyBits | null = null;
+  let publicFile: string | null = null;
+  let privateFile: string | null = null;
+  const warnings: string[] = [];
+
+  for (const file of files) {
+    const fileName = file.name || "文件";
+    if (file.size > RSA_KEY_FILE_MAX_BYTES) {
+      warnings.push(`${fileName}：文件超过 256 KB，已跳过`);
+      continue;
+    }
+    const content = (await file.text()).replace(/^\uFEFF/, "");
+    const blocks = extractPemBlocks(content);
+    let matchedThisFile = false;
+
+    if (blocks.length > 0) {
+      for (const { label, block } of blocks) {
+        const upper = label.toUpperCase();
+        if (upper === "ENCRYPTED PRIVATE KEY" || block.includes("ENCRYPTED")) {
+          warnings.push(`${fileName}：暂不支持带口令加密的私钥 PEM，请先解密为明文 PKCS#8 / PKCS#1`);
+          continue;
+        }
+        const body = block
+          .split("\n")
+          .filter((line) => !line.startsWith("-----"))
+          .join("")
+          .replace(/\s+/g, "");
+        if (upper === "PUBLIC KEY" || upper === "RSA PUBLIC KEY") {
+          publicKeyPem = block;
+          publicFile = fileName;
+          matchedThisFile = true;
+          if (upper === "PUBLIC KEY") {
+            const inspected = await inspectWebCryptoRsaKey("spki", body);
+            if (inspected.bits) keyBits = inspected.bits;
+          }
+          continue;
+        }
+        if (upper === "PRIVATE KEY" || upper === "RSA PRIVATE KEY") {
+          privateKeyPem = block;
+          privateFile = fileName;
+          matchedThisFile = true;
+          if (upper === "PRIVATE KEY") {
+            const inspected = await inspectWebCryptoRsaKey("pkcs8", body);
+            if (inspected.bits) keyBits = inspected.bits;
+          }
+          continue;
+        }
+        if (upper === "CERTIFICATE") {
+          warnings.push(`${fileName}：检测到 X.509 证书，请导入公钥 PEM（PUBLIC KEY）或私钥 PEM（PRIVATE KEY）`);
+        }
+      }
+    } else {
+      const compact = content.replace(/\s+/g, "");
+      if (compact.length >= 120 && /^[A-Za-z0-9+/=]+$/.test(compact)) {
+        const spki = await inspectWebCryptoRsaKey("spki", compact);
+        if (spki.ok) {
+          publicKeyPem = wrapPemBlock("PUBLIC KEY", compact);
+          publicFile = fileName;
+          if (spki.bits) keyBits = spki.bits;
+          matchedThisFile = true;
+        } else {
+          const pkcs8 = await inspectWebCryptoRsaKey("pkcs8", compact);
+          if (pkcs8.ok) {
+            privateKeyPem = wrapPemBlock("PRIVATE KEY", compact);
+            privateFile = fileName;
+            if (pkcs8.bits) keyBits = pkcs8.bits;
+            matchedThisFile = true;
+          }
+        }
+      }
+    }
+
+    if (!matchedThisFile && !warnings.some((item) => item.startsWith(`${fileName}：`))) {
+      warnings.push(`${fileName}：未识别到有效的 RSA 公钥或私钥内容`);
+    }
+  }
+
+  if (!publicKeyPem && !privateKeyPem) {
+    throw new Error(warnings.length > 0 ? warnings.join("；") : "未识别到有效的 RSA 公钥或私钥 PEM 文件");
+  }
+
+  return { publicKeyPem, privateKeyPem, keyBits, publicFile, privateFile, warnings };
+}
+
+function RsaIconActionButton({
+  tip,
+  danger = false,
+  onClick,
+  children,
+}: {
+  tip: string;
+  danger?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  const ownerDoc = useDialogDocument();
+  const id = useId();
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const [coords, setCoords] = useState<{ left: number; top: number; placement: "top" | "bottom" } | null>(null);
+
+  const show = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const placement = rect.top > 46 ? "top" : "bottom";
+    const viewWidth = ownerDoc.defaultView?.innerWidth ?? window.innerWidth;
+    const centerX = rect.left + rect.width / 2;
+    setCoords({
+      left: Math.max(48, Math.min(centerX, viewWidth - 48)),
+      top: placement === "top" ? rect.top - 7 : rect.bottom + 7,
+      placement,
+    });
+  };
+
+  const hide = () => setCoords(null);
+
+  useEffect(() => {
+    if (!coords) return;
+    const view = ownerDoc.defaultView ?? window;
+    view.addEventListener("scroll", hide, true);
+    view.addEventListener("resize", hide);
+    return () => {
+      view.removeEventListener("scroll", hide, true);
+      view.removeEventListener("resize", hide);
+    };
+  }, [coords, ownerDoc]);
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`dev-toolbox-icon-btn${danger ? " is-danger" : ""}`}
+        aria-label={tip}
+        aria-describedby={coords ? id : undefined}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        onClick={() => {
+          hide();
+          onClick();
+        }}
+      >
+        {children}
+      </button>
+      {coords
+        ? createPortal(
+            <div
+              id={id}
+              role="tooltip"
+              className={`dev-toolbox-floating-tip is-${coords.placement}`}
+              style={{ left: coords.left, top: coords.top }}
+            >
+              {tip}
+            </div>,
+            ownerDoc.body,
+          )
+        : null}
+    </>
+  );
 }
 
 function loadRsaHistory(): RsaHistoryEntry[] {
@@ -207,6 +455,11 @@ export function DevToolboxRsaSection({
   const [form, setForm] = useState<RsaRuleFormState>(() => createEmptyForm(false));
   const [generatingKeypair, setGeneratingKeypair] = useState(false);
   const [savingRule, setSavingRule] = useState(false);
+  const [keyDropActive, setKeyDropActive] = useState(false);
+  const [keyDropBusy, setKeyDropBusy] = useState(false);
+  const [keyDropNotice, setKeyDropNotice] = useState<{ tone: "success" | "warn" | "error"; text: string } | null>(null);
+  const rsaFormRef = useRef<HTMLFormElement | null>(null);
+  const rsaKeyFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // 导入导出弹窗
   const [transferMode, setTransferMode] = useState<"export" | "import" | null>(null);
@@ -427,8 +680,117 @@ export function DevToolboxRsaSection({
     }
   }
 
+  const applyParsedKeyFiles = useCallback((result: DevToolboxRsaKeyFilesResult) => {
+    setForm((prev) => ({
+      ...prev,
+      ...(result.publicKeyPem ? { publicKeyPem: result.publicKeyPem } : {}),
+      ...(result.privateKeyPem ? { privateKeyPem: result.privateKeyPem } : {}),
+      ...(result.keyBits && VALID_RSA_BITS.includes(result.keyBits) ? { keyBits: result.keyBits } : {}),
+    }));
+    const filled: string[] = [];
+    if (result.publicKeyPem) filled.push(`公钥${result.publicFile ? ` (${result.publicFile})` : ""}`);
+    if (result.privateKeyPem) filled.push(`私钥${result.privateFile ? ` (${result.privateFile})` : ""}`);
+    const bitsText = result.keyBits ? ` · ${result.keyBits} 位` : "";
+    const warnText = result.warnings.length > 0 ? `；提示：${result.warnings.join("；")}` : "";
+    setKeyDropNotice({
+      tone: result.warnings.length > 0 ? "warn" : "success",
+      text: `已识别并填充：${filled.join("、")}${bitsText}${warnText}`,
+    });
+  }, []);
+
+  const handleImportKeyPaths = useCallback(async (paths: string[]) => {
+    if (!paths.length) return;
+    setKeyDropBusy(true);
+    setKeyDropNotice(null);
+    try {
+      const result = await readDevToolboxRsaKeyFiles(paths);
+      applyParsedKeyFiles(result);
+    } catch (reason) {
+      setKeyDropNotice({
+        tone: "error",
+        text: platformErrorMessage(reason, "识别密钥文件失败"),
+      });
+    } finally {
+      setKeyDropBusy(false);
+    }
+  }, [applyParsedKeyFiles]);
+
+  const handleImportBrowserKeyFiles = useCallback(async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (!files.length) return;
+    setKeyDropBusy(true);
+    setKeyDropNotice(null);
+    try {
+      const result = await parseBrowserRsaKeyFiles(files);
+      applyParsedKeyFiles(result);
+    } catch (reason) {
+      setKeyDropNotice({
+        tone: "error",
+        text: platformErrorMessage(reason, "识别密钥文件失败"),
+      });
+    } finally {
+      setKeyDropBusy(false);
+    }
+  }, [applyParsedKeyFiles]);
+
+  useEffect(() => {
+    if (!runningInTauri || !formOpen) {
+      setKeyDropActive(false);
+      return;
+    }
+    let disposed = false;
+    const listener = getCurrentWebview().onDragDropEvent((event) => {
+      if (disposed) return;
+      const payload = event.payload;
+      if (payload.type === "leave") {
+        setKeyDropActive(false);
+        return;
+      }
+      const box = rsaFormRef.current?.getBoundingClientRect();
+      const x = payload.position.x / window.devicePixelRatio;
+      const y = payload.position.y / window.devicePixelRatio;
+      const inside = Boolean(box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+      setKeyDropActive(inside && payload.type !== "drop");
+      if (payload.type === "drop" && inside && payload.paths.length > 0) {
+        void handleImportKeyPaths(payload.paths);
+      }
+    });
+    return () => {
+      disposed = true;
+      setKeyDropActive(false);
+      void listener.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, [formOpen, handleImportKeyPaths]);
+
+  function handleFormDragOver(event: DragEvent<HTMLElement>) {
+    if (Array.from(event.dataTransfer.types).includes("Files")) {
+      event.preventDefault();
+      if (!runningInTauri) setKeyDropActive(true);
+    }
+  }
+
+  function handleFormDragLeave(event: DragEvent<HTMLElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setKeyDropActive(false);
+    }
+  }
+
+  function handleFormDrop(event: DragEvent<HTMLElement>) {
+    if (runningInTauri) {
+      event.preventDefault();
+      return;
+    }
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length) return;
+    event.preventDefault();
+    setKeyDropActive(false);
+    void handleImportBrowserKeyFiles(files);
+  }
+
   function openCreateForm() {
     setForm(createEmptyForm(rules.length === 0));
+    setKeyDropNotice(null);
+    setKeyDropActive(false);
     setFormOpen(true);
   }
 
@@ -447,6 +809,8 @@ export function DevToolboxRsaSection({
         hasExistingPrivateKey: rule.hasPrivateKey,
         isDefault: rule.isDefault,
       });
+      setKeyDropNotice(null);
+      setKeyDropActive(false);
       setFormOpen(true);
     } catch (error) {
       onToast({ message: `读取 RSA 规则密钥失败: ${String(error)}`, tone: "error" });
@@ -455,6 +819,7 @@ export function DevToolboxRsaSection({
 
   async function handleGenerateKeypair() {
     setGeneratingKeypair(true);
+    setKeyDropNotice(null);
     try {
       const pair = await generateDevToolboxRsaKeypair(form.keyBits);
       setForm((prev) => ({
@@ -1053,64 +1418,50 @@ export function DevToolboxRsaSection({
                             </button>
                           ) : null}
                           {!item.isDefault ? (
-                            <button
-                              type="button"
-                              className="dev-toolbox-icon-btn"
-                              title="设为默认"
+                            <RsaIconActionButton
+                              tip="设为默认规则"
                               onClick={() => void handleSetDefaultRule(item.id)}
                             >
-                              <Star size={14} />
-                            </button>
+                              <Star size={14} aria-hidden="true" />
+                            </RsaIconActionButton>
                           ) : null}
                           {item.hasPublicKey && item.hasPrivateKey ? (
-                            <button
-                              type="button"
-                              className="dev-toolbox-icon-btn"
-                              title="下载密钥对"
-                              aria-label="下载密钥对"
+                            <RsaIconActionButton
+                              tip="下载完整密钥对 (.pem)"
                               onClick={() => void handleExportKeypair(item)}
                             >
-                              <Download size={14} />
-                            </button>
+                              <Download size={14} aria-hidden="true" />
+                            </RsaIconActionButton>
                           ) : null}
                           {item.hasPublicKey ? (
-                            <button
-                              type="button"
-                              className="dev-toolbox-icon-btn"
-                              title="导出公钥 PEM"
-                              aria-label="导出公钥 PEM"
+                            <RsaIconActionButton
+                              tip="导出公钥 PEM"
                               onClick={() => void handleExportPem(item, "public")}
                             >
-                              <KeyRound size={14} />
-                            </button>
+                              <LockKeyhole size={14} aria-hidden="true" />
+                            </RsaIconActionButton>
                           ) : null}
                           {item.hasPrivateKey ? (
-                            <button
-                              type="button"
-                              className="dev-toolbox-icon-btn"
-                              title="导出私钥 PEM"
-                              aria-label="导出私钥 PEM"
+                            <RsaIconActionButton
+                              tip="导出私钥 PEM"
                               onClick={() => void handleExportPem(item, "private")}
                             >
-                              <LockKeyhole size={14} />
-                            </button>
+                              <KeyRound size={14} aria-hidden="true" />
+                            </RsaIconActionButton>
                           ) : null}
-                          <button
-                            type="button"
-                            className="dev-toolbox-icon-btn"
-                            title="编辑"
+                          <RsaIconActionButton
+                            tip="编辑规则"
                             onClick={() => void openEditForm(item)}
                           >
-                            <Edit3 size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="dev-toolbox-icon-btn is-danger"
-                            title="删除"
+                            <Edit3 size={14} aria-hidden="true" />
+                          </RsaIconActionButton>
+                          <RsaIconActionButton
+                            tip="删除规则"
+                            danger
                             onClick={() => void handleDeleteRule(item.id)}
                           >
-                            <Trash2 size={14} />
-                          </button>
+                            <Trash2 size={14} aria-hidden="true" />
+                          </RsaIconActionButton>
                         </div>
                       </td>
                     </tr>
@@ -1157,7 +1508,15 @@ export function DevToolboxRsaSection({
           </div>
         )}
       >
-        <form id="rsa-rule-form" className="modal-form-layout" onSubmit={(e) => void handleSaveRule(e)}>
+        <form
+          ref={rsaFormRef}
+          id="rsa-rule-form"
+          className={`modal-form-layout${keyDropActive ? " is-key-drag-over" : ""}`}
+          onSubmit={(e) => void handleSaveRule(e)}
+          onDragOver={handleFormDragOver}
+          onDragLeave={handleFormDragLeave}
+          onDrop={handleFormDrop}
+        >
           <div className="dev-toolbox-form-row">
             <div className="dev-toolbox-form-field">
               <label htmlFor="rsa-rule-remark">规则备注</label>
@@ -1206,6 +1565,51 @@ export function DevToolboxRsaSection({
                 按上方“密钥位数”重新生成并覆盖下方公私钥 PEM；加解密填充、签名算法与输出格式不参与生成，仅决定后续加解密/签名方式。
               </p>
             </div>
+          </div>
+
+          <div className="dev-toolbox-rsa-dropzone-wrap">
+            <div className={`dev-toolbox-rsa-dropzone${keyDropActive ? " is-active" : ""}`}>
+              <div className="dev-toolbox-rsa-dropzone-copy">
+                <Upload size={14} aria-hidden="true" />
+                <span>
+                  {keyDropActive
+                    ? "松开即可自动识别公钥 / 私钥并填充到下方"
+                    : keyDropBusy
+                      ? "正在识别密钥文件…"
+                      : "拖入公钥 / 私钥文件自动识别填充（支持 .pem / .key / .pub / .txt，可同时拖入多个）"}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="secondary dev-toolbox-rsa-dropzone-btn"
+                disabled={keyDropBusy}
+                onClick={() => rsaKeyFileInputRef.current?.click()}
+              >
+                <FileKey2 size={13} aria-hidden="true" />
+                <span>选择文件</span>
+              </button>
+              <input
+                ref={rsaKeyFileInputRef}
+                type="file"
+                multiple
+                accept=".pem,.key,.pub,.txt,.cer,.crt"
+                className="dev-toolbox-rsa-file-input"
+                aria-label="选择 RSA 公钥或私钥文件"
+                onChange={(event) => {
+                  const files = event.currentTarget.files;
+                  if (files && files.length > 0) void handleImportBrowserKeyFiles(files);
+                  event.currentTarget.value = "";
+                }}
+              />
+            </div>
+            {keyDropNotice ? (
+              <p
+                className={`dev-toolbox-rsa-drop-notice is-${keyDropNotice.tone}`}
+                role={keyDropNotice.tone === "error" ? "alert" : "status"}
+              >
+                {keyDropNotice.text}
+              </p>
+            ) : null}
           </div>
 
           <div className="dev-toolbox-form-row">

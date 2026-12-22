@@ -2594,6 +2594,36 @@
 .modal-backdrop .panel-bind-modal .panel-install-mode-choice .ssh-segmented button {
   white-space: nowrap;
 }
+.modal-backdrop .panel-bind-modal .panel-install-guide-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+.modal-backdrop .panel-bind-modal .panel-install-guide-link:hover {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent);
+}
+.modal-backdrop .panel-bind-modal .panel-install-guide-link:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: 2px;
+}
 .modal-backdrop .panel-bind-modal .panel-install-disk-disclosure {
   margin-top: 8px;
 }

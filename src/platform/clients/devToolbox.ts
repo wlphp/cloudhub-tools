@@ -189,6 +189,19 @@ export interface DevToolboxRsaVerifyResult {
   message: string;
 }
 
+export interface DevToolboxRsaKeyFilesResult {
+  publicKeyPem: string | null;
+  privateKeyPem: string | null;
+  keyBits: DevToolboxRsaKeyBits | null;
+  publicFile: string | null;
+  privateFile: string | null;
+  warnings: string[];
+}
+
+export function readDevToolboxRsaKeyFiles(paths: string[]) {
+  return nativeOnly<DevToolboxRsaKeyFilesResult>("dev_toolbox_rsa_read_key_files", { paths });
+}
+
 export function listDevToolboxRsaKeys() {
   return invokeOrWeb<DevToolboxRsaKeySummary[]>(
     "dev_toolbox_rsa_keys_list",
