@@ -2584,6 +2584,128 @@
   padding: 0 11px !important;
   font-size: 11.5px;
 }
+.modal-backdrop .panel-bind-modal .panel-install-mode-choice {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-mode-choice .ssh-segmented {
+  flex-wrap: wrap;
+}
+.modal-backdrop .panel-bind-modal .panel-install-mode-choice .ssh-segmented button {
+  white-space: nowrap;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-disclosure {
+  margin-top: 8px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 5px 9px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  box-shadow: none;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-toggle:hover,
+.modal-backdrop .panel-bind-modal .panel-install-disk-toggle[aria-expanded="true"] {
+  color: var(--jb-text);
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-toggle:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-toggle svg {
+  flex: 0 0 auto;
+  transition: transform 0.15s ease;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-toggle svg.is-open {
+  transform: rotate(90deg);
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-copy-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  box-shadow: none;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-copy-btn:hover {
+  border-color: var(--jb-accent);
+  color: var(--jb-accent);
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-copy-btn:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: 2px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-details {
+  padding: 8px 10px;
+  border-top: 1px solid var(--jb-border);
+  color: var(--jb-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-details p {
+  margin: 0;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-details p + p {
+  margin-top: 4px;
+}
+.modal-backdrop .panel-bind-modal .panel-install-disk-details code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--jb-bg);
+  color: var(--jb-text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+}
+.modal-backdrop .panel-disk-command-dialog .panel-disk-command-preview {
+  min-height: 360px;
+  margin-top: 8px;
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+}
+.modal-backdrop .panel-disk-command-dialog .modal-actions .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+@media (max-width: 560px) {
+  .modal-backdrop .panel-bind-modal .panel-install-disk-head {
+    flex-wrap: wrap;
+  }
+  .modal-backdrop .panel-disk-command-dialog .panel-disk-command-preview {
+    min-height: 260px;
+  }
+}
 .modal-backdrop .panel-bind-modal .panel-install-terminal-toggle {
   margin-top: 9px !important;
 }

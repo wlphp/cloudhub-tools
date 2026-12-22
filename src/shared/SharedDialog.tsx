@@ -30,7 +30,7 @@ function saveDialogSize(key: string, size: DialogSize) {
 }
 
 /** Shared shell; dragging and sizing use the existing app primitives. */
-export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, children, footer, headerActions, onClose, className = "", bodyClassName = "", footerClassName = "", backdropClassName = "", size = "large", closeLabel, showResize = true, defaultExpanded = false, closeDisabled = false, busy = false, role = "dialog", onSubmit, formRef, noValidate = false, initialFocus, onHeaderPointerDown, describedBy, resizable = true, detachable = true, sizeStorageKey, preserveSize = false, variant = "default" }: {
+export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, children, footer, headerActions, onClose, className = "", bodyClassName = "", footerClassName = "", backdropClassName = "", size = "large", closeLabel, showResize = true, defaultExpanded = false, closeDisabled = false, busy = false, role = "dialog", onSubmit, formRef, noValidate = false, initialFocus, onHeaderPointerDown, describedBy, resizable = true, detachable = true, sizeStorageKey, preserveSize = false, variant = "default", modal = true }: {
   title: string;
   /** 标题旁的补充徽标（如“已置顶”），随标题整行排版、自身不折行。 */
   titleExtra?: ReactNode;
@@ -67,6 +67,8 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
   preserveSize?: boolean;
   /** 外观变体：`pet` 为桌宠紧凑外观，交互仍走本组件；固定尺寸且不提供独立窗口。 */
   variant?: "default" | "pet";
+  /** 是否以模态遮罩拦截底层交互；设为 false 时以无遮罩浮层显示，允许操作底层页面（移动端仍保持模态）。 */
+  modal?: boolean;
 }) {
   const id = useId();
   const contextDocument = useDialogDocument();
@@ -84,6 +86,7 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
   const [detachError, setDetachError] = useState("");
   const mounted = useRef(false);
   const compact = variant === "pet";
+  const isModal = compact ? !detached : (modal || runningOnPhone) && !detached;
   const canDetach = detachable && runningInTauri && !runningOnPhone && !compact;
   const view = ownerDocument.defaultView!;
   const dialog = useRef<HTMLElement>(null);
@@ -135,7 +138,7 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
 
   useLayoutEffect(() => {
     // 桌宠外观不挂全局 modal 类，避免 ide-theme / 窄窗口通用规则的 !important 覆盖。
-    portal.className = compact ? `pet-dialog-backdrop ${backdropClassName}` : `modal-backdrop ide-theme shared-dialog-backdrop ${backdropClassName}${detached ? " dialog-popout-host" : ""}`;
+    portal.className = compact ? `pet-dialog-backdrop ${backdropClassName}` : `modal-backdrop ide-theme shared-dialog-backdrop ${backdropClassName}${detached ? " dialog-popout-host" : !isModal ? " shared-dialog-nonmodal" : ""}`;
     portal.dataset.sharedDialogHost = "true";
   });
 
@@ -216,8 +219,9 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
   };
 
   useEffect(() => {
-    const background = detached ? [] : [...ownerDocument.querySelectorAll<HTMLElement>("#root, body > .workspace-popout, body > .modal-backdrop, body > .pet-dialog-backdrop, body > .app-confirm-backdrop")]
+    const layers = detached ? [] : [...ownerDocument.querySelectorAll<HTMLElement>("#root, body > .workspace-popout, body > .modal-backdrop, body > .pet-dialog-backdrop, body > .app-confirm-backdrop")]
       .filter(element => element !== backdrop.current && !element.contains(backdrop.current));
+    const background = isModal ? layers : [];
     const owner = Symbol();
     background.forEach(element => {
       const state = isolation.get(element) ?? { original: element.inert, owners: new Set<symbol>() };
@@ -225,7 +229,7 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
       isolation.set(element, state);
       element.inert = true;
     });
-    if (backdrop.current) backdrop.current.style.zIndex = String(Math.max(10000, ...background.map(element => Number.parseInt(getComputedStyle(element).zIndex, 10) || 0)) + 1);
+    if (backdrop.current) backdrop.current.style.zIndex = String(Math.max(10000, ...layers.map(element => Number.parseInt(getComputedStyle(element).zIndex, 10) || 0)) + 1);
     const initial = initialFocus ? dialog.current?.querySelector<HTMLElement>(initialFocus) : null;
     if (initial) initial.focus();
     else if (!dialog.current?.contains(ownerDocument.activeElement)) dialog.current?.focus();
@@ -234,12 +238,16 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
       const current = dialog.current;
       if (!current || current.closest("[inert]")) return;
       // Child portals own their keyboard events despite React's portal bubbling.
-      if (event.target instanceof Element && event.target !== ownerDocument.body && !current.contains(event.target)) return;
+      if (isModal) {
+        if (event.target instanceof Element && event.target !== ownerDocument.body && !current.contains(event.target)) return;
+      } else if (!(event.target instanceof Node) || !current.contains(event.target)) {
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
         close.current();
-      } else if (event.key === "Tab") {
+      } else if (isModal && event.key === "Tab") {
         const controls = [...current.querySelectorAll<HTMLElement>(focusable)]
           .filter(element => element.getClientRects().length > 0 && !element.closest("[inert]"));
         const first = controls[0], last = controls[controls.length - 1];
@@ -264,9 +272,9 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
           isolation.delete(element);
         }
       });
-      if (opener.current?.isConnected && !opener.current.closest("[inert]")) opener.current.focus({ preventScroll: true });
+      if (isModal && opener.current?.isConnected && !opener.current.closest("[inert]")) opener.current.focus({ preventScroll: true });
     };
-  }, [ownerDocument, detached, portalReady]);
+  }, [ownerDocument, detached, portalReady, isModal]);
 
   // Anchor the opposite edge, and persist only sizes explicitly chosen by the user.
   const startResize = (event: ReactPointerEvent<HTMLDivElement>, direction: string) => {
@@ -363,7 +371,7 @@ export function SharedDialog({ title, titleExtra, subtitle, eyebrow, icon, child
   const content = <><div className={`${compact ? "pet-dialog-body" : "modal-body"} ${bodyClassName}`}>{children}</div>{footer && <footer className={`${compact ? "pet-dialog-footer" : "modal-actions"} ${footerClassName}`}>{footer}</footer>}</>;
   return portalReady ? createPortal(
     <DialogDocument.Provider value={ownerDocument}>
-      <section ref={dialog} className={compact ? `pet-dialog ${className}` : `modal modal-form-layout dialog-common-theme shared-content-dialog shared-dialog-${size} ${sizingEnabled ? "dialog-resizable" : ""} ${restoredSize ? "dialog-user-size" : ""} ${className}`} data-dialog-size-key={storageKey} role={role} aria-modal={detached ? undefined : true} aria-busy={busy || detaching} aria-labelledby={`${id}-title`} aria-describedby={describedBy ?? (subtitle ? `${id}-subtitle` : undefined)} style={restoredSize ? { "--dialog-user-width": `${restoredSize.width}px`, "--dialog-user-height": `${restoredSize.height}px` } as CSSProperties : undefined} tabIndex={-1} onPointerDownCapture={preserveCurrentSize} onKeyDownCapture={preserveCurrentSize}>
+      <section ref={dialog} className={compact ? `pet-dialog ${className}` : `modal modal-form-layout dialog-common-theme shared-content-dialog shared-dialog-${size} ${sizingEnabled ? "dialog-resizable" : ""} ${restoredSize ? "dialog-user-size" : ""} ${className}`} data-dialog-size-key={storageKey} role={role} aria-modal={isModal ? true : undefined} aria-busy={busy || detaching} aria-labelledby={`${id}-title`} aria-describedby={describedBy ?? (subtitle ? `${id}-subtitle` : undefined)} style={restoredSize ? { "--dialog-user-width": `${restoredSize.width}px`, "--dialog-user-height": `${restoredSize.height}px` } as CSSProperties : undefined} tabIndex={-1} onPointerDownCapture={preserveCurrentSize} onKeyDownCapture={preserveCurrentSize}>
         <header className={compact ? "pet-dialog-head" : "modal-head"} onPointerDown={event => {
           if (!detached) { if (onHeaderPointerDown) onHeaderPointerDown(event); else if (compact) startCompactDrag(event); return; }
           if (event.button !== 0 || (event.target as Element).closest("button, a, input, select, textarea, label")) return;

@@ -55,6 +55,7 @@ import {
 } from "./shared/utils/format";
 import { displayValue, extractAddresses, firstAddress, formatAssetDate, formatChineseDateTime, formatJson, remotePlatformFromPayload } from "./shared/utils/display";
 import { panelAddress, panelRootAddress, hiddenPanelAddress, panelCpuInfo, panelMemoryInfo, panelDiskInfo, panelDiskItems, panelNetworkInfo, panelLoadText, panelMetricLevel } from "./features/panels/panelMetrics";
+import { DATA_DISK_CANDIDATES, buildDiskMountCommand, buildDiskMountScripts, type PanelInstallAction } from "./features/panels/diskMountScript";
 import { resourceColumns } from "./features/resources/pure";
 import { fetchCachedSummary } from "./features/resources/cache";
 import { ResourceErrorList } from "./features/resources/ResourceErrorList";
@@ -375,6 +376,7 @@ function IdentityMenuItem({ icon: Icon, label, children }: { icon: typeof Globe2
 }
 
 type PanelInstallDraft = {
+  action: PanelInstallAction;
   name: string;
   command: string;
   host: string;
@@ -392,6 +394,7 @@ type PanelInstallDraft = {
 };
 
 const emptyPanelInstallDraft: PanelInstallDraft = {
+  action: "install",
   name: "",
   command: "",
   host: "",
@@ -775,6 +778,15 @@ function App() {
   const [panelDraft, setPanelDraft] = useState<PanelConnectionDraft>(emptyPanelConnectionDraft);
   const [panelInstallDraft, setPanelInstallDraft] = useState<PanelInstallDraft>(() => createEmptyPanelInstallDraft());
   const [panelInstallError, setPanelInstallError] = useState("");
+  const [panelDiskDisclosureOpen, setPanelDiskDisclosureOpen] = useState(false);
+  const [panelDiskCommandPreviewOpen, setPanelDiskCommandPreviewOpen] = useState(false);
+  const [panelDiskCommandCopied, setPanelDiskCommandCopied] = useState(false);
+  const [panelDiskCommandCopyError, setPanelDiskCommandCopyError] = useState("");
+  const panelDiskPreviewRef = useRef<HTMLTextAreaElement | null>(null);
+  const panelDiskCopyTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (panelDiskCopyTimerRef.current !== null) window.clearTimeout(panelDiskCopyTimerRef.current);
+  }, []);
   const [panelSaving, setPanelSaving] = useState(false);
   const [panelRefreshingIds, setPanelRefreshingIds] = useState<Set<number>>(new Set());
   const [panelBatchRefreshing, setPanelBatchRefreshing] = useState(false);
@@ -1528,6 +1540,10 @@ function App() {
     }
     setPanelDialogMode("bind");
     setPanelInstallError("");
+    setPanelDiskDisclosureOpen(false);
+    setPanelDiskCommandPreviewOpen(false);
+    setPanelDiskCommandCopied(false);
+    setPanelDiskCommandCopyError("");
     setPanelInstallDraft(createEmptyPanelInstallDraft(panelGroupFilters.length === 1 && panelGroupFilters[0] !== "未分组" ? panelGroupFilters[0] : ""));
     setPanelDraft(draft);
     setPanelDialog(true);
@@ -1552,6 +1568,10 @@ function App() {
     const assetRemark = `来源：${account.account_name} / ${asset.resource_type}`;
     setPanelDialogMode("bind");
     setPanelInstallError("");
+    setPanelDiskDisclosureOpen(false);
+    setPanelDiskCommandPreviewOpen(false);
+    setPanelDiskCommandCopied(false);
+    setPanelDiskCommandCopyError("");
     setPanelInstallDraft({
       ...createEmptyPanelInstallDraft(account.group_name || ""),
       name: assetName,
@@ -1717,15 +1737,22 @@ function App() {
   }
   async function installPanelViaTerminal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = panelInstallDraft.name.trim();
-    const command = normalizeTerminalCommand(panelInstallDraft.command);
+    const action = panelInstallDraft.action;
+    const isMountOnly = action === "mount_only";
+    const isMountAndInstall = action === "mount_and_install";
+    const rawName = panelInstallDraft.name.trim();
+    const installCommand = normalizeTerminalCommand(panelInstallDraft.command);
     const host = panelInstallDraft.host.trim();
     const username = panelInstallDraft.username.trim();
     const port = Number(panelInstallDraft.port) || 22;
-    if (!name) { setPanelInstallError("请填写面板名称"); return; }
-    if (!command) { setPanelInstallError("请粘贴要执行的安装命令"); return; }
+    const name = rawName || (isMountOnly ? host : "");
+    if (!isMountOnly && !rawName) { setPanelInstallError("请填写面板名称"); return; }
+    if (!isMountOnly && !installCommand) { setPanelInstallError("请粘贴要执行的安装命令"); return; }
     if (!host || !username) { setPanelInstallError("请填写主机 / IP 和 SSH 用户名"); return; }
     if (!Number.isInteger(port) || port < 1 || port > 65535) { setPanelInstallError("SSH 端口须为 1～65535 的整数"); return; }
+    const command = action === "install"
+      ? installCommand
+      : buildDiskMountCommand({ action, installCommand });
 
     const existingHost = managedHosts.find((item) =>
       item.platform === "linux"
@@ -1775,7 +1802,7 @@ function App() {
             tags: "",
             source_account_id: panelInstallDraft.source_account_id ?? null,
             source_asset_key: panelInstallDraft.source_asset_key ?? null,
-            remark: panelInstallDraft.remark.trim() || `新装面板：${name}`,
+            remark: panelInstallDraft.remark.trim() || (isMountOnly ? `数据盘挂载：${name}` : `新装面板：${name}`),
           });
           targetHost = savedHost;
           terminalAdded = true;
@@ -1861,14 +1888,38 @@ function App() {
         void probeManagedHost(targetHost.id);
       }
 
-      window.setTimeout(() => {
-        void remoteClient.writeSsh(result.sessionId, `${command}\n`).catch((error) => {
-          setSshError(`自动发送安装命令失败：${platformErrorMessage(error)}`);
-        });
-      }, 350);
+      if (action === "install") {
+        window.setTimeout(() => {
+          void remoteClient.writeSsh(result.sessionId, `${command}\n`).catch((error) => {
+            setSshError(`自动发送安装命令失败：${platformErrorMessage(error)}`);
+          });
+        }, 350);
+      } else {
+        const scripts = buildDiskMountScripts({ action, installCommand });
+        window.setTimeout(() => {
+          void (async () => {
+            try {
+              if (scripts.withInstall) {
+                await remoteClient.writeSshTextFile(result.sessionId, scripts.installFile, scripts.installScript);
+              }
+              await remoteClient.writeSshTextFile(result.sessionId, scripts.mountFile, scripts.mountScript);
+              await remoteClient.writeSsh(result.sessionId, `bash ${scripts.mountFile}\n`);
+            } catch {
+              await remoteClient.writeSsh(result.sessionId, `${command}\n`);
+            }
+          })().catch((error) => {
+            setSshError(`自动发送脚本失败：${platformErrorMessage(error)}`);
+          });
+        }, 350);
+      }
 
       const syncSummary = terminalAdded ? "已添加到终端管理，" : terminalSkipped ? "终端管理已存在该主机（已跳过），" : "";
-      setStatus(`${syncSummary}已打开终端并开始执行安装命令；安装完成后可直接选中复制面板信息`);
+      const actionSummary = isMountOnly
+        ? "已打开终端并开始检测数据盘；请在终端查看结果后输入 y 确认分区挂载"
+        : isMountAndInstall
+          ? "已打开终端并开始检测数据盘；请在终端查看结果后输入 y 确认，挂载完成后将自动执行安装命令"
+          : "已打开终端并开始执行安装命令；安装完成后可直接选中复制面板信息";
+      setStatus(`${syncSummary}${actionSummary}`);
     } catch (error) {
       setPanelInstallError(platformErrorMessage(error));
     } finally {
@@ -6813,6 +6864,18 @@ function App() {
         ))}</DialogPage>
         {panelDialog && (() => {
           const isInstallMode = !panelDraft.id && panelDialogMode === "install";
+          const installAction = panelInstallDraft.action;
+          const isMountOnlyAction = installAction === "mount_only";
+          const isMountAndInstallAction = installAction === "mount_and_install";
+          const submitLabel = isInstallMode
+            ? (panelSaving
+              ? "连接终端中…"
+              : isMountOnlyAction
+                ? "打开终端并分区"
+                : isMountAndInstallAction
+                  ? "打开终端并检测安装"
+                  : "打开终端并安装")
+            : (panelSaving ? "验证并保存中…" : panelDraft.id ? "验证并保存" : "绑定面板");
           const installPort = Number(panelInstallDraft.port) || 22;
           const matchedInstallHost = isInstallMode && panelInstallDraft.host.trim() && panelInstallDraft.username.trim()
             ? managedHosts.find((item) =>
@@ -6827,20 +6890,19 @@ function App() {
           <SharedDialog
             size="small"
             sizeStorageKey="app:panel-editor-compact"
+            modal={false}
             title={panelDraft.id ? "编辑面板" : "添加面板"}
             eyebrow={isInstallMode ? "SSH INSTALL · TERMINAL" : "BT / AAPANEL API"}
             className="panel-bind-modal"
             onSubmit={isInstallMode ? installPanelViaTerminal : savePanelConnection}
-            onClose={() => setPanelDialog(false)}
+            onClose={() => { setPanelDialog(false); setPanelDiskCommandPreviewOpen(false); setPanelDiskCommandCopied(false); setPanelDiskCommandCopyError(""); }}
             closeLabel="关闭面板配置"
             closeDisabled={panelSaving}
             footer={
               <>
                 <button type="button" className="secondary" disabled={panelSaving} onClick={() => setPanelDialog(false)}>取消</button>
                 <button type="submit" className="primary" disabled={panelSaving}>
-                  {isInstallMode
-                    ? (panelSaving ? "连接终端中…" : "打开终端并安装")
-                    : (panelSaving ? "验证并保存中…" : panelDraft.id ? "验证并保存" : "绑定面板")}
+                  {submitLabel}
                 </button>
               </>
             }
@@ -6875,11 +6937,65 @@ function App() {
               <>
                 {panelInstallError && <p role="alert" className="panel-install-error">{panelInstallError}</p>}
                 <div className="panel-modal-top-bar">
-                  <p className="panel-modal-inline-hint">通过 SSH 打开终端并自动执行安装命令；安装完成后可在终端选中（Ctrl+C）复制面板信息。</p>
+                  <p className="panel-modal-inline-hint">
+                    {isMountOnlyAction
+                      ? "通过 SSH 检测空盘与宝塔状态，终端确认 y 后分区格式化并挂载到 /www。"
+                      : isMountAndInstallAction
+                        ? "先检测并挂载空盘到 /www（需输入 y 确认），再执行下方安装命令。"
+                        : "通过 SSH 打开终端并自动执行安装命令；安装完成后可在终端选中（Ctrl+C）复制面板信息。"}
+                  </p>
                   {renderBaotaOfficialLink("打开宝塔官网查看官方安装脚本")}
                 </div>
-                <label>面板名称<input required value={panelInstallDraft.name} onChange={(event) => setPanelInstallDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：生产网站面板" autoFocus /></label>
-                <label>执行命令<textarea required rows={2} className="panel-install-command" spellCheck={false} value={panelInstallDraft.command} onChange={(event) => setPanelInstallDraft((current) => ({ ...current, command: event.target.value }))} placeholder="粘贴宝塔或 aaPanel 安装命令，例如：curl -sSO https://download.bt.cn/install/install_panel.sh && bash install_panel.sh ..." /></label>
+                <div className="panel-install-auth-choice panel-install-mode-choice">
+                  <span>执行内容</span>
+                  <div className="ssh-segmented" role="radiogroup" aria-label="执行内容">
+                    <button type="button" role="radio" aria-checked={installAction === "install"} className={installAction === "install" ? "active" : ""} onClick={() => { setPanelInstallDraft((current) => ({ ...current, action: "install" })); setPanelInstallError(""); }}>仅安装面板</button>
+                    <button type="button" role="radio" aria-checked={installAction === "mount_and_install"} className={installAction === "mount_and_install" ? "active" : ""} onClick={() => { setPanelInstallDraft((current) => ({ ...current, action: "mount_and_install" })); setPanelInstallError(""); }}>先分区再安装</button>
+                    <button type="button" role="radio" aria-checked={installAction === "mount_only"} className={installAction === "mount_only" ? "active" : ""} onClick={() => { setPanelInstallDraft((current) => ({ ...current, action: "mount_only" })); setPanelInstallError(""); }}>仅分区挂载</button>
+                  </div>
+                </div>
+                {(isMountOnlyAction || isMountAndInstallAction) && (
+                  <div className="panel-bind-disclosure panel-install-disk-disclosure">
+                    <div className="panel-install-disk-head">
+                      <button
+                        type="button"
+                        className="panel-install-disk-toggle"
+                        aria-expanded={panelDiskDisclosureOpen}
+                        aria-controls="panel-install-disk-details"
+                        onClick={() => setPanelDiskDisclosureOpen((open) => !open)}
+                      >
+                        <ChevronRight size={13} className={panelDiskDisclosureOpen ? "is-open" : ""} aria-hidden="true" />
+                        <span>
+                          {isMountOnlyAction
+                            ? "安全检测：未挂载的候选盘确认 y 后分区/重建并挂载 /www"
+                            : "安全检测：未挂载候选盘确认 y 后挂载 /www 并安装；无候选盘直接安装"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="panel-install-disk-copy-btn"
+                        onClick={() => {
+                          setPanelDiskCommandCopied(false);
+                          setPanelDiskCommandCopyError("");
+                          setPanelDiskCommandPreviewOpen(true);
+                        }}
+                      >
+                        <Copy size={12} aria-hidden="true" />
+                        <span>复制命令</span>
+                      </button>
+                    </div>
+                    {panelDiskDisclosureOpen && (
+                      <div id="panel-install-disk-details" className="panel-install-disk-details">
+                        <p>候选磁盘：{DATA_DISK_CANDIDATES.join("、")}。检测到已挂载、已写入 <code>fstab</code>、非整盘、多块候选盘、已安装宝塔面板、<code>/www</code> 非空或已挂载、磁盘超过 2TiB，均会直接中止且不做任何修改。</p>
+                        <p>若候选盘已有分区/文件系统但未挂载且未写入 <code>fstab</code>，终端会打印分区明细与警告，仅强制输入 <code>y</code> 后才清除旧签名、重建分区、<code>mkfs.ext4 -F</code> 并按 UUID 挂载到 <code>/www</code>。</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <label>{isMountOnlyAction ? "名称（可选）" : "面板名称"}<input required={!isMountOnlyAction} value={panelInstallDraft.name} onChange={(event) => setPanelInstallDraft((current) => ({ ...current, name: event.target.value }))} placeholder={isMountOnlyAction ? "留空默认使用主机 / IP" : "例如：生产网站面板"} autoFocus /></label>
+                {!isMountOnlyAction && (
+                  <label>执行命令<textarea required rows={2} className="panel-install-command" spellCheck={false} value={panelInstallDraft.command} onChange={(event) => setPanelInstallDraft((current) => ({ ...current, command: event.target.value }))} placeholder="粘贴宝塔或 aaPanel 安装命令，例如：curl -sSO https://download.bt.cn/install/install_panel.sh && bash install_panel.sh ..." /></label>
+                )}
                 <div className="form-grid panel-install-host-grid">
                   <label>主机 / IP<input required value={panelInstallDraft.host} onChange={(event) => setPanelInstallDraft((current) => ({ ...current, host: event.target.value }))} placeholder="203.0.113.10 或域名" /></label>
                   <label>SSH 端口<input required type="number" min={1} max={65535} value={panelInstallDraft.port} onChange={(event) => setPanelInstallDraft((current) => ({ ...current, port: Number(event.target.value) || 22 }))} placeholder="22" /></label>
@@ -6969,6 +7085,72 @@ function App() {
               </>
             )}
           </SharedDialog>
+          );
+        })()}
+        {panelDialog && panelDiskCommandPreviewOpen && !panelDraft.id && panelDialogMode === "install" && (panelInstallDraft.action === "mount_only" || panelInstallDraft.action === "mount_and_install") && (() => {
+          const previewInstallCmd = normalizeTerminalCommand(panelInstallDraft.command);
+          const previewIncludesInstall = panelInstallDraft.action === "mount_and_install" && Boolean(previewInstallCmd);
+          const previewCommand = buildDiskMountCommand({
+            action: previewIncludesInstall ? "mount_and_install" : "mount_only",
+            installCommand: previewIncludesInstall ? previewInstallCmd : undefined,
+          });
+          const closePreview = () => {
+            setPanelDiskCommandPreviewOpen(false);
+            setPanelDiskCommandCopied(false);
+            setPanelDiskCommandCopyError("");
+          };
+          const copyPreviewCommand = async () => {
+            try {
+              await navigator.clipboard.writeText(previewCommand);
+              setPanelDiskCommandCopyError("");
+              setPanelDiskCommandCopied(true);
+              setStatus(previewIncludesInstall ? "已复制“先分区再安装”脚本命令" : "已复制“仅分区挂载”检测脚本命令");
+              if (panelDiskCopyTimerRef.current !== null) window.clearTimeout(panelDiskCopyTimerRef.current);
+              panelDiskCopyTimerRef.current = window.setTimeout(() => setPanelDiskCommandCopied(false), 1800);
+            } catch {
+              panelDiskPreviewRef.current?.focus();
+              panelDiskPreviewRef.current?.select();
+              setPanelDiskCommandCopied(false);
+              setPanelDiskCommandCopyError("无法自动写入剪贴板，已为你全选命令，请按 Ctrl+C 复制。");
+            }
+          };
+          return (
+            <SharedDialog
+              size="large"
+              sizeStorageKey="app:panel-disk-command-preview"
+              title={previewIncludesInstall ? "先分区再安装命令" : "仅分区挂载命令"}
+              eyebrow="SHELL SCRIPT · PREVIEW"
+              className="panel-bind-modal panel-disk-command-dialog"
+              detachable={false}
+              closeLabel="关闭命令预览"
+              onClose={closePreview}
+              footer={
+                <>
+                  <button type="button" className="secondary" onClick={closePreview}>关闭</button>
+                  <button type="button" className="primary" onClick={() => { void copyPreviewCommand(); }}>
+                    {panelDiskCommandCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                    {panelDiskCommandCopied ? "已复制" : "复制命令"}
+                  </button>
+                </>
+              }
+            >
+              <p className="panel-modal-inline-hint">
+                {previewIncludesInstall
+                  ? `已包含下方安装命令（共 ${previewCommand.length} 字符）。可直接粘贴到 Linux root SSH 终端执行，终端显示检测结果后输入 y 才会继续。`
+                  : panelInstallDraft.action === "mount_and_install"
+                    ? `当前未填写“执行命令”，以下为纯分区挂载检测脚本（共 ${previewCommand.length} 字符）；填写安装命令后将自动追加到脚本末尾。`
+                    : `可直接粘贴到 Linux root SSH 终端执行（共 ${previewCommand.length} 字符），终端显示检测结果后输入 y 才会分区挂载到 /www。`}
+              </p>
+              {panelDiskCommandCopyError && <p role="alert" className="panel-install-error">{panelDiskCommandCopyError}</p>}
+              <textarea
+                ref={panelDiskPreviewRef}
+                readOnly
+                spellCheck={false}
+                aria-label="数据盘检测与挂载命令"
+                className="panel-install-command panel-disk-command-preview"
+                value={previewCommand}
+              />
+            </SharedDialog>
           );
         })()}
         {sshPreflight && (() => {
