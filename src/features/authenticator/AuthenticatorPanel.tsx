@@ -6,8 +6,9 @@ import { GroupNameInput } from "../../shared/GroupNameInput";
 import { SortSelectionControls } from "../../shared/SortSelectionControls";
 import { useSortableDrag } from "../../shared/useSortableDrag";
 import { MultiSelectFilter } from "../../shared/MultiSelectFilter";
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronDown, Copy, Download, Edit3, Eye, EyeOff, Filter, Grid2X2, GripVertical, KeyRound, List, LockKeyhole, Plus, Search, ShieldCheck, Star, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { Check, ChevronDown, Copy, Download, Edit3, Eye, EyeOff, Filter, Grid2X2, GripVertical, ImagePlus, KeyRound, Layers, List, LockKeyhole, Plus, QrCode, Search, ShieldCheck, SlidersHorizontal, Star, Trash2, Upload, X } from "lucide-react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { PaginationBar, PAGE_SIZE_OPTIONS } from "../../shared/PaginationBar";
 import { useGridPageSize } from "../../shared/useGridPageSize";
 import { authenticatorClient as client, type AuthCode, type AuthEntry, type AuthInput, type AuthPreview } from "../../platform/clients/authenticator";
@@ -72,6 +73,11 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
     onMove: moveAuthenticatorEntry,
   });
   const [draft, setDraft] = useState<AuthInput | null>(null);
+  const [qrStaged, setQrStaged] = useState<{ token: string; entryId: string; duplicate: boolean; issuer: string; account: string } | null>(null);
+  const [qrDropActive, setQrDropActive] = useState(false);
+  const [qrDecoding, setQrDecoding] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const draftSurfaceRef = useRef<HTMLDivElement>(null);
   const [modal, setModal] = useState<"import" | "export" | "delete" | "delete-all" | null>(null);
   const [uriText, setUriText] = useState("");
   const [preview, setPreview] = useState<AuthPreview | null>(null);
@@ -133,8 +139,179 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
   const scanning = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const clearDraftQrStage = useCallback((notifyServer = false) => {
+    setQrStaged((prev) => {
+      if (prev && notifyServer) void client.cancel().catch(() => {});
+      return null;
+    });
+    setDraft((current) => current ? { ...current, stageToken: undefined, stageEntryId: undefined } : current);
+  }, []);
+  const closeDraftDialog = useCallback(() => {
+    hideDraftSecret();
+    setQrDropActive(false);
+    setQrDecoding(false);
+    setAdvancedOpen(false);
+    setQrStaged((prev) => {
+      if (prev) void client.cancel().catch(() => {});
+      return null;
+    });
+    setDraft(null);
+    setError("");
+  }, [hideDraftSecret]);
+  const openDraftDialog = useCallback((initial: AuthInput) => {
+    hideDraftSecret();
+    setQrDropActive(false);
+    setQrDecoding(false);
+    setQrStaged((prev) => {
+      if (prev) void client.cancel().catch(() => {});
+      return null;
+    });
+    const nonDefault = initial.kind !== DEFAULT_OTP_PARAMS.kind || initial.algorithm !== DEFAULT_OTP_PARAMS.algorithm || initial.digits !== DEFAULT_OTP_PARAMS.digits || (initial.kind !== "hotp" && initial.period !== DEFAULT_OTP_PARAMS.period);
+    setAdvancedOpen(nonDefault);
+    setDraft(initial);
+    setError("");
+  }, [hideDraftSecret]);
+  const parseDraftQr = useCallback(async (input: { qr: boolean; image?: number[]; path?: string; text?: string }) => {
+    if (actionBusy.current || qrDecoding) return;
+    actionBusy.current = true;
+    setQrDecoding(true);
+    setBusy(true);
+    setError("");
+    try {
+      const data = await client.prepare(input);
+      if (!alive.current || !data) return;
+      if (!data.items.length) {
+        setError(data.errors[0] || "未在图片中识别到有效的 OTP 二维码");
+        return;
+      }
+      if (data.items.length > 1) {
+        hideDraftSecret();
+        setQrStaged(null);
+        setDraft(null);
+        setModal("import");
+        setPreview(data);
+        setChoices(Object.fromEntries(data.items.map((item) => [item.entry.id, item.duplicateId ? "skip" : "add"])));
+        return;
+      }
+      const item = data.items[0];
+      const parsed = item.entry;
+      hideDraftSecret();
+      setQrStaged({
+        token: data.token,
+        entryId: parsed.id,
+        duplicate: Boolean(item.duplicateId),
+        issuer: parsed.issuer,
+        account: parsed.account,
+      });
+      setDraft((current) => {
+        const base = current ?? emptyDraft();
+        return {
+          ...base,
+          issuer: parsed.issuer || base.issuer,
+          account: parsed.account || base.account,
+          kind: parsed.kind,
+          algorithm: parsed.algorithm,
+          digits: parsed.digits,
+          period: parsed.period,
+          counter: parsed.counter,
+          secret: "",
+          stageToken: data.token,
+          stageEntryId: parsed.id,
+        };
+      });
+      const nonDefault = parsed.kind !== DEFAULT_OTP_PARAMS.kind || parsed.algorithm !== DEFAULT_OTP_PARAMS.algorithm || parsed.digits !== DEFAULT_OTP_PARAMS.digits || (parsed.kind !== "hotp" && parsed.period !== DEFAULT_OTP_PARAMS.period);
+      if (nonDefault) setAdvancedOpen(true);
+    } catch (reason) {
+      if (alive.current) setError(reason instanceof Error ? reason.message : "二维码识别失败，请确认图片清晰包含 OTP 二维码");
+    } finally {
+      actionBusy.current = false;
+      if (alive.current) {
+        setQrDecoding(false);
+        setBusy(false);
+      }
+    }
+  }, [hideDraftSecret, qrDecoding]);
+  const parseDraftImageFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      setError("请拖入或粘贴图片文件（支持 PNG / JPEG / GIF / WebP）");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("二维码图片不能超过 10 MiB");
+      return;
+    }
+    const bytes = [...new Uint8Array(await file.arrayBuffer())];
+    await parseDraftQr({ qr: true, image: bytes });
+  }, [parseDraftQr]);
+  useEffect(() => {
+    if (!draft) return;
+    const onPaste = (event: globalThis.ClipboardEvent) => {
+      if (!event.clipboardData) return;
+      const files = [...event.clipboardData.files];
+      const imageFile = files.find((item) => item.type.startsWith("image/"))
+        ?? [...event.clipboardData.items].find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile()
+        ?? null;
+      if (imageFile) {
+        event.preventDefault();
+        void parseDraftImageFile(imageFile);
+        return;
+      }
+      const text = event.clipboardData.getData("text/plain").trim();
+      if (/^otpauth(?:-migration)?:\/\//i.test(text)) {
+        event.preventDefault();
+        void parseDraftQr({ qr: false, text });
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [draft, parseDraftImageFile, parseDraftQr]);
+  useEffect(() => {
+    if (!draft || !runningInTauri || mobile) return;
+    let disposed = false;
+    const listener = getCurrentWebview().onDragDropEvent((event) => {
+      const payload = event.payload;
+      if (payload.type === "leave") {
+        setQrDropActive(false);
+        return;
+      }
+      const box = draftSurfaceRef.current?.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const x = payload.position.x / dpr;
+      const y = payload.position.y / dpr;
+      const inside = !box || (x >= box.left - 24 && x <= box.right + 24 && y >= box.top - 24 && y <= box.bottom + 24);
+      setQrDropActive(inside && payload.type !== "drop");
+      if (payload.type !== "drop" || !inside) return;
+      setQrDropActive(false);
+      if (payload.paths.length !== 1) {
+        setError("请一次拖入一张二维码图片");
+        return;
+      }
+      if (!disposed) void parseDraftQr({ qr: true, path: payload.paths[0] });
+    }).catch(() => () => {});
+    return () => {
+      disposed = true;
+      setQrDropActive(false);
+      void listener.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, [draft, mobile, parseDraftQr]);
+  const handleDraftDomDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (![...event.dataTransfer.types].includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!qrDropActive) setQrDropActive(true);
+  };
+  const handleDraftDomDrop = (event: DragEvent<HTMLDivElement>) => {
+    const file = [...event.dataTransfer.files].find((item) => item.type.startsWith("image/"));
+    if (!file) {
+      setQrDropActive(false);
+      return;
+    }
+    event.preventDefault();
+    setQrDropActive(false);
+    void parseDraftImageFile(file);
+  };
   const clearSecrets = useCallback(() => {
-    ++epoch.current; setUnlocked(false); setEntries([]); setCodes({}); setDraft(null); setModal(null);
+    ++epoch.current; setUnlocked(false); setEntries([]); setCodes({}); setDraft(null); setQrStaged(null); setQrDropActive(false); setQrDecoding(false); setModal(null);
     setPreview(null); setChoices({}); setSelected(new Set()); setSorting(false); setPassword("");
     setUriText("");
     setCopied(""); setCopyNotice(null); if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -343,32 +520,60 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
 
   return <section className={panelClassName} onPointerDown={touch} onKeyDown={touch}>
     <ToastNotice message={copyNotice?.text} tone={copyNotice?.failed ? "error" : "info"} />
-    <div className="auth-header"><div><h2><ShieldCheck size={22} /> {mobile ? "身份验证器" : "验证器"}</h2><span>{entryCount} 个验证码 · 本地加密保存</span></div><div className="auth-actions">
-      <button disabled={busy} onClick={() => { hideDraftSecret(); setDraft(emptyDraft()); setError(""); }}><Plus size={16} /> 新增</button>
-      <button disabled={busy} onClick={() => { setModal("import"); setError(""); }}><Upload size={16} /> 导入</button>
-      <button disabled={busy || !entries.length} onClick={() => { setModal("export"); setError(""); }}><Download size={16} /> {selected.size ? `导出所选（${selected.size}）` : "选择导出"}</button>
-      {entryCount > 0 && <button className="danger" disabled={busy} onClick={() => setModal("delete-all")}><Trash2 size={16} /> 清空重录</button>}
-    </div></div>{alerts}
+    <div className="auth-header">
+      <div className="auth-header-title">
+        {!mobile && <span className="auth-header-badge" aria-hidden="true"><ShieldCheck size={18} /></span>}
+        <div className="auth-header-copy">
+          <h2>
+            {mobile && <ShieldCheck size={20} />}
+            <span>{mobile ? "身份验证器" : "验证器"}</span>
+            {!mobile && <em className="auth-header-count" aria-label={`共 ${entryCount} 个验证码`}>{entryCount}</em>}
+          </h2>
+          <span>{mobile ? `${entryCount} 个验证码 · 本地加密保存` : "TOTP / HOTP 动态口令 · 密钥仅加密保存于当前设备"}</span>
+        </div>
+      </div>
+      <div className="auth-actions">
+        <button className="auth-primary" disabled={busy} onClick={() => openDraftDialog(emptyDraft())}><Plus size={15} /> 新增</button>
+        <button disabled={busy} onClick={() => { setModal("import"); setError(""); }}><Upload size={14} /> 导入</button>
+        <button disabled={busy || !entries.length} title="勾选验证码后可导出部分条目" onClick={() => { setModal("export"); setError(""); }}><Download size={14} /> {selected.size ? `导出所选（${selected.size}）` : "选择导出"}</button>
+        {entryCount > 0 && <button className="auth-btn-danger-ghost" disabled={busy} onClick={() => setModal("delete-all")}><Trash2 size={14} /> 清空重录</button>}
+      </div>
+    </div>{alerts}
     {mobile && <button type="button" className="mobile-list-filter-toggle auth-mobile-tools-toggle" aria-expanded={mobileToolsOpen} aria-controls="auth-mobile-tools-panel" onClick={() => setMobileToolsOpen(open => !open)}><Filter size={15} aria-hidden="true" /><span>筛选与显示 · {mobileToolsSummary}</span><ChevronDown size={15} aria-hidden="true" /></button>}
-    <div id={mobile ? "auth-mobile-tools-panel" : undefined} hidden={mobile && !mobileToolsOpen} className={mobile ? "auth-mobile-tools-panel" : undefined}>
-    <div className="auth-toolbar"><div className="auth-search"><Search size={16} /><input aria-label="搜索验证码" placeholder="搜索服务商、账户或备注" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-      {mobile && groups.length > 0 && <MultiSelectFilter className="auth-group-filter" label="分组" ariaLabel="筛选验证码分组" allLabel="全部分组" total={entries.length} options={groupOptions} selected={groupFilters} onChange={setGroupFilters} />}
-      <select aria-label="验证码排序" value={sort} onChange={(event) => setSort(event.target.value)}><option value="custom">自定义顺序</option><option value="name">按服务商名称</option></select>
-      <div className="auth-view" role="group" aria-label="显示方式"><button aria-label="卡片视图" title="卡片视图" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}><Grid2X2 size={17} /></button><button aria-label="列表视图" title="列表视图" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><List size={17} /></button></div>
-    </div>
-    <div className="auth-filters">
-      {!mobile && groups.length > 0 && <MultiSelectFilter className="auth-group-filter" label="分组" ariaLabel="筛选验证码分组" allLabel="全部分组" total={entries.length} options={groupOptions} selected={groupFilters} onChange={setGroupFilters} />}
-      {entries.length > 0 && <div className="auth-categories" role="group" aria-label="服务商分类统计">
-        {[{ id: "all", issuer: "", label: "全部", count: entries.length }, ...categories].map((item) => <button className={`auth-category ${item.id === "all" ? "" : issuerTone(item.issuer)}`} key={item.id} aria-label={`${item.id === "all" ? "全部服务商" : item.label}，共 ${item.count} 项`} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}><span className="auth-category-dot" aria-hidden="true" /><span className="auth-category-name">{item.label}</span><strong>{item.count}</strong>{category === item.id && <Check size={14} aria-hidden="true" />}</button>)}
+    <div id={mobile ? "auth-mobile-tools-panel" : undefined} hidden={mobile && !mobileToolsOpen} className={mobile ? "auth-mobile-tools-panel" : "auth-desktop-shell"}>
+      <div className="auth-toolbar">
+        <div className="auth-search">
+          <Search size={15} aria-hidden="true" />
+          <input aria-label="搜索验证码" placeholder="搜索服务商、账户或备注" value={search} onChange={(event) => setSearch(event.target.value)} />
+          {search && <button type="button" className="auth-search-clear" aria-label="清空搜索" title="清空搜索" onClick={() => setSearch("")}><X size={13} /></button>}
+        </div>
+        {groups.length > 0 && <MultiSelectFilter className="auth-group-filter" label="分组" ariaLabel="筛选验证码分组" allLabel="全部分组" total={entries.length} options={groupOptions} selected={groupFilters} onChange={setGroupFilters} />}
+        <select className="auth-sort-select" aria-label="验证码排序" value={sort} onChange={(event) => setSort(event.target.value)}><option value="custom">自定义顺序</option><option value="name">按服务商名称</option></select>
+        <div className="auth-view" role="group" aria-label="显示方式">
+          <button aria-label="卡片视图" title="卡片视图" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}><Grid2X2 size={15} /></button>
+          <button aria-label="列表视图" title="列表视图" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><List size={15} /></button>
+        </div>
+        {!mobile && entries.length > 0 && <>
+          <span className="auth-toolbar-divider" aria-hidden="true" />
+          <SortSelectionControls label="验证码" keys={visible.map(entry => entry.id)} selected={selected} sorting={sorting} scope="本页" onToggleAll={() => setSelected(old => { const next = new Set(old); const all = visible.length > 0 && visible.every(entry => next.has(entry.id)); visible.forEach(entry => all ? next.delete(entry.id) : next.add(entry.id)); return next; })} onSortingChange={next => { setSorting(next); if (next && sort !== "custom") { setSort("custom"); setPage(1); } }} disabled={busy || visible.length < 1} />
+        </>}
+      </div>
+      {entries.length > 0 && <div className="auth-filters">
+        <div className="auth-categories" role="group" aria-label="服务商分类统计">
+          {[{ id: "all", issuer: "", label: "全部", count: entries.length }, ...categories].map((item) => <button className={`auth-category ${item.id === "all" ? "is-all" : issuerTone(item.issuer)}`} key={item.id} aria-label={`${item.id === "all" ? "全部服务商" : item.label}，共 ${item.count} 项`} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.id === "all" ? <Layers size={13} className="auth-category-all-icon" aria-hidden="true" /> : <ProviderIcon issuer={item.issuer} size={14} />}<span className="auth-category-name">{item.label}</span><strong>{item.count}</strong></button>)}
+        </div>
+      </div>}
+      {!mobile && entries.length > 0 && (selected.size > 0 || sorting) && <div className="auth-selection-bar">
+        <div className="auth-selection-summary">{sorting ? <span>拖动卡片左上角手柄调整顺序 · 置顶与未置顶条目分开排序</span> : <span>已选 <strong>{selected.size}</strong> 项验证码</span>}</div>
+        {selected.size > 0 && <div className="auth-selection-actions"><button className="auth-primary" disabled={busy} onClick={() => { setModal("export"); setError(""); }}><Download size={13} /> 导出所选</button><button onClick={() => setSelected(new Set())}>取消选择</button><button className="auth-btn-danger-ghost" disabled={busy} onClick={() => setModal("delete")}><Trash2 size={13} /> 删除所选</button></div>}
       </div>}
     </div>
-    </div>
-    {entries.length > 0 && <div className="auth-selection"><SortSelectionControls label="验证码" keys={visible.map(entry => entry.id)} selected={selected} sorting={sorting} scope="本页" onToggleAll={() => setSelected(old => { const next = new Set(old); const all = visible.length > 0 && visible.every(entry => next.has(entry.id)); visible.forEach(entry => all ? next.delete(entry.id) : next.add(entry.id)); return next; })} onSortingChange={next => { setSorting(next); if (next && sort !== "custom") { setSort("custom"); setPage(1); } }} disabled={busy || visible.length < 1} />{sorting && <span>已选 {selected.size} 项 · 置顶与未置顶条目分开排序</span>}{selected.size > 0 ? <><button className="auth-primary" disabled={busy} onClick={() => { setModal("export"); setError(""); }}><Download size={14} /> 导出所选</button><button onClick={() => setSelected(new Set())}>取消选择</button><button disabled={busy} onClick={() => setModal("delete")}><Trash2 size={14} /> 删除所选</button></> : !sorting && <span className="auth-hint">勾选验证码后可导出部分条目</span>}</div>}
+    {mobile && entries.length > 0 && <div className="auth-selection"><SortSelectionControls label="验证码" keys={visible.map(entry => entry.id)} selected={selected} sorting={sorting} scope="本页" onToggleAll={() => setSelected(old => { const next = new Set(old); const all = visible.length > 0 && visible.every(entry => next.has(entry.id)); visible.forEach(entry => all ? next.delete(entry.id) : next.add(entry.id)); return next; })} onSortingChange={next => { setSorting(next); if (next && sort !== "custom") { setSort("custom"); setPage(1); } }} disabled={busy || visible.length < 1} />{sorting && <span>已选 {selected.size} 项 · 置顶与未置顶条目分开排序</span>}{selected.size > 0 ? <><button className="auth-primary" disabled={busy} onClick={() => { setModal("export"); setError(""); }}><Download size={14} /> 导出所选</button><button onClick={() => setSelected(new Set())}>取消选择</button><button disabled={busy} onClick={() => setModal("delete")}><Trash2 size={14} /> 删除所选</button></> : !sorting && <span className="auth-hint">勾选验证码后可导出部分条目</span>}</div>}
     {!visible.length ? <div className="auth-empty"><KeyRound size={36} /><h3>{entries.length ? "没有匹配的验证码" : "还没有验证码"}</h3><p>{entries.length ? "调整搜索条件、服务商类别或分组。" : "导入 Ente 文件、识别二维码图片，或手动添加 OTP 密钥。"}</p></div> : <div ref={gridPagination.gridRef} className={`auth-cards ${layout === "list" ? "auth-list" : ""}`}>
       {visible.map((entry) => { const code = codes[entry.id]; return <article className={`auth-card ${code && code.remaining <= 5 && entry.kind !== "hotp" ? "auth-expiring" : ""}`} data-authenticator-sort-id={entry.id} key={entry.id}>
         <div className="auth-card-heading"><div className="auth-card-top">{sorting ? <button type="button" className="auth-drag-handle" aria-label={`拖动排序 ${entry.issuer} ${entry.account}`} title="拖动排序" disabled={busy} onPointerDown={event => drag.startDrag(event, entry.id)}><GripVertical size={16} /></button> : <label><input aria-label={`选择 ${entry.issuer} ${entry.account}`} type="checkbox" checked={selected.has(entry.id)} onChange={(event) => setSelected((old) => { const next = new Set(old); event.target.checked ? next.add(entry.id) : next.delete(entry.id); return next; })} /></label>}<div className="auth-identity"><strong title={entry.issuer}>{entry.issuer || "未指定服务商"}</strong></div>
           <button className={entry.pinned ? "auth-pinned" : ""} aria-label={`${entry.pinned ? "取消置顶" : "置顶"} ${entry.account}`} disabled={busy} onClick={() => void action(async () => { await client.save({ ...entry, pinned: !entry.pinned }); await refresh(); })}><Star size={16} fill={entry.pinned ? "currentColor" : "none"} /></button>
-          <button aria-label={`编辑 ${entry.account}`} onClick={() => { hideDraftSecret(); setDraft({ ...entry, secret: "" }); setError(""); }}><Edit3 size={15} /></button>
+          <button aria-label={`编辑 ${entry.account}`} onClick={() => openDraftDialog({ ...entry, secret: "" })}><Edit3 size={15} /></button>
           <ProviderIcon issuer={entry.issuer} />
         </div><div className="auth-account"><span>{entry.account || "未指定账户"}</span><button className="auth-copy-account" aria-label={`复制账号 ${entry.account}`} title="复制账号" disabled={busy || !entry.account} onClick={() => void copyCode(entry, "account")}>{copied === `${entry.id}:account` ? <Check size={14} /> : <Copy size={14} />}</button></div></div>
         <div className="auth-code-row"><button className="auth-code" aria-label={`复制 ${entry.account} 验证码`} title="复制当前验证码" disabled={busy || !code} onClick={() => void copyCode(entry)}>{displayCode(code?.current)}{copied === `${entry.id}:current` ? <Check size={15} /> : <Copy size={15} />}</button>
@@ -380,22 +585,90 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
     </div>}
     {filtered.length > 0 && <PaginationBar className="auth-pagination store-pagination" page={safePage} pageSize={pageSize} paginationPageSize={gridPagination.pageSize} total={filtered.length} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} pageSizeOptions={[...PAGE_SIZE_OPTIONS, 100]} />}
 
-    {draft && <Modal sizeStorageKey="features/authenticator/authenticator-panel/authenticator-panel" title={draft.id ? "编辑验证码" : "新增验证码"} busy={busy} mobileForm={mobile} close={() => { hideDraftSecret(); setDraft(null); setError(""); }} onSubmit={(event) => { event.preventDefault(); const input = draft; hideDraftSecret(); setDraft({ ...draft, secret: "" }); void action(async () => { await client.save(input); setDraft(null); await refresh(); setMessage("验证码已保存"); }); }} footer={<><button type="button" className="secondary" disabled={busy} onClick={() => { hideDraftSecret(); setDraft(null); }}>取消</button><button className="primary" disabled={busy} type="submit">{busy ? "保存中…" : "保存"}</button></>}>
-      <div className="auth-form-grid"><DialogField label="服务商"><GroupNameInput groups={issuers} maxLength={256} list="auth-issuer-options" placeholder="选择已有服务商或输入新服务商" value={draft.issuer} onChange={(event) => setDraft({ ...draft, issuer: event.target.value })} /></DialogField><DialogField label="账户"><input maxLength={512} value={draft.account} onChange={(event) => setDraft({ ...draft, account: event.target.value })} /></DialogField></div>
-      <DialogField label={draft.id ? "OTP 密钥（留空保留原密钥）" : "OTP 密钥"} controlAction={<button type="button" className="auth-secret-eye" disabled={revealingSecret} aria-busy={revealingSecret} aria-label={showDraftSecret ? "隐藏 OTP 密钥" : "显示 OTP 密钥"} aria-pressed={showDraftSecret} title={showDraftSecret ? "隐藏密钥（15 秒后自动清除）" : draft.id && !draft.secret ? "查询已保存密钥" : "显示密钥"} onClick={() => void toggleDraftSecret()}>{showDraftSecret ? <EyeOff size={17} /> : <Eye size={17} />}</button>}><input type={showDraftSecret ? "text" : "password"} autoComplete="off" spellCheck={false} required={!draft.id} maxLength={1024} value={savedSecret || draft.secret || ""} readOnly={!!savedSecret || revealingSecret} onChange={(event) => { setSavedSecret(""); setDraft({ ...draft, secret: event.target.value }); }} /></DialogField>
-      {draft.id && <small>{revealingSecret ? "正在读取已保存密钥…" : savedSecret ? "已保存密钥只读显示，15 秒后自动清除；隐藏后可输入新密钥。" : "点击眼睛可查询已保存密钥；输入新密钥会在保存后替换原密钥。"}</small>}
-      {otpPresetHint && <p className="auth-hint auth-otp-preset">已识别：{otpPresetHint}。按默认参数保存即可；如服务商另有设置，以它给出的参数为准。</p>}
-      <div className="auth-form-grid"><DialogField label="类型"><select value={draft.kind} onChange={(event) => { const kind = event.target.value as AuthInput["kind"]; setDraft({ ...draft, kind, digits: kind === "steam" ? 5 : 6, algorithm: "SHA1", period: 30 }); }}><option value="totp">TOTP（时间）</option><option value="hotp">HOTP（计数）</option><option value="steam">Steam</option></select></DialogField><DialogField label="算法"><select disabled={draft.kind === "steam"} value={draft.algorithm} onChange={(event) => setDraft({ ...draft, algorithm: event.target.value as AuthInput["algorithm"] })}>{["SHA1", "SHA256", "SHA512"].map((value) => <option key={value} value={value}>{value === "SHA1" ? "SHA1（默认）" : value}</option>)}</select></DialogField>
-      <DialogField label="位数"><select disabled={draft.kind === "steam"} value={draft.digits} onChange={(event) => setDraft({ ...draft, digits: Number(event.target.value) })}>{(draft.kind === "steam" ? [5] : [6, 7, 8]).map((value) => <option key={value}>{value}</option>)}</select></DialogField><DialogField label={draft.kind === "hotp" ? "计数" : "周期（秒）"}><input type={draft.kind === "hotp" ? "text" : "number"} inputMode="numeric" pattern={draft.kind === "hotp" ? "[0-9]{1,20}" : undefined} min={1} max={3600} disabled={draft.kind === "steam"} value={draft.kind === "hotp" ? draft.counter : draft.period} onChange={(event) => setDraft({ ...draft, [draft.kind === "hotp" ? "counter" : "period"]: draft.kind === "hotp" ? event.target.value : Number(event.target.value) })} /></DialogField>
-      <DialogField label="分组"><GroupNameInput groups={groups} maxLength={128} list="auth-group-options" value={draft.group} onChange={(event) => setDraft({ ...draft, group: event.target.value })} /></DialogField><DialogField label="排序序号"><input type="number" min={-2147483648} max={2147483647} value={draft.order} onChange={(event) => setDraft({ ...draft, order: Number(event.target.value) })} /></DialogField></div>
-      <details className="auth-otp-tips"><summary>算法、位数和周期怎么填？</summary><div>
-        <p>这三项必须与服务商给出的参数完全一致，填错会持续生成无效验证码。加密算法（SHA1 / SHA256 / SHA512）、位数和周期由服务商在签发时决定，和账户类型无关，同一服务商不同账户也可能不同。</p>
-        <p>绝大多数服务商（Google、GitHub、OpenAI、Microsoft、Oracle、阿里云等）默认 <strong>SHA1 · 6 位 · 30 秒</strong>；Steam 固定为 5 位字母数字；个别企业或自建系统使用 8 位、60 秒或 SHA256 / SHA512。</p>
-        <p>建议扫描或粘贴服务商提供的 otpauth 二维码，CloudHub 会自动识别这些参数，无需手动填写。</p>
-        {otpParamsDiffer && <p className="auth-otp-warn">当前参数不是默认值，请确认服务商页面/二维码中的设置与之一致。</p>}
-      </div></details>
-      <DialogField label="备注"><textarea maxLength={4096} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /></DialogField><label className="auth-checkbox"><input type="checkbox" checked={draft.pinned} onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })} />置顶</label>
-      {error && <p className="auth-error" role="alert">{error}</p>}
+    {draft && <Modal sizeStorageKey="features/authenticator/authenticator-panel/authenticator-panel" title={draft.id ? "编辑验证码" : "新增验证码"} busy={busy} mobileForm={mobile} close={closeDraftDialog} onSubmit={(event) => { event.preventDefault(); const input = draft; hideDraftSecret(); setDraft({ ...draft, secret: "" }); void action(async () => { await client.save(input); setQrStaged(null); setDraft(null); await refresh(); setMessage("验证码已保存"); }); }} footer={<><button type="button" className="secondary" disabled={busy} onClick={closeDraftDialog}>取消</button><button className="primary" disabled={busy || qrDecoding} type="submit">{busy && !qrDecoding ? "保存中…" : "保存"}</button></>}>
+      <div
+        ref={draftSurfaceRef}
+        className={`auth-editor-shell${qrDropActive ? " is-drop-active" : ""}`}
+        onDragOver={handleDraftDomDragOver}
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setQrDropActive(false); }}
+        onDrop={handleDraftDomDrop}
+      >
+        {qrStaged ? (
+          <div className={`auth-qr-recognized${qrStaged.duplicate ? " is-warning" : ""}`}>
+            <div className="auth-qr-recognized-main">
+              <ProviderIcon issuer={draft.issuer || qrStaged.issuer} size={22} />
+              <div className="auth-qr-recognized-copy">
+                <strong>已从二维码识别密钥并自动填充</strong>
+                <span>{qrStaged.duplicate ? "提示：密码库中可能已存在相同密钥的验证码，请核对后再保存" : "密钥仅保存在原生进程，可继续完善服务商、分组与备注后直接保存"}</span>
+              </div>
+            </div>
+            <div className="auth-qr-recognized-actions">
+              <button type="button" disabled={busy} onClick={() => void parseDraftQr({ qr: true })}>重新选图</button>
+              <button type="button" disabled={busy} onClick={() => clearDraftQrStage(true)}>改用手动</button>
+            </div>
+          </div>
+        ) : (
+          <div className={`auth-qr-dropzone${qrDropActive ? " is-active" : ""}${qrDecoding ? " is-loading" : ""}`}>
+            <div className="auth-qr-dropzone-icon" aria-hidden="true">
+              {qrDropActive ? <ImagePlus size={18} /> : <QrCode size={18} />}
+            </div>
+            <div className="auth-qr-dropzone-copy">
+              <strong>{qrDecoding ? "正在识别二维码…" : qrDropActive ? "松开图片即可识别二维码" : draft.id ? "拖入或粘贴新二维码可替换参数与密钥" : "拖入二维码图片，或直接 Ctrl+V 粘贴截图"}</strong>
+              <span>支持 PNG / JPEG / WebP 截图与 otpauth:// 链接，自动填入服务商、账户与密钥</span>
+            </div>
+            <div className="auth-qr-dropzone-actions">
+              {mobile && runningInTauri && <button type="button" disabled={busy} onClick={() => void scanOtp()}><QrCode size={14} /> 扫码</button>}
+              <button type="button" disabled={busy} onClick={() => void parseDraftQr({ qr: true })}><ImagePlus size={14} /> 选择图片</button>
+            </div>
+          </div>
+        )}
+
+        <div className="auth-editor-section">
+          <div className="auth-form-grid">
+            <DialogField label="服务商"><GroupNameInput groups={issuers} maxLength={256} list="auth-issuer-options" placeholder="例如 Google、GitHub、OpenAI" value={draft.issuer} onChange={(event) => setDraft({ ...draft, issuer: event.target.value })} /></DialogField>
+            <DialogField label="账户"><input maxLength={512} placeholder="邮箱或用户名" value={draft.account} onChange={(event) => setDraft({ ...draft, account: event.target.value })} /></DialogField>
+          </div>
+
+          {!qrStaged && (
+            <>
+              <DialogField label={draft.id ? "OTP 密钥（留空保留原密钥）" : "OTP 密钥"} controlAction={<button type="button" className="auth-secret-eye" disabled={revealingSecret} aria-busy={revealingSecret} aria-label={showDraftSecret ? "隐藏 OTP 密钥" : "显示 OTP 密钥"} aria-pressed={showDraftSecret} title={showDraftSecret ? "隐藏密钥（15 秒后自动清除）" : draft.id && !draft.secret ? "查询已保存密钥" : "显示密钥"} onClick={() => void toggleDraftSecret()}>{showDraftSecret ? <EyeOff size={16} /> : <Eye size={16} />}</button>}><input type={showDraftSecret ? "text" : "password"} autoComplete="off" spellCheck={false} required={!draft.id} maxLength={1024} placeholder={draft.id ? "留空则保留当前已加密密钥" : "粘贴 Base32 密钥，或直接在上方拖入/粘贴二维码"} value={savedSecret || draft.secret || ""} readOnly={!!savedSecret || revealingSecret} onChange={(event) => { setSavedSecret(""); setDraft({ ...draft, secret: event.target.value }); }} /></DialogField>
+              {draft.id && <small className="auth-editor-help">{revealingSecret ? "正在读取已保存密钥…" : savedSecret ? "已保存密钥只读显示，15 秒后自动清除；隐藏后可输入新密钥。" : "点击右侧眼睛可查看已保存密钥；输入新密钥会在保存后替换原密钥。"}</small>}
+            </>
+          )}
+
+          {otpPresetHint && <p className="auth-editor-preset">{otpPresetHint}</p>}
+
+          <div className="auth-form-grid auth-editor-group-row">
+            <DialogField label="分组"><GroupNameInput groups={groups} maxLength={128} list="auth-group-options" placeholder="选择已有分组或输入新分组" value={draft.group} onChange={(event) => setDraft({ ...draft, group: event.target.value })} /></DialogField>
+            <DialogField label="快捷置顶">
+              <label className="auth-pin-toggle">
+                <input type="checkbox" checked={draft.pinned} onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })} />
+                <span>置顶显示在列表前列</span>
+              </label>
+            </DialogField>
+          </div>
+        </div>
+
+        <details className={`auth-advanced-box${otpParamsDiffer ? " is-custom" : ""}`} open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
+          <summary>
+            <span className="auth-advanced-title"><SlidersHorizontal size={13} aria-hidden="true" />高级 OTP 参数与排序</span>
+            <span className="auth-advanced-summary">{draft.kind.toUpperCase()} · {draft.algorithm} · {draft.digits} 位 · {draft.kind === "hotp" ? `计数 ${draft.counter}` : `${draft.period} 秒`}</span>
+          </summary>
+          <div className="auth-advanced-body">
+            <div className="auth-form-grid">
+              <DialogField label="类型"><select value={draft.kind} onChange={(event) => { const kind = event.target.value as AuthInput["kind"]; setDraft({ ...draft, kind, digits: kind === "steam" ? 5 : 6, algorithm: "SHA1", period: 30 }); }}><option value="totp">TOTP（时间）</option><option value="hotp">HOTP（计数）</option><option value="steam">Steam</option></select></DialogField>
+              <DialogField label="算法"><select disabled={draft.kind === "steam"} value={draft.algorithm} onChange={(event) => setDraft({ ...draft, algorithm: event.target.value as AuthInput["algorithm"] })}>{["SHA1", "SHA256", "SHA512"].map((value) => <option key={value} value={value}>{value === "SHA1" ? "SHA1（默认）" : value}</option>)}</select></DialogField>
+              <DialogField label="位数"><select disabled={draft.kind === "steam"} value={draft.digits} onChange={(event) => setDraft({ ...draft, digits: Number(event.target.value) })}>{(draft.kind === "steam" ? [5] : [6, 7, 8]).map((value) => <option key={value}>{value}</option>)}</select></DialogField>
+              <DialogField label={draft.kind === "hotp" ? "计数" : "周期（秒）"}><input type={draft.kind === "hotp" ? "text" : "number"} inputMode="numeric" pattern={draft.kind === "hotp" ? "[0-9]{1,20}" : undefined} min={1} max={3600} disabled={draft.kind === "steam"} value={draft.kind === "hotp" ? draft.counter : draft.period} onChange={(event) => setDraft({ ...draft, [draft.kind === "hotp" ? "counter" : "period"]: draft.kind === "hotp" ? event.target.value : Number(event.target.value) })} /></DialogField>
+              <DialogField label="排序序号"><input type="number" min={-2147483648} max={2147483647} value={draft.order} onChange={(event) => setDraft({ ...draft, order: Number(event.target.value) })} /></DialogField>
+            </div>
+            <p className="auth-advanced-note">绝大多数服务商默认 SHA1 · 6 位 · 30 秒，仅在服务商明确指定特殊参数时修改。{otpParamsDiffer ? "当前为非默认参数，请确认与服务商一致。" : ""}</p>
+          </div>
+        </details>
+
+        <DialogField label="备注"><textarea rows={2} maxLength={4096} placeholder="可选备注（例如账号用途、备用恢复说明）" value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /></DialogField>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+      </div>
     </Modal>}
     {modal === "import" && <Modal sizeStorageKey="features/authenticator/authenticator-panel/authenticator-panel/2" title="导入验证码" busy={busy} close={closeModal} footer={preview ? <><button type="button" className="secondary" disabled={busy} onClick={() => { setPreview(null); setChoices({}); void client.cancel(); }}>重新选择</button><button type="button" className="primary" disabled={busy || !preview.items.length || !Object.values(choices).some((value) => value !== "skip")} onClick={() => void action(async () => { const result = await client.confirmImport(preview.token, preview.items.map((item) => ({ id: item.entry.id, action: choices[item.entry.id] || "skip" }))); closeModal(); await refresh(); setMessage(`导入完成：新增 ${result.added}，更新 ${result.updated}，跳过 ${result.skipped}`); })}>{busy ? "导入中…" : "确认导入"}</button></> : undefined}>
       {!preview ? <><p>支持无口令 CloudHub 完整备份、Ente / OTP 明文文件及 OTP 二维码。旧版加密文件请先用原口令解密后再导入。</p>

@@ -30,6 +30,19 @@ fn ssh_credentials(input: &SshConnectInput, saved: &Option<SavedSshCredentials>)
         .ok_or("请输入 SSH 密码，或使用已保存的密码连接".into())
 }
 
+pub(crate) async fn connect_ssh_session(
+    config: Arc<client::Config>,
+    host: &str,
+    port: u16,
+    proxy_id: Option<&str>,
+    handler: SshHostKeyHandler,
+) -> Result<client::Handle<SshHostKeyHandler>, String> {
+    let stream = crate::core::network::connect_tcp_for_proxy_id(host, port, proxy_id).await?;
+    client::connect_stream(config, stream, handler)
+        .await
+        .map_err(|error| format!("{error}"))
+}
+
 pub(crate) async fn authenticate_ssh(session: &mut client::Handle<SshHostKeyHandler>, username: &str, credentials: &SshCredentials, context: &str) -> Result<(), String> {
     let authenticated = match credentials {
         SshCredentials::Password(password) => session.authenticate_password(username.to_string(), password.clone()).await
@@ -154,12 +167,14 @@ pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input
         expected_fingerprint: saved.as_ref().and_then(|value| value.host_key_fingerprint.clone()),
         observed_fingerprint: observed_fingerprint.clone(),
     };
+    let effective_proxy_id = input.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
+        .or_else(|| saved.as_ref().and_then(|value| value.proxy_id.clone()).map(|value| value.trim().to_string()).filter(|value| !value.is_empty()));
     let config = Arc::new(client::Config {
         keepalive_interval: Some(std::time::Duration::from_secs(30)),
         keepalive_max: 3,
         ..client::Config::default()
     });
-    let mut session = client::connect(config, (host.clone(), port), handler).await
+    let mut session = connect_ssh_session(config, &host, port, effective_proxy_id.as_deref(), handler).await
         .map_err(|error| {
             if observed_fingerprint.lock().ok().and_then(|value| value.clone()).is_some() {
                 "SSH 主机密钥与已保存记录不一致，已拒绝连接。请确认服务器变更后清除本地 SSH 配置再重试。".to_string()
@@ -222,7 +237,7 @@ pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input
         }
     }
     let session_id = Uuid::new_v4().to_string();
-    let profile = SshConnectionProfile { host: persisted_input.host.clone(), port, username: persisted_input.username.clone(), credentials, fingerprint: fingerprint.clone() };
+    let profile = SshConnectionProfile { host: persisted_input.host.clone(), port, username: persisted_input.username.clone(), credentials, fingerprint: fingerprint.clone(), proxy_id: effective_proxy_id };
     store.terminals.lock().map_err(|_| "SSH 终端状态不可用".to_string())?.insert(session_id.clone(), SshTerminal { commands: command_sender, output: output_receiver, profile });
     Ok(SshConnectResult { session_id, host_key_fingerprint: fingerprint })
 }
@@ -242,12 +257,14 @@ pub(crate) async fn ssh_test_connection(input: SshConnectInput) -> PlatformResul
     let credentials = ssh_credentials(&input, &saved)?;
     let observed_fingerprint = Arc::new(Mutex::new(None));
     let handler = SshHostKeyHandler { expected_fingerprint: saved.as_ref().and_then(|value| value.host_key_fingerprint.clone()), observed_fingerprint: observed_fingerprint.clone() };
+    let effective_proxy_id = input.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
+        .or_else(|| saved.as_ref().and_then(|value| value.proxy_id.clone()).map(|value| value.trim().to_string()).filter(|value| !value.is_empty()));
     let config = Arc::new(client::Config {
         keepalive_interval: Some(std::time::Duration::from_secs(30)),
         keepalive_max: 3,
         ..client::Config::default()
     });
-    let mut session = client::connect(config, (host.as_str(), port), handler).await.map_err(|error| format!("连接 SSH 主机失败: {error}"))?;
+    let mut session = connect_ssh_session(config, host.as_str(), port, effective_proxy_id.as_deref(), handler).await.map_err(|error| format!("连接 SSH 主机失败: {error}"))?;
     authenticate_ssh(&mut session, &username, &credentials, "测试").await?;
     session.disconnect(russh::Disconnect::ByApplication, "SSH connection test completed", "en").await.map_err(|error| format!("关闭测试连接失败: {error}"))?;
     Ok(())
@@ -345,7 +362,7 @@ async fn ssh_exec(profile: SshConnectionProfile, command: &str, stdin: Option<Ve
         keepalive_max: 3,
         ..client::Config::default()
     });
-    let mut session = client::connect(config, (profile.host.as_str(), profile.port), handler).await.map_err(|error| format!("文件管理连接 SSH 主机失败: {error}"))?;
+    let mut session = connect_ssh_session(config, profile.host.as_str(), profile.port, profile.proxy_id.as_deref(), handler).await.map_err(|error| format!("文件管理连接 SSH 主机失败: {error}"))?;
     authenticate_ssh(&mut session, &profile.username, &profile.credentials, "文件管理").await?;
     let mut channel = session.channel_open_session().await.map_err(|error| format!("打开文件管理通道失败: {error}"))?;
     channel.exec(true, command).await.map_err(|error| format!("执行远程文件操作失败: {error}"))?;

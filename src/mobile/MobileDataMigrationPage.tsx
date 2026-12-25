@@ -14,7 +14,7 @@ const entries = [
 ] as const;
 
 export function MobileDataMigrationPage({ onNavigate }: { onNavigate: (destination: MobileMigrationDestination) => void }) {
-  const [dataPath, setDataPath] = useState("");
+  const [dataPath, setDataPath] = useState(runningInTauri ? "" : "CloudHubTools-Dev（浏览器隔离测试目录）");
   const [loading, setLoading] = useState(runningInTauri);
   const [error, setError] = useState("");
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -31,6 +31,11 @@ export function MobileDataMigrationPage({ onNavigate }: { onNavigate: (destinati
   async function refreshPath() {
     setLoading(true);
     setError("");
+    if (!runningInTauri) {
+      setDataPath("CloudHubTools-Dev（浏览器隔离测试目录）");
+      setLoading(false);
+      return;
+    }
     try { setDataPath(await appClient.dataPath()); }
     catch { setError("读取存储位置失败，请重试。"); }
     finally { setLoading(false); }
@@ -40,8 +45,8 @@ export function MobileDataMigrationPage({ onNavigate }: { onNavigate: (destinati
     <section className="mobile-import-card mobile-migration-storage" aria-labelledby="mobile-storage-title">
       <div className="mobile-migration-storage-heading">
         <span className="mobile-provider-avatar"><HardDrive size={20} aria-hidden="true" /></span>
-        <div><h2 id="mobile-storage-title">存储位置</h2><p>{!runningInTauri ? "请在手机 App 内查看本机目录" : loading ? "正在读取存储位置…" : error ? "暂时无法读取" : "应用私有目录 · 数据保存在本机"}</p></div>
-        <div className="mobile-migration-storage-actions"><button type="button" className="secondary" aria-label="打开数据目录" title="打开数据目录" disabled={!runningInTauri || loading || !dataPath} onClick={() => setDirectoryOpen(true)}><FolderOpen size={18} aria-hidden="true" /></button><button type="button" className="secondary" aria-label="刷新存储位置" title="刷新存储位置" disabled={!runningInTauri || loading} onClick={() => void refreshPath()}><RefreshCw size={18} className={loading ? "mobile-spin" : ""} aria-hidden="true" /></button></div>
+        <div><h2 id="mobile-storage-title">存储位置</h2><p>{loading ? "正在读取存储位置…" : error ? "暂时无法读取" : runningInTauri ? "应用私有目录 · 数据保存在本机" : "浏览器调试模式 · 隔离测试库目录"}</p></div>
+        <div className="mobile-migration-storage-actions"><button type="button" className="secondary" aria-label="打开数据目录" title="打开数据目录" disabled={loading || !dataPath} onClick={() => setDirectoryOpen(true)}><FolderOpen size={18} aria-hidden="true" /></button><button type="button" className="secondary" aria-label="刷新存储位置" title="刷新存储位置" disabled={loading} onClick={() => void refreshPath()}><RefreshCw size={18} className={loading ? "mobile-spin" : ""} aria-hidden="true" /></button></div>
       </div>
       {dataPath && <details className="mobile-migration-storage-details"><summary>查看数据目录</summary><div id="mobile-data-path" role="textbox" aria-label="CloudHub 数据目录" aria-readonly="true" tabIndex={0}>{dataPath}</div><p>数据库、加密密钥与本机备份保存在此目录。</p></details>}
       {error && <p className="mobile-migration-storage-error" role="alert">{error}</p>}

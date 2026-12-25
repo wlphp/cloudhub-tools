@@ -20,11 +20,9 @@ export interface AppLockConfigPatch {
   autoLockSeconds?: number;
 }
 
-// 仅开发预览（vite dev 且无 Tauri 运行时）生效：为样式调整提供内存模拟状态，
-// 使应用锁页面在 H5 中完整可交互。生产构建 import.meta.env.DEV 为 false，
-// 全部走原生命令；浏览器打开生产构建仍显示“仅移动端 App 支持”状态。
+// 非 Tauri 浏览器环境使用内存隔离预览状态，确保网页端完整可交互，不阻断页面与表单测试。
 const previewEnabled =
-  import.meta.env.DEV && typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
+  typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
 // H5 访问 ?applock-demo=1 时初始即为锁定，直接演示锁屏覆盖层。
 const previewLockedInitially =

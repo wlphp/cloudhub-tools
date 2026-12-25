@@ -1,11 +1,37 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, ArrowLeft, ChevronRight, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
-import { memberClient, type Member, type MemberMessage } from "../platform/clients/member";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AlertCircle, ArrowLeft, Copy, Globe, KeyRound, Loader2, Mail, MapPin, Monitor, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { memberClient, type Member, type MemberLoginRecord } from "../platform/clients/member";
 import { readRememberedMemberEmail, rememberMemberEmail } from "../features/member/memberEmail";
+import { PaginationBar } from "../shared/PaginationBar";
+import { IpLocation } from "../features/servers/IpLocation";
+import { locationAddress, startLocationBatch, stopLocationBatch, useIpLocations } from "../features/servers/ip-location-store";
 
-function beijingTime(value: string) {
-  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value.replace(" ", "T")}Z`);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" }).format(date);
+const LOGIN_EVENT_LABELS: Record<MemberLoginRecord["event"], string> = {
+  login: "登录",
+  register: "注册",
+  logout: "退出",
+  send_code: "发送验证码",
+};
+
+function formatBeijingTime(value: string) {
+  const normalized = value.includes("T") ? value : value.replace(" ", "T");
+  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    })
+      .formatToParts(date)
+      .map(part => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 export function MobileMemberPage({ member, onMember, onBack, onNotice, openInbox = false, onInboxOpened, onUnreadCount }: { member: Member | null; onMember: (member: Member | null) => void; onBack: () => void; onNotice: (message: string) => void; openInbox?: boolean; onInboxOpened?: () => void; onUnreadCount?: (count: number) => void }) {
@@ -15,25 +41,43 @@ export function MobileMemberPage({ member, onMember, onBack, onNotice, openInbox
   const [busy, setBusy] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
   const [error, setError] = useState("");
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const [messages, setMessages] = useState<MemberMessage[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [selectedMessage, setSelectedMessage] = useState<MemberMessage | null>(null);
-  const [messagesBusy, setMessagesBusy] = useState(false);
-  const [messagesError, setMessagesError] = useState("");
+  const [invalidField, setInvalidField] = useState<"email" | "code" | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logs, setLogs] = useState<MemberLoginRecord[]>([]);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsHasNext, setLogsHasNext] = useState(false);
+  const [logsBusy, setLogsBusy] = useState(false);
+  const [logsError, setLogsError] = useState("");
+  const locationStore = useIpLocations();
 
-  async function loadMessages() {
-    setMessagesBusy(true);
-    setMessagesError("");
+  const missingIpTargets = useMemo(() => {
+    const seen = new Set<string>();
+    const targets: { ip: string; name: string }[] = [];
+    for (const record of logs) {
+      const address = locationAddress(record.ip || "");
+      if (!address || address === "-" || seen.has(address)) continue;
+      seen.add(address);
+      if (!locationStore.entries.get(address)?.data) {
+        targets.push({ ip: address, name: address });
+      }
+    }
+    return targets;
+  }, [logs, locationStore.entries]);
+
+  const batchRunning = locationStore.batch.phase === "running";
+
+  async function loadLoginLogs(page = logsPage) {
+    setLogsBusy(true);
+    setLogsError("");
     try {
-      const page = await memberClient.messages(1);
-      setMessages(page.items);
-      setUnreadCount(page.unread_count);
-      onUnreadCount?.(page.unread_count);
+      const items = await memberClient.loginLogs(page);
+      setLogs(items);
+      setLogsHasNext(items.length >= 20);
+      onUnreadCount?.(0);
     } catch (reason) {
-      setMessagesError(reason instanceof Error ? reason.message : String(reason));
+      setLogsError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setMessagesBusy(false);
+      setLogsBusy(false);
     }
   }
 
@@ -45,29 +89,57 @@ export function MobileMemberPage({ member, onMember, onBack, onNotice, openInbox
 
   useEffect(() => {
     if (!member) {
-      setMessages([]);
-      setUnreadCount(0);
-      setMessagesError("");
-      setInboxOpen(false);
-      setSelectedMessage(null);
+      setLogs([]);
+      setLogsPage(1);
+      setLogsHasNext(false);
+      setLogsError("");
+      setLogsOpen(false);
     }
   }, [member?.id]);
 
   useEffect(() => {
     if (!openInbox || !member) return;
-    setInboxOpen(true);
-    setSelectedMessage(null);
+    setLogsOpen(true);
+    setLogsPage(1);
     onInboxOpened?.();
-    void loadMessages();
+    void loadLoginLogs(1);
   }, [openInbox, member?.id]);
+
+  const validateEmailValue = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "请输入邮箱地址";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return "请输入有效的邮箱地址";
+    return "";
+  };
 
   const handleLogin = async (event: FormEvent) => {
     event.preventDefault();
+    const emailErr = validateEmailValue(email);
+    if (emailErr) {
+      setError(emailErr);
+      setInvalidField("email");
+      document.getElementById("mobile-member-email")?.focus();
+      return;
+    }
+    const trimmedCode = code.trim();
+    if (!trimmedCode) {
+      setError("请输入 6 位邮箱验证码");
+      setInvalidField("code");
+      document.getElementById("mobile-member-code")?.focus();
+      return;
+    }
+    if (!/^[0-9]{6}$/.test(trimmedCode)) {
+      setError("验证码须为 6 位数字");
+      setInvalidField("code");
+      document.getElementById("mobile-member-code")?.focus();
+      return;
+    }
     rememberMemberEmail(email);
     setBusy(true);
     setError("");
+    setInvalidField(null);
     try {
-      onMember(await memberClient.login(email.trim(), code));
+      onMember(await memberClient.login(email.trim(), trimmedCode));
       onNotice("登录成功");
       onBack();
     } catch (reason) {
@@ -77,52 +149,103 @@ export function MobileMemberPage({ member, onMember, onBack, onNotice, openInbox
     }
   };
 
-  const openMessage = async (message: MemberMessage) => {
+  const handlePageChange = (nextPage: number) => {
+    setLogsPage(nextPage);
+    void loadLoginLogs(nextPage);
+  };
+
+  const copyIp = async (ip: string) => {
+    if (!ip) return;
     try {
-      const detail = await memberClient.message(message.id);
-      setSelectedMessage(detail);
-      setMessages(current => current.map(item => item.id === detail.id ? detail : item));
-      setUnreadCount(current => {
-        const next = Math.max(0, current - (message.read_at ? 0 : 1));
-        onUnreadCount?.(next);
-        return next;
-      });
-    } catch (reason) {
-      onNotice(reason instanceof Error ? reason.message : String(reason));
+      await navigator.clipboard.writeText(ip);
+      onNotice(`已复制 IP：${ip}`);
+    } catch {
+      onNotice("复制失败，请手动长按复制");
     }
   };
 
   return <div className="mobile-member-page">
-    {member ? inboxOpen ? <section className="mobile-member-section mobile-member-inbox">
-      <div className="mobile-member-section-title">
-        <button type="button" className="mobile-member-back" aria-label="返回" onClick={onBack}><ArrowLeft size={19} /></button>
-        <div><h1>{selectedMessage ? "消息详情" : "会员消息"}</h1><p>{unreadCount} 条未读</p></div>
-        {!selectedMessage && <button type="button" className="mobile-member-inbox-allread" disabled={messagesBusy || unreadCount === 0} onClick={async () => {
-          try {
-            await memberClient.markAllMessagesRead();
-            setMessages(items => items.map(item => ({ ...item, read_at: item.read_at || new Date().toISOString() })));
-            setUnreadCount(0);
-            onUnreadCount?.(0);
-          } catch (reason) {
-            onNotice(reason instanceof Error ? reason.message : String(reason));
-          }
-        }}>全部已读</button>}
+    {member ? logsOpen ? <section className="mobile-member-section mobile-member-inbox mobile-member-logs-view">
+      <header className="mobile-member-logs-topbar">
+        <button type="button" className="mobile-member-logs-back" aria-label="返回" onClick={onBack}><ArrowLeft size={20} aria-hidden="true" /></button>
+        <h1>最近登录记录</h1>
+        <button type="button" className="mobile-member-logs-icon-btn" aria-label="刷新最近登录记录" title="刷新" disabled={logsBusy} onClick={() => void loadLoginLogs(logsPage)}>
+          <RefreshCw size={17} className={logsBusy ? "mobile-spin" : ""} aria-hidden="true" />
+        </button>
+      </header>
+
+      <div className="mobile-member-logs-subbar">
+        <span className="mobile-member-logs-caption">北京时间{logs.length > 0 ? ` · 第 ${logsPage} 页 · ${logs.length} 条` : ""}</span>
+        {logs.length > 0 && (
+          batchRunning ? (
+            <button type="button" className="mobile-member-logs-batch is-running" disabled={locationStore.batch.stopping} onClick={() => stopLocationBatch()}>
+              <Square size={11} aria-hidden="true" />
+              <span>{locationStore.batch.stopping ? "停止中…" : `查询中 ${locationStore.batch.current}/${locationStore.batch.total} · 停止`}</span>
+            </button>
+          ) : missingIpTargets.length > 0 ? (
+            <button type="button" className="mobile-member-logs-batch" onClick={() => void startLocationBatch(missingIpTargets)}>
+              <MapPin size={12} aria-hidden="true" />
+              <span>一键查归属地 ({missingIpTargets.length})</span>
+            </button>
+          ) : (
+            <span className="mobile-member-logs-cached">本页归属地已缓存</span>
+          )
+        )}
       </div>
-      {selectedMessage ? <>
-        <button type="button" className="mobile-member-back" aria-label="返回消息列表" onClick={() => setSelectedMessage(null)}><ArrowLeft size={19} />返回消息列表</button>
-        <article className="mobile-member-message-detail"><h2>{selectedMessage.title}</h2><time>{beijingTime(selectedMessage.created_at)}</time><p>{selectedMessage.content}</p></article>
-      </> : messagesBusy ? <p className="mobile-member-empty" role="status">正在加载消息…</p> : messagesError ? <div className="mobile-member-load-error" role="alert"><AlertCircle size={20} aria-hidden="true" /><strong>消息暂时无法加载</strong><p>{messagesError}</p><button type="button" onClick={() => void loadMessages()} disabled={messagesBusy}><RefreshCw size={15} aria-hidden="true" />重试</button></div> : messages.length ? <div className="mobile-member-message-list">{messages.map(item => <button type="button" key={item.id} className={`mobile-member-message-row${item.read_at ? " is-read" : " is-unread"}`} onClick={() => void openMessage(item)}><span><strong>{item.title}</strong><small>{beijingTime(item.created_at)}</small><span>{item.content}</span></span>{!item.read_at && <i aria-label="未读" />}<ChevronRight size={17} /></button>)}</div> : <p className="mobile-member-empty" role="status">暂无消息</p>}
+
+      {logsBusy && logs.length === 0 ? <p className="mobile-member-empty" role="status">正在读取登录记录…</p>
+        : logsError && logs.length === 0 ? <div className="mobile-member-load-error" role="alert"><AlertCircle size={20} aria-hidden="true" /><strong>登录记录暂时无法加载</strong><p>{logsError}</p><button type="button" onClick={() => void loadLoginLogs(logsPage)} disabled={logsBusy}><RefreshCw size={15} aria-hidden="true" />重试</button></div>
+        : logs.length > 0 ? <>
+          {logsError && <p className="mobile-member-error" role="alert">{logsError}</p>}
+          <ul className="mobile-member-login-logs" aria-label="最近登录记录列表">
+            {logs.map((record, index) => {
+              const ok = record.result === "success";
+              return (
+                <li key={`${record.created_at}-${record.event}-${index}`} className={`mobile-member-log-card${ok ? "" : " is-failed"}`}>
+                  <div className="mobile-member-log-head">
+                    <div className="mobile-member-log-event">
+                      <span className={`mobile-member-log-dot${ok ? " is-success" : " is-failed"}`} aria-hidden="true" />
+                      <strong>{LOGIN_EVENT_LABELS[record.event] ?? record.event}</strong>
+                      <span className="mobile-member-log-source">
+                        {record.client_type === "native" ? <Monitor size={11} aria-hidden="true" /> : <Globe size={11} aria-hidden="true" />}
+                        {record.client_type === "native" ? "客户端" : "网站"}
+                      </span>
+                      {!ok && <span className="mobile-member-log-fail-tag">失败</span>}
+                    </div>
+                    <time className="mobile-member-log-time">{formatBeijingTime(record.created_at)}</time>
+                  </div>
+                  <div className="mobile-member-log-ipbox">
+                    <button type="button" className="mobile-member-log-ip-copy" title={`复制 IP：${record.ip}`} onClick={() => void copyIp(record.ip)}>
+                      <code>{record.ip}</code>
+                      <Copy size={12} aria-hidden="true" />
+                    </button>
+                    <div className="mobile-member-log-location">
+                      <IpLocation ip={record.ip} />
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <PaginationBar className="mobile-member-log-pagination" page={logsPage} pageSize={20} hasNext={logsHasNext} disabled={logsBusy} onPageChange={handlePageChange} />
+        </> : <p className="mobile-member-empty" role="status">暂无登录记录</p>}
     </section> : <div className="mobile-member-empty" role="status">正在返回…</div> : <>
       <header className="mobile-member-heading"><button type="button" className="mobile-member-back" onClick={onBack} aria-label="返回"><ArrowLeft size={19} /></button><div><p>账户与身份</p><h1>登录 / 注册</h1></div></header>
       <p className="mobile-member-login-hint">同步昵称、头像与会员身份。本机云资源与凭据始终保存在本机。</p>
-      <form className="mobile-member-login" onSubmit={event => void handleLogin(event)}>
-        <label htmlFor="mobile-member-email">邮箱</label><div className="mobile-member-input"><Mail size={17} aria-hidden="true" /><input id="mobile-member-email" type="email" autoComplete="email" required maxLength={254} value={email} disabled={busy} onChange={event => setEmail(event.target.value)} onBlur={event => rememberMemberEmail(event.currentTarget.value)} placeholder="输入你的邮箱" /></div>
-        <label htmlFor="mobile-member-code">邮箱验证码</label><div className="mobile-member-input"><KeyRound size={17} aria-hidden="true" /><input id="mobile-member-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} disabled={busy} onChange={event => setCode(event.target.value)} placeholder="6 位验证码" /><button type="button" disabled={busy || sendingCode || remaining > 0} onClick={async () => {
-          const field = document.getElementById("mobile-member-email") as HTMLInputElement | null;
-          if (!field?.reportValidity()) return;
-          rememberMemberEmail(field.value);
+      <form className="mobile-member-login" noValidate onSubmit={event => void handleLogin(event)}>
+        <label htmlFor="mobile-member-email">邮箱</label><div className={`mobile-member-input${invalidField === "email" ? " is-invalid" : ""}`}><Mail size={17} aria-hidden="true" /><input id="mobile-member-email" type="email" autoComplete="email" maxLength={254} value={email} disabled={busy} onChange={event => { setEmail(event.target.value); if (invalidField === "email") { setInvalidField(null); setError(""); } }} onBlur={event => rememberMemberEmail(event.currentTarget.value)} placeholder="输入你的邮箱" /></div>
+        <label htmlFor="mobile-member-code">邮箱验证码</label><div className={`mobile-member-input${invalidField === "code" ? " is-invalid" : ""}`}><KeyRound size={17} aria-hidden="true" /><input id="mobile-member-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={event => { setCode(event.target.value); if (invalidField === "code") { setInvalidField(null); setError(""); } }} placeholder="6 位验证码" /><button type="button" aria-busy={sendingCode} disabled={busy || sendingCode || remaining > 0} onClick={async () => {
+          const emailErr = validateEmailValue(email);
+          if (emailErr) {
+            setError(emailErr);
+            setInvalidField("email");
+            document.getElementById("mobile-member-email")?.focus();
+            return;
+          }
+          rememberMemberEmail(email);
           setSendingCode(true);
           setError("");
+          setInvalidField(null);
           try {
             setRemaining(await memberClient.sendCode(email.trim()));
             onNotice("验证码已发送，请检查收件箱和垃圾邮件。");
@@ -131,10 +254,10 @@ export function MobileMemberPage({ member, onMember, onBack, onNotice, openInbox
           } finally {
             setSendingCode(false);
           }
-        }}>{sendingCode ? "发送中…" : remaining ? `${remaining} 秒` : "获取验证码"}</button></div>
+        }}>{sendingCode ? <><Loader2 size={14} className="mobile-spin" aria-hidden="true" /><span>发送中…</span></> : remaining ? `${remaining} 秒` : "获取验证码"}</button></div>
         {error && <p className="mobile-member-error" role="alert">{error}</p>}
         <p className="mobile-member-security"><ShieldCheck size={16} />新邮箱验证后自动注册 · 无需密码</p>
-        <button type="submit" className="mobile-member-submit" disabled={busy}>{busy ? "正在登录…" : "登录 / 注册"}</button>
+        <button type="submit" className="mobile-member-submit" aria-busy={busy} disabled={busy}>{busy ? <><Loader2 size={16} className="mobile-spin" aria-hidden="true" /><span>登录中…</span></> : "登录 / 注册"}</button>
       </form>
     </>}
   </div>;

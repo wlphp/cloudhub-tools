@@ -1,6 +1,6 @@
 import { ToastNotice } from "../../shared/ToastNotice";
 import { useEffect, useRef, useState } from "react";
-import { Activity, Eye, EyeOff, FolderOpen, RefreshCw, RotateCcw, Server } from "lucide-react";
+import { Activity, ChevronDown, Eye, EyeOff, FolderOpen, RefreshCw, RotateCcw, Server } from "lucide-react";
 import { codexClient, type CodexConfigSource } from "../../platform/clients/codex";
 import { platformErrorMessage } from "../../platform/api";
 import { OverviewDialog } from "./OverviewDialogs";
@@ -17,6 +17,8 @@ export function ConfigToolbar({ busy, onRestore, mobile = false }: {
   const [error, setError] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const working = useRef(false);
   useEffect(() => {
@@ -24,6 +26,21 @@ export function ConfigToolbar({ busy, onRestore, mobile = false }: {
     void run("state", null);
     return () => { alive.current = false; };
   }, []);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
   async function run(action: "state" | "select_project" | "open_directory", workspace = source?.workspace ?? null) {
     if (working.current) return;
     working.current = true; setPending(true); setError("");
@@ -45,19 +62,39 @@ export function ConfigToolbar({ busy, onRestore, mobile = false }: {
     <summary>配置与备份</summary>
     <div className="codex-config-bar" aria-label="Codex 配置工具栏" aria-busy={pending}>
       <div className="codex-config-source">
-        <span className={source?.exists ? "is-present" : ""}><Server size={14} aria-hidden="true" /><span>配置文件 <code title={source?.path}>{source?.path ?? (error ? "读取失败" : "正在读取…")}</code>{source && !source.exists && <small>（尚未创建）</small>}</span></span>
-        <div className="codex-config-actions">
-          <button type="button" disabled={locked || !source} onClick={() => setPreviewOpen(true)} title="查看完整配置、auth.json 和模型目录文件，敏感值默认隐藏"><Eye size={13} aria-hidden="true" />预览配置</button>
-          <button type="button" disabled={locked} onClick={() => setDiagnosticsOpen(true)} title="实时采集当前请求出口、模型来源与本机网络拓扑，用于排查账号切换后仍被中转接管"><Activity size={13} aria-hidden="true" />连接诊断</button>
-        </div>
+        <span className={source?.exists ? "is-present" : ""}>
+          <Server size={13} aria-hidden="true" />
+          <span className="codex-config-label">配置文件</span>
+          <code className="codex-config-path" title={source?.path}>{source?.path ?? (error ? "读取失败" : "正在读取…")}</code>
+          {source && !source.exists && <small>（尚未创建）</small>}
+        </span>
+        <span className={`codex-config-scope${source?.workspace ? " is-project" : ""}`} title={source?.workspace ?? "用户全局"}>
+          <FolderOpen size={12} aria-hidden="true" />
+          {source?.workspace ? `项目 ${source.workspace}` : "用户全局"}
+        </span>
       </div>
-      <span className="codex-config-scope" title={source?.workspace ?? "用户全局"}><FolderOpen size={14} aria-hidden="true" />{source?.workspace ? `项目 ${source.workspace}` : "用户全局"}</span>
       <div className="codex-config-actions">
+        <button type="button" disabled={locked || !source} onClick={() => setPreviewOpen(true)} title="查看完整配置、auth.json 和模型目录文件，敏感值默认隐藏"><Eye size={13} aria-hidden="true" />预览配置</button>
+        <button type="button" disabled={locked} onClick={() => setDiagnosticsOpen(true)} title="实时采集当前请求出口、模型来源与本机网络拓扑，用于排查账号切换后仍被中转接管"><Activity size={13} aria-hidden="true" />连接诊断</button>
         <button type="button" disabled={locked} onClick={onRestore} title="查看账号与供应商切换的统一备份历史，按时间选择恢复"><RotateCcw size={13} aria-hidden="true" />备份与恢复</button>
-        <button type="button" disabled={locked || !source} onClick={() => void run("open_directory")} title={source && !source.exists ? "配置目录尚未创建时打开项目或用户目录" : "打开当前配置文件所在目录"}><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
-        <button type="button" disabled={locked} onClick={() => void run("select_project")}>选择项目</button>
-        <button type="button" disabled={locked || !source?.workspace} onClick={() => void run("state", null)}>不使用项目</button>
-        <button type="button" disabled={locked} onClick={() => void run("state")} title="刷新配置文件状态" aria-label="刷新配置文件状态"><RefreshCw size={13} aria-hidden="true" /></button>
+        {mobile ? <>
+          <button type="button" disabled={locked || !source} onClick={() => void run("open_directory")} title={source && !source.exists ? "配置目录尚未创建时打开项目或用户目录" : "打开当前配置文件所在目录"}><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
+          <button type="button" disabled={locked} onClick={() => void run("select_project")}>选择项目</button>
+          <button type="button" disabled={locked || !source?.workspace} onClick={() => void run("state", null)}>不使用项目</button>
+          <button type="button" disabled={locked} onClick={() => void run("state")} title="刷新配置文件状态" aria-label="刷新配置文件状态"><RefreshCw size={13} aria-hidden="true" /></button>
+        </> : <>
+          <div className="codex-menu-anchor" ref={menuRef}>
+            <button type="button" className="codex-config-more-btn" aria-haspopup="menu" aria-expanded={menuOpen} disabled={locked} onClick={() => setMenuOpen(open => !open)}>
+              目录与项目<ChevronDown size={13} aria-hidden="true" />
+            </button>
+            {menuOpen && <div className="codex-dropdown-menu" role="menu" aria-label="配置目录与项目操作">
+              <button type="button" role="menuitem" disabled={locked || !source} onClick={() => { setMenuOpen(false); void run("open_directory"); }}><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
+              <button type="button" role="menuitem" disabled={locked} onClick={() => { setMenuOpen(false); void run("select_project"); }}><FolderOpen size={13} aria-hidden="true" />选择项目目录…</button>
+              <button type="button" role="menuitem" disabled={locked || !source?.workspace} onClick={() => { setMenuOpen(false); void run("state", null); }}>切回用户全局（不使用项目）</button>
+            </div>}
+          </div>
+          <button type="button" className="codex-config-icon-btn" disabled={locked} onClick={() => void run("state")} title="刷新配置文件状态" aria-label="刷新配置文件状态"><RefreshCw size={13} className={pending ? "codex-refresh-spinning" : undefined} aria-hidden="true" /></button>
+        </>}
       </div>
     </div>
     </details>

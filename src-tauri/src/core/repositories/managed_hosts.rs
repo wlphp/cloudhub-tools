@@ -2,7 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{ManagedHost, SavedSshCredentials};
 
-pub const SELECT: &str = "SELECT id,name,host,port,username,platform,auth_method,group_name,tags,source_account_id,source_asset_key,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,host_key_fingerprint,status,last_latency_ms,metrics_json,last_checked_at,last_error,remark,created_at,updated_at FROM managed_hosts WHERE deleted_at IS NULL";
+pub const SELECT: &str = "SELECT id,name,host,port,username,platform,auth_method,group_name,tags,source_account_id,source_asset_key,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,host_key_fingerprint,status,last_latency_ms,metrics_json,last_checked_at,last_error,remark,proxy_id,created_at,updated_at FROM managed_hosts WHERE deleted_at IS NULL";
 
 fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ManagedHost> {
     let metrics: String = row.get(17)?;
@@ -11,7 +11,7 @@ fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ManagedHost> {
         platform: row.get(5)?, auth_method: row.get(6)?, group_name: row.get(7)?, tags: row.get(8)?, source_account_id: row.get(9)?, source_asset_key: row.get(10)?,
         password_saved: row.get::<_, Option<String>>(11)?.is_some_and(|value| !value.is_empty()), private_key_saved: row.get::<_, Option<String>>(12)?.is_some_and(|value| !value.is_empty()), host_key_fingerprint: row.get(14)?, status: row.get(15)?,
         last_latency_ms: row.get(16)?, metrics: serde_json::from_str(&metrics).unwrap_or_else(|_| serde_json::json!({})), last_checked_at: row.get(18)?,
-        last_error: row.get(19)?, remark: row.get(20)?, created_at: row.get(21)?, updated_at: row.get(22)?,
+        last_error: row.get(19)?, remark: row.get(20)?, proxy_id: row.get(21)?, created_at: row.get(22)?, updated_at: row.get(23)?,
     })
 }
 
@@ -45,9 +45,15 @@ pub fn ungroup(conn: &Connection, group: &str, now: i64) -> Result<usize, String
 }
 
 pub fn saved_connection(conn: &Connection, id: i64) -> Result<Option<SavedSshCredentials>, String> {
-    conn.query_row("SELECT host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,host_key_fingerprint FROM managed_hosts WHERE id=?1 AND deleted_at IS NULL", [id], |row| Ok(SavedSshCredentials {
-        host: row.get(0)?, port: row.get(1)?, username: row.get(2)?, platform: row.get(3)?, auth_method: row.get(4)?, password_ciphertext: row.get(5)?, private_key_ciphertext: row.get(6)?, key_passphrase_ciphertext: row.get(7)?, host_key_fingerprint: row.get(8)?,
+    conn.query_row("SELECT host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,host_key_fingerprint,proxy_id FROM managed_hosts WHERE id=?1 AND deleted_at IS NULL", [id], |row| Ok(SavedSshCredentials {
+        host: row.get(0)?, port: row.get(1)?, username: row.get(2)?, platform: row.get(3)?, auth_method: row.get(4)?, password_ciphertext: row.get(5)?, private_key_ciphertext: row.get(6)?, key_passphrase_ciphertext: row.get(7)?, host_key_fingerprint: row.get(8)?, proxy_id: row.get(9)?,
     })).optional().map_err(|error| format!("读取受管服务器失败: {error}"))
+}
+
+pub fn update_proxy(conn: &Connection, id: i64, proxy_id: Option<&str>, now: i64) -> Result<ManagedHost, String> {
+    let changed = conn.execute("UPDATE managed_hosts SET proxy_id=?1,updated_at=?2 WHERE id=?3 AND deleted_at IS NULL", params![proxy_id, now, id]).map_err(|error| error.to_string())?;
+    if changed == 0 { return Err("服务器不存在".into()); }
+    get(conn, id)
 }
 
 pub fn existing_secrets(conn: &Connection, id: i64) -> Result<Option<(Option<String>, Option<String>, Option<String>)>, String> {
@@ -55,14 +61,14 @@ pub fn existing_secrets(conn: &Connection, id: i64) -> Result<Option<(Option<Str
         .optional().map_err(|error| error.to_string())
 }
 
-pub fn save(conn: &Connection, input: &crate::ManagedHostInput, name: &str, host: &str, username: &str, platform: &str, auth_method: &str, port: u16, password_ciphertext: &str, private_key_ciphertext: Option<&str>, key_passphrase_ciphertext: Option<&str>, now: i64) -> Result<ManagedHost, String> {
+pub fn save(conn: &Connection, input: &crate::ManagedHostInput, name: &str, host: &str, username: &str, platform: &str, auth_method: &str, port: u16, password_ciphertext: &str, private_key_ciphertext: Option<&str>, key_passphrase_ciphertext: Option<&str>, proxy_id: Option<&str>, now: i64) -> Result<ManagedHost, String> {
     let id = match input.id {
         Some(id) => {
-            conn.execute("UPDATE managed_hosts SET name=?1,host=?2,port=?3,username=?4,platform=?5,auth_method=?6,password_ciphertext=?7,private_key_ciphertext=?8,key_passphrase_ciphertext=?9,group_name=?10,tags=?11,source_account_id=?12,source_asset_key=?13,remark=?14,host_key_fingerprint=CASE WHEN platform<>?5 OR auth_method<>?6 THEN NULL ELSE host_key_fingerprint END,updated_at=?15 WHERE id=?16", params![name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,input.group_name,input.tags,input.source_account_id,input.source_asset_key,input.remark,now,id]).map_err(|error| error.to_string())?;
+            conn.execute("UPDATE managed_hosts SET name=?1,host=?2,port=?3,username=?4,platform=?5,auth_method=?6,password_ciphertext=?7,private_key_ciphertext=?8,key_passphrase_ciphertext=?9,group_name=?10,tags=?11,source_account_id=?12,source_asset_key=?13,remark=?14,proxy_id=?15,host_key_fingerprint=CASE WHEN platform<>?5 OR auth_method<>?6 THEN NULL ELSE host_key_fingerprint END,updated_at=?16 WHERE id=?17", params![name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,input.group_name,input.tags,input.source_account_id,input.source_asset_key,input.remark,proxy_id,now,id]).map_err(|error| error.to_string())?;
             id
         }
         None => {
-            conn.execute("INSERT INTO managed_hosts(name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16)", params![name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,input.group_name,input.tags,input.source_account_id,input.source_asset_key,input.remark,now,uuid::Uuid::new_v4().to_string()]).map_err(|error| error.to_string())?;
+            conn.execute("INSERT INTO managed_hosts(name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,proxy_id,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16,?17)", params![name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,input.group_name,input.tags,input.source_account_id,input.source_asset_key,input.remark,proxy_id,now,uuid::Uuid::new_v4().to_string()]).map_err(|error| error.to_string())?;
             conn.last_insert_rowid()
         }
     };
@@ -103,18 +109,18 @@ pub fn id_by_endpoint(conn: &Connection, host: &str, port: u16, username: &str) 
     conn.query_row("SELECT id FROM managed_hosts WHERE host=?1 AND port=?2 AND username=?3", params![host, port, username], |row| row.get(0)).optional().map_err(|error| error.to_string())
 }
 
-pub fn import_update(conn: &Connection, id: i64, name: &str, platform: &str, auth_method: &str, password_ciphertext: &str, private_key_ciphertext: Option<&str>, key_passphrase_ciphertext: Option<&str>, group_name: Option<&str>, tags: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, now: i64) -> Result<(), String> {
-    conn.execute("UPDATE managed_hosts SET name=?1,platform=?2,auth_method=?3,password_ciphertext=?4,private_key_ciphertext=?5,key_passphrase_ciphertext=?6,group_name=?7,tags=?8,source_account_id=?9,source_asset_key=?10,remark=?11,host_key_fingerprint=NULL,status='unknown',last_latency_ms=NULL,metrics_json='{}',last_checked_at=NULL,last_error=NULL,updated_at=?12 WHERE id=?13", params![name,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,now,id]).map(|_| ()).map_err(|error| error.to_string())
+pub fn import_update(conn: &Connection, id: i64, name: &str, platform: &str, auth_method: &str, password_ciphertext: &str, private_key_ciphertext: Option<&str>, key_passphrase_ciphertext: Option<&str>, group_name: Option<&str>, tags: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, proxy_id: Option<&str>, now: i64) -> Result<(), String> {
+    conn.execute("UPDATE managed_hosts SET name=?1,platform=?2,auth_method=?3,password_ciphertext=?4,private_key_ciphertext=?5,key_passphrase_ciphertext=?6,group_name=?7,tags=?8,source_account_id=?9,source_asset_key=?10,remark=?11,proxy_id=?12,host_key_fingerprint=NULL,status='unknown',last_latency_ms=NULL,metrics_json='{}',last_checked_at=NULL,last_error=NULL,updated_at=?13 WHERE id=?14", params![name,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,proxy_id,now,id]).map(|_| ()).map_err(|error| error.to_string())
 }
 
-pub fn import_insert(conn: &Connection, name: &str, host: &str, port: u16, username: &str, platform: &str, auth_method: &str, password_ciphertext: &str, private_key_ciphertext: Option<&str>, key_passphrase_ciphertext: Option<&str>, group_name: Option<&str>, tags: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, now: i64) -> Result<(), String> {
-    conn.execute("INSERT INTO managed_hosts(name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,status,metrics_json,remark,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'unknown','{}',?14,?15,?15,?16)", params![name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,now,uuid::Uuid::new_v4().to_string()]).map(|_| ()).map_err(|error| error.to_string())
+pub fn import_insert(conn: &Connection, name: &str, host: &str, port: u16, username: &str, platform: &str, auth_method: &str, password_ciphertext: &str, private_key_ciphertext: Option<&str>, key_passphrase_ciphertext: Option<&str>, group_name: Option<&str>, tags: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, proxy_id: Option<&str>, now: i64) -> Result<(), String> {
+    conn.execute("INSERT INTO managed_hosts(name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,status,metrics_json,remark,proxy_id,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'unknown','{}',?14,?15,?16,?16,?17)", params![name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,proxy_id,now,uuid::Uuid::new_v4().to_string()]).map(|_| ()).map_err(|error| error.to_string())
 }
 
-pub struct ExportRow { pub id: i64, pub name: String, pub host: String, pub port: u16, pub username: String, pub platform: String, pub auth_method: String, pub password_ciphertext: Option<String>, pub private_key_ciphertext: Option<String>, pub key_passphrase_ciphertext: Option<String>, pub group_name: Option<String>, pub tags: Option<String>, pub source_account_id: Option<i64>, pub source_asset_key: Option<String>, pub remark: Option<String> }
+pub struct ExportRow { pub id: i64, pub name: String, pub host: String, pub port: u16, pub username: String, pub platform: String, pub auth_method: String, pub password_ciphertext: Option<String>, pub private_key_ciphertext: Option<String>, pub key_passphrase_ciphertext: Option<String>, pub group_name: Option<String>, pub tags: Option<String>, pub source_account_id: Option<i64>, pub source_asset_key: Option<String>, pub remark: Option<String>, pub proxy_id: Option<String> }
 
 pub fn export_rows(conn: &Connection) -> Result<Vec<ExportRow>, String> {
-    let mut statement = conn.prepare("SELECT name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,id FROM managed_hosts ORDER BY COALESCE(group_name,''), name COLLATE NOCASE").map_err(|error| error.to_string())?;
-    let rows = statement.query_map([], |row| Ok(ExportRow { id: row.get(14)?, name: row.get(0)?, host: row.get(1)?, port: row.get(2)?, username: row.get(3)?, platform: row.get(4)?, auth_method: row.get(5)?, password_ciphertext: row.get(6)?, private_key_ciphertext: row.get(7)?, key_passphrase_ciphertext: row.get(8)?, group_name: row.get(9)?, tags: row.get(10)?, source_account_id: row.get(11)?, source_asset_key: row.get(12)?, remark: row.get(13)? })).map_err(|error| error.to_string())?;
+    let mut statement = conn.prepare("SELECT name,host,port,username,platform,auth_method,password_ciphertext,private_key_ciphertext,key_passphrase_ciphertext,group_name,tags,source_account_id,source_asset_key,remark,proxy_id,id FROM managed_hosts ORDER BY COALESCE(group_name,''), name COLLATE NOCASE").map_err(|error| error.to_string())?;
+    let rows = statement.query_map([], |row| Ok(ExportRow { id: row.get(15)?, name: row.get(0)?, host: row.get(1)?, port: row.get(2)?, username: row.get(3)?, platform: row.get(4)?, auth_method: row.get(5)?, password_ciphertext: row.get(6)?, private_key_ciphertext: row.get(7)?, key_passphrase_ciphertext: row.get(8)?, group_name: row.get(9)?, tags: row.get(10)?, source_account_id: row.get(11)?, source_asset_key: row.get(12)?, remark: row.get(13)?, proxy_id: row.get(14)? })).map_err(|error| error.to_string())?;
     rows.map(|row| row.map_err(|error| error.to_string())).collect()
 }

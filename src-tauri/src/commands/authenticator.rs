@@ -270,12 +270,16 @@ pub(crate) struct EntryInput {
     pub period: u64,
     pub counter: String,
     pub secret: Option<String>,
+    #[serde(default)]
+    pub stage_token: Option<String>,
+    #[serde(default)]
+    pub stage_entry_id: Option<String>,
     pub group: String,
     pub note: String,
     pub pinned: bool,
     pub order: i64,
 }
-fn save_entry(s: &Session, db: &mut rusqlite::Connection, input: EntryInput) -> Result<(), String> {
+fn save_entry(s: &mut Session, db: &mut rusqlite::Connection, input: EntryInput) -> Result<(), String> {
             let entries = repository::load(db, &s.key)?;
             let existing = input
                 .id
@@ -291,6 +295,28 @@ fn save_entry(s: &Session, db: &mut rusqlite::Connection, input: EntryInput) -> 
                 .counter
                 .parse::<u64>()
                 .map_err(|_| "HOTP 计数必须为有效的无符号整数")?;
+            let explicit_secret = input.secret.filter(|v| !v.trim().is_empty());
+            let mut used_stage = false;
+            let staged_secret = if explicit_secret.is_none() {
+                if let (Some(token), Some(stage_entry_id)) = (input.stage_token.as_deref(), input.stage_entry_id.as_deref()) {
+                    let stage = s.stage.as_ref().ok_or("二维码识别结果已过期，请重新识别图片")?;
+                    if stage.id != token || stage.created.elapsed() > Duration::from_secs(300) {
+                        s.stage = None;
+                        return Err("二维码识别结果已过期，请重新识别图片".into());
+                    }
+                    let matched = stage
+                        .entries
+                        .iter()
+                        .find(|e| e.id == stage_entry_id)
+                        .ok_or("二维码识别条目无效，请重新识别图片")?;
+                    used_stage = true;
+                    Some(matched.secret.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             let mut entry = Entry {
                 id: input.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
                 issuer: input.issuer,
@@ -300,9 +326,8 @@ fn save_entry(s: &Session, db: &mut rusqlite::Connection, input: EntryInput) -> 
                 digits: input.digits,
                 period: input.period,
                 counter,
-                secret: input
-                    .secret
-                    .filter(|v| !v.trim().is_empty())
+                secret: explicit_secret
+                    .or(staged_secret)
                     .or_else(|| existing.map(|e| e.secret.clone()))
                     .ok_or("首次新增必须填写 OTP 密钥")?,
                 group: input.group,
@@ -317,7 +342,11 @@ fn save_entry(s: &Session, db: &mut rusqlite::Connection, input: EntryInput) -> 
             {
                 return Err("此 OTP 密钥及参数已存在，请编辑已有条目".into());
             }
-            repository::write(db, &s.key, &entry)
+            repository::write(db, &s.key, &entry)?;
+            if used_stage {
+                s.stage = None;
+            }
+            Ok(())
 }
 #[tauri::command]
 pub(crate) async fn authenticator_save(
@@ -479,6 +508,7 @@ pub(crate) async fn authenticator_prepare(
     state: State<'_, VaultStore>,
     text: Option<String>,
     image: Option<Vec<u8>>,
+    path: Option<String>,
     qr: bool,
 ) -> PlatformResult<Option<Preview>> {
     let text = text.map(Zeroizing::new);
@@ -489,6 +519,23 @@ pub(crate) async fn authenticator_prepare(
         access(&store, &owner, true, |_, _| Ok(()))?;
         let content = if let Some(bytes) = image {
             decode_qr(&bytes)?
+        } else if let Some(file_path) = path.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+            #[cfg(not(mobile))]
+            let data = read_bounded(std::path::Path::new(file_path))?;
+            #[cfg(mobile)]
+            let data: Zeroizing<Vec<u8>> = {
+                let _ = file_path;
+                return Err("移动端请通过选择器或扫码导入二维码".into());
+            };
+            if qr {
+                decode_qr(&data)?
+            } else {
+                Zeroizing::new(
+                    std::str::from_utf8(&data)
+                        .map_err(|_| "文件必须是 UTF-8 文本")?
+                        .to_string(),
+                )
+            }
         } else if let Some(text) = text {
             text
         } else {

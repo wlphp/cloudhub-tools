@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ChevronDown, Copy, FolderOpen, GripVertical, Pencil, Plus, RotateCcw, Search, Server, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ChevronDown, Copy, Cpu, FileCode2, FolderOpen, GripVertical, KeyRound, Pencil, Plus, RotateCcw, Search, Server, Star, Trash2, X } from "lucide-react";
 import { runningInTauri, runningOnPhone } from "../../platform/api";
 import { PI_APIS, PI_THINKING_LEVELS, piConfigAction, piModelCatalog, piRevealKey, type PiApi, type PiConfigAction, type PiConfigBackup, type PiConfigState, type PiProviderInput, type PiProviderSummary, type PiThinkingLevel } from "../../platform/clients/piConfig";
 import { SharedDialog } from "../../shared/SharedDialog";
@@ -15,6 +15,7 @@ import { backupDate, ConfigBackupHistoryDialog } from "./ConfigBackupHistoryDial
 import { PiResourcePanel, piResourceTabs } from "./PiResourcePanel";
 import type { PiResource } from "../../platform/clients/piConfig";
 import "./claude-providers.css";
+import "./pi-config-workbench.css";
 
 const nativeDesktop = runningInTauri && !runningOnPhone;
 const previewState: PiConfigState = { agentDir: "", modelsFile: "", settingsFile: "", modelsExists: false, settingsExists: false, providers: [], backups: [] };
@@ -184,50 +185,63 @@ export function PiConfigPlugin() {
     }
   }
 
-  return <div className="claude-providers claude-management-workbench pi-config">
+  return <div className="claude-providers claude-management-workbench pi-config pi-workbench">
     <div className="pi-tabs" role="tablist" aria-label="Pi 配置分区">
       {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? "pi-tab is-active" : "pi-tab"} onClick={() => setTab(item.id)}>{item.name}</button>)}
     </div>
 
-    {tab !== "commands" && !nativeDesktop && <p className="claude-config-help" role="status">浏览器调试模式。更改仅用于当前页面预览。</p>}
+    {tab !== "commands" && !nativeDesktop && <p className="claude-config-help pi-notice-banner" role="status">浏览器调试模式。更改仅用于当前页面预览。</p>}
     {tab !== "commands" && nativeDesktop && loadError && <p className="claude-error" role="alert">{loadError}</p>}
 
-    {tab === "providers" && state && <>
-      <div className="claude-status-bar claude-config-panel pi-config-source-bar">
-        <div className="claude-config-source">
-          <span><Server size={13} aria-hidden="true" /> 配置文件 <code>{state.modelsFile || "models.json"}</code></span>
-          <button type="button" className="secondary" onClick={() => setPreviewConfig(true)}>预览配置</button>
-        </div>
-        <div className="claude-status-bar-actions">
-          <button type="button" className="secondary" onClick={() => setBackupHistoryOpen(true)} disabled={busy}><RotateCcw size={13} aria-hidden="true" />历史备份（{backups.length}）</button>
-          <button type="button" className="secondary" onClick={() => void run({ type: "open_config_directory" })} disabled={!nativeDesktop || busy}><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
-        </div>
-      </div>
-      <ProvidersTab state={state} busy={busy}
+    {tab === "providers" && state && <ProvidersTab
+      state={state}
+      busy={busy}
+      nativeDesktop={nativeDesktop}
+      backupsCount={backups.length}
+      onPreviewConfig={() => setPreviewConfig(true)}
+      onOpenBackups={() => setBackupHistoryOpen(true)}
+      onOpenDirectory={() => void run({ type: "open_config_directory" })}
       onRefresh={() => void run({ type: "state" }, "已刷新")}
-      onImport={file => void importProviders(file)} onExport={exportProviders}
+      onImport={file => void importProviders(file)}
+      onExport={exportProviders}
       onAdd={() => setPicking(true)}
       onEdit={provider => setDraft({ originalId: provider.id, id: provider.id, name: provider.name, baseUrl: provider.baseUrl ?? "", api: (PI_APIS as readonly string[]).includes(provider.api ?? "") ? provider.api as PiApi : "openai-completions", apiKey: "", keyKind: provider.keyKind, models: provider.models })}
       onDelete={setPendingDelete}
-      onSetDefault={(provider, model, thinking) => run({ type: "set_default", provider, model, thinking }, `默认模型已设为 ${provider}/${model}`)} />
-    </>}
+      onSetDefault={(provider, model, thinking) => run({ type: "set_default", provider, model, thinking }, `默认模型已设为 ${provider}/${model}`)}
+    />}
 
     {tab === "commands" && <PiCommandsPanel onNotice={message => setNotice({ message })} />}
     {resource && <PiResourcePanel key={resource.id} resource={resource.id} title={resource.name} nativeDesktop={nativeDesktop}
       onOpenDirectory={() => void run({ type: "open_config_directory" })} />}
 
-    {tab === "config" && nativeDesktop && state && <section className="pi-config-files" aria-label="Pi 配置文件">
-      <dl>
-        <dt>配置目录</dt><dd><code>{state.agentDir}</code></dd>
-        <dt>models.json</dt><dd><code>{state.modelsFile}</code>{!state.modelsExists && <span className="pi-muted">（尚未创建）</span>}</dd>
-        <dt>settings.json</dt><dd><code>{state.settingsFile}</code>{!state.settingsExists && <span className="pi-muted">（尚未创建）</span>}</dd>
-      </dl>
-      <div className="claude-providers-actions">
-        <button type="button" className="secondary" onClick={() => void run({ type: "open_config_directory" })} disabled={busy}><FolderOpen size={14} aria-hidden="true" />打开配置目录</button>
-        <button type="button" className="secondary" onClick={() => setBackupHistoryOpen(true)} disabled={busy}><RotateCcw size={14} aria-hidden="true" />历史备份（{backups.length}）</button>
+    {tab === "config" && nativeDesktop && state && <section className="pi-config-files pi-config-card" aria-label="Pi 配置文件">
+      <div className="pi-config-card-head">
+        <div className="pi-config-card-title">
+          <Server size={14} aria-hidden="true" />
+          <strong>本机配置文件</strong>
+        </div>
+        <div className="pi-overview-tools">
+          <button type="button" className="pi-tool-btn" onClick={() => setPreviewConfig(true)}><FileCode2 size={13} aria-hidden="true" />预览配置</button>
+          <button type="button" className="pi-tool-btn" onClick={() => setBackupHistoryOpen(true)} disabled={busy}><RotateCcw size={13} aria-hidden="true" />历史备份（{backups.length}）</button>
+          <button type="button" className="pi-tool-btn" onClick={() => void run({ type: "open_config_directory" })} disabled={busy}><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
+        </div>
       </div>
+      <dl className="pi-config-dl">
+        <dt>配置目录</dt>
+        <dd><code>{state.agentDir}</code></dd>
+        <dt>models.json</dt>
+        <dd>
+          <code>{state.modelsFile}</code>
+          <span className={`pi-file-pill${state.modelsExists ? " is-ok" : " is-warn"}`}>{state.modelsExists ? "已创建" : "尚未创建"}</span>
+        </dd>
+        <dt>settings.json</dt>
+        <dd>
+          <code>{state.settingsFile}</code>
+          <span className={`pi-file-pill${state.settingsExists ? " is-ok" : " is-warn"}`}>{state.settingsExists ? "已创建" : "尚未创建"}</span>
+        </dd>
+      </dl>
       <details className="pi-details">
-        <summary>说明</summary>
+        <summary>备份与密钥说明</summary>
         <p>修改现有文件前会保留该文件的版本，可在「历史备份」中按文件恢复。密钥以 Pi 原生格式写入本机文件，界面只显示密钥来源。</p>
       </details>
     </section>}
@@ -279,8 +293,10 @@ export function PiConfigPlugin() {
   </div>;
 }
 
-function ProvidersTab({ state, busy, onRefresh, onAdd, onEdit, onDelete, onSetDefault, onImport, onExport }: {
-  state: PiConfigState; busy: boolean; onRefresh: () => void;
+function ProvidersTab({ state, busy, nativeDesktop, backupsCount, onPreviewConfig, onOpenBackups, onOpenDirectory, onRefresh, onAdd, onEdit, onDelete, onSetDefault, onImport, onExport }: {
+  state: PiConfigState; busy: boolean; nativeDesktop: boolean; backupsCount: number;
+  onPreviewConfig: () => void; onOpenBackups: () => void; onOpenDirectory: () => void;
+  onRefresh: () => void;
   onAdd: () => void; onEdit: (provider: PiProviderSummary) => void; onDelete: (providers: PiProviderSummary[]) => void;
   onSetDefault: (provider: string, model: string, thinking?: PiThinkingLevel) => Promise<boolean>;
   onImport: (file: File) => void; onExport: (providers: PiProviderSummary[]) => void;
@@ -316,6 +332,8 @@ function ProvidersTab({ state, busy, onRefresh, onAdd, onEdit, onDelete, onSetDe
     .join(" ").toLocaleLowerCase().includes(keyword));
   const selected = sorted.filter(provider => selection.has(provider.id));
   const allShownSelected = shown.length > 0 && shown.every(provider => selection.has(provider.id));
+  const hasDefaultChanges = Boolean(target) && (target !== current || thinking !== (state.defaultThinkingLevel ?? ""));
+  const hasSelectedDefault = selected.some(provider => provider.id === state.defaultProvider);
   const drag = useSortableDrag({
     selector: "[data-pi-provider-sort-id]", attribute: "data-pi-provider-sort-id",
     enabled: reordering && !busy, onMove: moveProvider,
@@ -352,131 +370,250 @@ function ProvidersTab({ state, busy, onRefresh, onAdd, onEdit, onDelete, onSetDe
   }
 
   return <section className="pi-providers-tab" aria-label="Pi 供应商">
-    <div className="pi-default-bar">
-      <label htmlFor="pi-default-model">默认模型</label>
-      <select id="pi-default-model" value={target} onChange={event => setTarget(event.target.value)} disabled={busy || !options.length}>
-        {!target && <option value="">{options.length ? "请选择" : "暂无可用模型"}</option>}
-        {target && !options.includes(target) && <option value={target}>{target}（非云枢管理）</option>}
-        {options.map(option => <option key={option} value={option}>{option}</option>)}
-      </select>
-      <label htmlFor="pi-default-thinking">思考级别</label>
-      <select id="pi-default-thinking" value={thinking} onChange={event => setThinking(event.target.value)} disabled={busy}>
-        <option value="">保持不变</option>
-        {PI_THINKING_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
-      </select>
-      <button type="button" className="secondary" onClick={() => applyDefault()} disabled={busy || !target || (target === current && thinking === (state.defaultThinkingLevel ?? ""))}><Check size={14} aria-hidden="true" />应用</button>
-    </div>
+    <section className="pi-overview-card" aria-label="默认模型与配置信息">
+      <div className="pi-overview-top">
+        <div className="pi-default-controls">
+          <div className="pi-default-field">
+            <label htmlFor="pi-default-model"><Cpu size={13} aria-hidden="true" />默认模型</label>
+            <select id="pi-default-model" className="pi-select pi-select-model" value={target} onChange={event => setTarget(event.target.value)} disabled={busy || !options.length}>
+              {!target && <option value="">{options.length ? "请选择" : "暂无可用模型"}</option>}
+              {target && !options.includes(target) && <option value={target}>{target}（非云枢管理）</option>}
+              {options.map(option => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </div>
+          <div className="pi-default-field">
+            <label htmlFor="pi-default-thinking">思考级别</label>
+            <select id="pi-default-thinking" className="pi-select pi-select-thinking" value={thinking} onChange={event => setThinking(event.target.value)} disabled={busy}>
+              <option value="">保持不变</option>
+              {PI_THINKING_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
+            </select>
+          </div>
+          <button
+            type="button"
+            className={`pi-apply-default-btn${hasDefaultChanges ? " is-dirty" : ""}`}
+            onClick={() => applyDefault()}
+            disabled={busy || !hasDefaultChanges}
+          >
+            <Check size={13} aria-hidden="true" />
+            {hasDefaultChanges ? "应用变更" : "已同步"}
+          </button>
+        </div>
 
-    <header className="claude-providers-head claude-list-toolbar pi-provider-toolbar">
-      {!reordering && <label className="claude-check">
-        <input type="checkbox" checked={allShownSelected} disabled={busy || !shown.length}
-          ref={element => { if (element) element.indeterminate = !allShownSelected && shown.some(provider => selection.has(provider.id)); }}
-          onChange={event => updateSelection(shown.map(provider => provider.id), event.target.checked)} />
-        全选当前结果
-      </label>}
-      {!reordering && <label className="claude-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="搜索供应商" placeholder="搜索供应商、地址或模型" value={query} onChange={event => setQuery(event.target.value)} /></label>}
-      {reordering && <span className="pi-muted">拖动左侧手柄，或使用上下箭头调整顺序。</span>}
-      <div className="claude-providers-actions">
-      <select aria-label="供应商排序方式" value={sort} disabled={reordering} onChange={event => setSort(event.target.value)}>
-        <option value="manual">手动顺序</option>
-        <option value="name">名称升序</option><option value="reverse">名称降序</option>
-        <option value="models">模型最多</option><option value="default">默认优先</option>
-      </select>
-        <button type="button" className={`secondary sort-mode-button${reordering ? " is-sorting" : ""}`} aria-pressed={reordering}
-          disabled={busy || (!reordering && sorted.length < 2)} onClick={() => {
+        <div className="pi-overview-tools">
+          <button type="button" className="pi-tool-btn" onClick={onPreviewConfig}><FileCode2 size={13} aria-hidden="true" />预览配置</button>
+          <button type="button" className="pi-tool-btn" onClick={onOpenBackups} disabled={busy}><RotateCcw size={13} aria-hidden="true" />历史备份（{backupsCount}）</button>
+          <button type="button" className="pi-tool-btn" onClick={onOpenDirectory} disabled={!nativeDesktop || busy}><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
+        </div>
+      </div>
+
+      <div className="pi-overview-bottom">
+        <div className="pi-config-file-row">
+          <span className={`pi-config-file-badge${state.modelsExists ? " is-ok" : ""}`}>
+            <Server size={12} aria-hidden="true" />
+            配置文件
+          </span>
+          <code className="pi-config-path" title={state.modelsFile || "models.json"}>{state.modelsFile || "models.json"}</code>
+          {!state.modelsExists && nativeDesktop && <span className="pi-config-status-warn">尚未创建</span>}
+        </div>
+        <span className={`pi-status-pill${current ? " is-active" : ""}`}>
+          <i aria-hidden="true" />
+          {current ? `生效中 · ${current}${state.defaultThinkingLevel ? ` (${state.defaultThinkingLevel})` : ""}` : "未设置默认模型"}
+        </span>
+      </div>
+    </section>
+
+    <header className="pi-toolbar" aria-label="供应商列表工具栏">
+      <div className="pi-toolbar-left">
+        {!reordering ? <>
+          <label className="pi-search-box">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="搜索供应商"
+              placeholder="搜索供应商、地址或模型"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+            />
+            {query && (
+              <button type="button" className="pi-search-clear" aria-label="清空搜索" onClick={() => setQuery("")}>
+                <X size={12} aria-hidden="true" />
+              </button>
+            )}
+          </label>
+          <span className="pi-count-pill" role="status">
+            共 {shown.length} 项{keyword ? ` / ${state.providers.length}` : ""}
+          </span>
+          {shown.length > 0 && (
+            <label className="pi-select-all">
+              <input
+                type="checkbox"
+                checked={allShownSelected}
+                disabled={busy}
+                ref={element => { if (element) element.indeterminate = !allShownSelected && shown.some(provider => selection.has(provider.id)); }}
+                onChange={event => updateSelection(shown.map(provider => provider.id), event.target.checked)}
+              />
+              全选当前结果
+            </label>
+          )}
+        </> : (
+          <span className="pi-reorder-tip">拖动左侧手柄，或使用上、下方向键调整供应商顺序。</span>
+        )}
+      </div>
+
+      <div className="pi-toolbar-right">
+        <select className="pi-select pi-sort-select" aria-label="供应商排序方式" value={sort} disabled={reordering} onChange={event => setSort(event.target.value)}>
+          <option value="manual">手动顺序</option>
+          <option value="name">名称升序</option>
+          <option value="reverse">名称降序</option>
+          <option value="models">模型最多</option>
+          <option value="default">默认优先</option>
+        </select>
+        <button
+          type="button"
+          className={`pi-tool-btn sort-mode-button${reordering ? " is-sorting" : ""}`}
+          aria-pressed={reordering}
+          disabled={busy || (!reordering && sorted.length < 2)}
+          onClick={() => {
             if (!reordering) setSort("manual");
             setReordering(!reordering);
-          }}><GripVertical size={14} aria-hidden="true" />{reordering ? "完成排序" : "拖拽排序"}</button>
+          }}
+        >
+          <GripVertical size={13} aria-hidden="true" />
+          {reordering ? "完成排序" : "拖拽排序"}
+        </button>
         <input id="pi-provider-import" type="file" accept=".json,application/json" hidden disabled={busy} onChange={event => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
           if (file) onImport(file);
         }} />
         {!reordering && <>
-        <button type="button" className="secondary" onClick={onRefresh} disabled={busy}><RotateCcw size={14} aria-hidden="true" />刷新</button>
-        <button type="button" className="secondary" onClick={() => document.getElementById("pi-provider-import")?.click()} disabled={busy}><ArrowUpFromLine size={14} aria-hidden="true" />导入 JSON</button>
-        <button type="button" className="primary" onClick={onAdd} disabled={busy}><Plus size={14} aria-hidden="true" />添加供应商</button>
-        <button type="button" className="secondary" title="导出所选供应商（不含密钥）" onClick={() => onExport(selected)} disabled={busy || !selected.length}><ArrowDownToLine size={14} aria-hidden="true" />导出所选</button>
-        <button type="button" className="secondary" title={selected.some(provider => provider.id === state.defaultProvider) ? "请先取消选择默认供应商或切换默认模型" : undefined}
-          onClick={() => onDelete(selected)} disabled={busy || !selected.length || selected.some(provider => provider.id === state.defaultProvider)}>删除所选</button>
+          <button type="button" className="pi-tool-btn" onClick={onRefresh} disabled={busy}><RotateCcw size={13} aria-hidden="true" />刷新</button>
+          <button type="button" className="pi-tool-btn" onClick={() => document.getElementById("pi-provider-import")?.click()} disabled={busy}><ArrowUpFromLine size={13} aria-hidden="true" />导入 JSON</button>
+          <button type="button" className="pi-add-btn" onClick={onAdd} disabled={busy}><Plus size={14} aria-hidden="true" />添加供应商</button>
         </>}
-        <span className="pi-muted" role="status">{shown.length} 个供应商{!reordering && selected.length > 0 && ` · 已选 ${selected.length}`}</span>
       </div>
     </header>
 
-    {shown.length ? <ul className="claude-provider-list">
+    {!reordering && selected.length > 0 && (
+      <div className="pi-batch-bar" role="region" aria-label="批量操作">
+        <span className="pi-batch-summary">已选择 <strong>{selected.length}</strong> 个供应商</span>
+        <div className="pi-batch-actions">
+          <button type="button" className="pi-tool-btn" title="导出所选供应商（不含密钥）" onClick={() => onExport(selected)} disabled={busy}>
+            <ArrowDownToLine size={13} aria-hidden="true" />导出所选
+          </button>
+          <button
+            type="button"
+            className="pi-tool-btn is-danger"
+            title={hasSelectedDefault ? "请先取消选择默认供应商或切换默认模型" : undefined}
+            onClick={() => onDelete(selected)}
+            disabled={busy || hasSelectedDefault}
+          >
+            <Trash2 size={13} aria-hidden="true" />删除所选
+          </button>
+          <button type="button" className="pi-text-btn" onClick={() => setSelection(new Set())}>取消选择</button>
+        </div>
+      </div>
+    )}
+
+    {shown.length ? <ul className="pi-provider-list">
       {shown.map((provider, index) => {
         const isDefault = state.defaultProvider === provider.id;
         const open = expanded.has(provider.id);
         const firstModel = provider.models[0];
         const checked = selection.has(provider.id);
-        return <li key={provider.id} data-pi-provider-sort-id={provider.id} className={`claude-provider-item pi-provider-card${isDefault ? " is-current" : ""}${checked && !reordering ? " is-selected" : ""}`}>
-          {reordering ? <button type="button" className="claude-provider-drag-handle" disabled={busy}
-            aria-label={`调整 ${provider.name} 的顺序`} title="拖动排序，也可使用上、下方向键"
-            onPointerDown={event => drag.startDrag(event, provider.id)} onKeyDown={event => {
-              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-              event.preventDefault();
-              const target = shown[index + (event.key === "ArrowUp" ? -1 : 1)];
-              if (target) moveProvider(provider.id, target.id);
-            }}><GripVertical size={16} aria-hidden="true" /></button>
-          : <input type="checkbox" className="claude-provider-select" aria-label={`选择 ${provider.name}`} checked={checked} disabled={busy}
-            onChange={event => updateSelection([provider.id], event.target.checked)} />}
-          <div className="claude-provider-main">
-            <div className="claude-provider-title">
+        const apiText = provider.api ? apiLabels[provider.api as PiApi] ?? provider.api : "未指定协议";
+        const keyText = provider.keyKind !== "none"
+          ? `${keyLabels[provider.keyKind]}${provider.keyReference ? ` · ${provider.keyReference}` : ""}`
+          : keyLabels.none;
+
+        return <li key={provider.id} data-pi-provider-sort-id={provider.id} className={`pi-provider-row${isDefault ? " is-current" : ""}${checked && !reordering ? " is-selected" : ""}`}>
+          <div className="pi-provider-row-head">
+            <div className="pi-provider-leading">
+              {reordering ? <button type="button" className="pi-drag-handle" disabled={busy}
+                aria-label={`调整 ${provider.name} 的顺序`} title="拖动排序，也可使用上、下方向键"
+                onPointerDown={event => drag.startDrag(event, provider.id)} onKeyDown={event => {
+                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  const targetItem = shown[index + (event.key === "ArrowUp" ? -1 : 1)];
+                  if (targetItem) moveProvider(provider.id, targetItem.id);
+                }}><GripVertical size={15} aria-hidden="true" /></button>
+              : <input type="checkbox" className="pi-row-checkbox" aria-label={`选择 ${provider.name}`} checked={checked} disabled={busy}
+                onChange={event => updateSelection([provider.id], event.target.checked)} />}
               <ProviderBrandIcon
                 name={provider.name}
                 hints={[provider.id, provider.baseUrl ?? undefined, ...provider.models.map(m => m.id)]}
                 fallback={provider.name.trim().slice(0, 1).toUpperCase()}
-                className="is-small claude-provider-brand-logo"
+                className="is-small pi-provider-logo"
               />
-              <strong>{provider.name}</strong>
-              {firstModel && <button type="button" className="claude-model-toggle" aria-expanded={open} aria-controls={`pi-models-${provider.id}`}
-                onClick={() => setExpanded(previous => {
-                  const next = new Set(previous);
-                  if (open) next.delete(provider.id);
-                  else next.add(provider.id);
-                  return next;
-                })}><ChevronDown size={13} aria-hidden="true" /> 模型 · {provider.models.length}</button>}
-              {isDefault && <span className="claude-tag is-current">当前配置</span>}
-              {provider.keyKind === "none" && <span className="claude-tag is-warning">未配置密钥</span>}
             </div>
-            <code className="claude-provider-url" title={provider.baseUrl ?? undefined}>{provider.baseUrl || "内置地址"}</code>
-            <div className="claude-provider-meta">
-              <span>{provider.api ? apiLabels[provider.api as PiApi] ?? provider.api : "未指定协议"}</span>
-              {provider.keyKind !== "none" && <span>{keyLabels[provider.keyKind]}{provider.keyReference ? ` · ${provider.keyReference}` : ""}</span>}
+
+            <div className="pi-provider-main">
+              <div className="pi-provider-name-row">
+                <strong>{provider.name}</strong>
+                {isDefault && <span className="pi-tag is-current">当前配置</span>}
+                {firstModel && <button type="button" className={`pi-model-toggle${open ? " is-open" : ""}`} aria-expanded={open} aria-controls={`pi-models-${provider.id}`}
+                  onClick={() => setExpanded(previous => {
+                    const next = new Set(previous);
+                    if (open) next.delete(provider.id);
+                    else next.add(provider.id);
+                    return next;
+                  })}>
+                  <ChevronDown size={12} aria-hidden="true" />
+                  模型 · {provider.models.length}
+                </button>}
+              </div>
+              <code className="pi-provider-url" title={provider.baseUrl ?? undefined}>{provider.baseUrl || "内置地址"}</code>
             </div>
-            {firstModel && <div id={`pi-models-${provider.id}`} className="claude-model-mappings" hidden={!open}>
+
+            <div className="pi-provider-meta">
+              <span className="pi-meta-pill">{apiText}</span>
+              <span className={`pi-meta-pill ${provider.keyKind === "none" ? "is-warn" : "is-ok"}`} title={keyText}>
+                <KeyRound size={11} aria-hidden="true" />
+                {keyText}
+              </span>
+            </div>
+
+            <div className="pi-provider-actions">
+              {reordering ? <>
+                <button type="button" className="pi-icon-btn" aria-label={`上移 ${provider.name}`} disabled={busy || index === 0}
+                  onClick={() => moveProvider(provider.id, shown[index - 1].id)}><ArrowUp size={14} aria-hidden="true" /></button>
+                <button type="button" className="pi-icon-btn" aria-label={`下移 ${provider.name}`} disabled={busy || index === shown.length - 1}
+                  onClick={() => moveProvider(provider.id, shown[index + 1].id)}><ArrowDown size={14} aria-hidden="true" /></button>
+              </> : <>
+                <button type="button" className={`pi-default-btn${isDefault ? " is-current" : ""}`}
+                  aria-label={isDefault ? `${provider.name} 已是默认供应商` : `将 ${provider.name} 设为默认`}
+                  aria-pressed={isDefault}
+                  title={firstModel ? `将 ${firstModel.name || firstModel.id} 设为默认模型` : "供应商暂无模型"}
+                  disabled={busy || isDefault || !firstModel} onClick={() => { if (firstModel) applyDefault(`${provider.id}/${firstModel.id}`, ""); }}>
+                  {isDefault ? <><Check size={13} aria-hidden="true" />默认中</> : "设为默认"}
+                </button>
+                <button type="button" className="pi-icon-btn" aria-label={`编辑 ${provider.name}`} title="编辑" onClick={() => onEdit(provider)} disabled={busy}><Pencil size={13} aria-hidden="true" /></button>
+                <button type="button" className="pi-icon-btn is-danger" aria-label={`删除 ${provider.name}`} title={isDefault ? "请先切换默认模型" : "删除"} onClick={() => onDelete([provider])} disabled={busy || isDefault}><Trash2 size={13} aria-hidden="true" /></button>
+              </>}
+            </div>
+          </div>
+
+          {firstModel && open && <div id={`pi-models-${provider.id}`} className="pi-models-drawer">
+            <div className="pi-models-drawer-head">
+              <span>点击模型可快速切换为默认模型</span>
+              <span>{provider.models.length} 个模型</span>
+            </div>
+            <div className="pi-models-chips">
               {provider.models.map(model => {
                 const value = `${provider.id}/${model.id}`;
                 const chipDefault = value === current;
-                return <button key={model.id} type="button" className={chipDefault ? "pi-chip is-default" : "pi-chip"} disabled={busy || chipDefault}
-                  title={chipDefault ? "当前默认模型" : "设为默认模型"} onClick={() => applyDefault(value, "")}>
-                  {chipDefault && <Star size={12} aria-hidden="true" />}{model.name || model.id}{model.reasoning && <span className="pi-muted"> · 推理</span>}
+                return <button key={model.id} type="button" className={`pi-model-chip${chipDefault ? " is-default" : ""}`} disabled={busy || chipDefault}
+                  title={chipDefault ? "当前默认模型" : `将 ${value} 设为默认模型`} onClick={() => applyDefault(value, "")}>
+                  {chipDefault && <Star size={11} aria-hidden="true" />}
+                  <span>{model.name || model.id}</span>
+                  {model.reasoning && <em className="pi-chip-badge">推理</em>}
                 </button>;
               })}
-            </div>}
-          </div>
-          <div className="claude-provider-actions">
-            {reordering ? <>
-              <button type="button" className="secondary claude-icon-button" aria-label={`上移 ${provider.name}`} disabled={busy || index === 0}
-                onClick={() => moveProvider(provider.id, shown[index - 1].id)}><ArrowUp size={14} aria-hidden="true" /></button>
-              <button type="button" className="secondary claude-icon-button" aria-label={`下移 ${provider.name}`} disabled={busy || index === shown.length - 1}
-                onClick={() => moveProvider(provider.id, shown[index + 1].id)}><ArrowDown size={14} aria-hidden="true" /></button>
-            </> : <>
-            <button type="button" className={isDefault ? "secondary pi-default-provider is-current" : "secondary pi-default-provider"}
-              aria-label={isDefault ? `${provider.name} 已是默认供应商` : `将 ${provider.name} 设为默认`}
-              aria-pressed={isDefault}
-              title={firstModel ? `将 ${firstModel.name || firstModel.id} 设为默认模型` : "供应商暂无模型"}
-              disabled={busy || isDefault || !firstModel} onClick={() => { if (firstModel) applyDefault(`${provider.id}/${firstModel.id}`, ""); }}>
-              {isDefault ? <><Check size={13} aria-hidden="true" />默认中</> : "设为默认"}
-            </button>
-            <button type="button" className="secondary claude-icon-button" aria-label={`编辑 ${provider.name}`} title="编辑" onClick={() => onEdit(provider)} disabled={busy}><Pencil size={14} aria-hidden="true" /></button>
-            <button type="button" className="secondary claude-icon-button is-danger" aria-label={`删除 ${provider.name}`} title={isDefault ? "请先切换默认模型" : "删除"} onClick={() => onDelete([provider])} disabled={busy || isDefault}><Trash2 size={14} aria-hidden="true" /></button>
-            </>}
-          </div>
+            </div>
+          </div>}
         </li>;
       })}
-    </ul> : <p className="claude-empty-line">{busy ? "正在读取供应商…" : keyword ? "没有符合条件的供应商" : "还没有自定义供应商，点击「添加供应商」从厂商预设或模型供应商快速创建。"}</p>}
+    </ul> : <div className="pi-empty-card">{busy ? "正在读取供应商…" : keyword ? "没有符合条件的供应商，试试更换关键词。" : "还没有自定义供应商，点击右上角「添加供应商」从厂商预设或模型供应商快速创建。"}</div>}
   </section>;
 }
 

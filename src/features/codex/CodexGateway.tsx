@@ -6,6 +6,7 @@ import { GatewayTunnel } from "./GatewayTunnel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, AlertTriangle, Boxes, CheckCircle2, Gem, Globe, Clock3, Copy, Eye, EyeOff, Info, Link2, Play, Power, RefreshCw, Save, Server, Settings, Square, ScrollText, Users, XCircle } from "lucide-react";
 import { codexClient, type CodexAccount, type CodexGatewayState } from "../../platform/clients/codex";
+import { platformErrorMessage } from "../../platform/api";
 
 import { PelicanAccountBadges } from "./AccountTestDialog";
 import { GatewayMonitoring } from "./GatewayMonitoring";
@@ -15,7 +16,7 @@ function poolPlanLabel(account: CodexAccount) {
   return account.authMode === "apikey" ? "API Key" : account.plan?.toUpperCase() ?? "未知套餐";
 }
 
-export function CodexGateway({ accounts, disabled, onStateChange, externalPool, onLanUrlChange, actionRequest }: { accounts: CodexAccount[]; disabled: boolean; onStateChange?: (state: CodexGatewayState) => void; externalPool?: number[]; onLanUrlChange?: (url: string | null) => void; actionRequest?: {id: number; kind: "pool" | "logs" | "start" | "stop" | "config"} }) {
+export function CodexGateway({ accounts, disabled, cliAvailable = true, onAccountUpdated, onStateChange, externalPool, onLanUrlChange, actionRequest }: { accounts: CodexAccount[]; disabled: boolean; cliAvailable?: boolean; onAccountUpdated?: (account: CodexAccount) => void; onStateChange?: (state: CodexGatewayState) => void; externalPool?: number[]; onLanUrlChange?: (url: string | null) => void; actionRequest?: {id: number; kind: "pool" | "logs" | "start" | "stop" | "config"} }) {
   const [poolOpen, setPoolOpen] = useState(false);
   const [poolQuery, setPoolQuery] = useState("");
   const [poolConditions, setPoolConditions] = useState<string[]>([]);
@@ -45,6 +46,11 @@ export function CodexGateway({ accounts, disabled, onStateChange, externalPool, 
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<"start" | "stop" | "wake" | null>(null);
   const poolNow = useQuotaClock();
+  const [poolRefreshingIds, setPoolRefreshingIds] = useState<Set<number>>(new Set());
+  const poolRefreshingRef = useRef(new Set<number>());
+  const [poolRefreshBatch, setPoolRefreshBatch] = useState<{ total: number; done: number; label: string; stopping: boolean } | null>(null);
+  const stopPoolRefreshRef = useRef(false);
+  const poolBatchRunningRef = useRef(false);
   const alive = useRef(true);
   const operation = useRef(false);
   const portInitialized = useRef(false);
@@ -154,6 +160,82 @@ export function CodexGateway({ accounts, disabled, onStateChange, externalPool, 
   const filteredSelectedCount = filteredPoolAccounts.filter(account => activePoolIds.has(account.id)).length;
   const filteredAllSelected = filteredPoolAccounts.length > 0 && filteredSelectedCount === filteredPoolAccounts.length;
   const poolFiltersActive = !!(poolQuery || poolConditions.length || poolPlanFilters.length);
+  const canRefreshAccountQuota = (account: CodexAccount) => account.authMode === "chatgpt" && (account.isWebSession || cliAvailable);
+  const refreshableSelectedAccounts = useMemo(
+    () => accounts.filter(account => activePoolIds.has(account.id) && canRefreshAccountQuota(account)),
+    [accounts, activePoolIds, cliAvailable],
+  );
+  const refreshableFilteredAccounts = useMemo(
+    () => filteredPoolAccounts.filter(canRefreshAccountQuota),
+    [filteredPoolAccounts, cliAvailable],
+  );
+  async function refreshPoolAccountQuota(account: CodexAccount) {
+    if (!canRefreshAccountQuota(account) || poolRefreshingRef.current.has(account.id)) return;
+    poolRefreshingRef.current.add(account.id);
+    setPoolRefreshingIds(new Set(poolRefreshingRef.current));
+    setError("");
+    try {
+      const updated = await codexClient.refreshQuota(account.id);
+      if (alive.current) {
+        onAccountUpdated?.(updated);
+        if (updated.lastError) {
+          setError(`${account.label} 刷新失败：${platformErrorMessage(updated.lastError, "刷新未完成")}`);
+        } else {
+          setMessage(`${account.label} 的额度已更新`);
+        }
+      }
+    } catch (reason) {
+      if (alive.current) setError(`${account.label} 刷新失败：${platformErrorMessage(reason, "刷新请求失败")}`);
+    } finally {
+      poolRefreshingRef.current.delete(account.id);
+      if (alive.current) setPoolRefreshingIds(new Set(poolRefreshingRef.current));
+    }
+  }
+  async function refreshPoolBatchQuota(targets: CodexAccount[]) {
+    if (!targets.length || poolBatchRunningRef.current) return;
+    poolBatchRunningRef.current = true;
+    stopPoolRefreshRef.current = false;
+    setError("");
+    setMessage("");
+    let done = 0;
+    let failed = 0;
+    const failureDetails: string[] = [];
+    try {
+      for (const account of targets) {
+        if (!alive.current || stopPoolRefreshRef.current) break;
+        if (poolRefreshingRef.current.has(account.id)) {
+          done++;
+          continue;
+        }
+        poolRefreshingRef.current.add(account.id);
+        setPoolRefreshingIds(new Set(poolRefreshingRef.current));
+        setPoolRefreshBatch({ total: targets.length, done, label: account.email || account.label, stopping: false });
+        try {
+          const updated = await codexClient.refreshQuota(account.id);
+          if (alive.current) onAccountUpdated?.(updated);
+          if (updated.lastError) {
+            failed++;
+            failureDetails.push(`${account.label}：${platformErrorMessage(updated.lastError, "刷新未完成")}`);
+          }
+        } catch (reason) {
+          failed++;
+          failureDetails.push(`${account.label}：${platformErrorMessage(reason, "刷新请求失败")}`);
+        } finally {
+          poolRefreshingRef.current.delete(account.id);
+          if (alive.current) setPoolRefreshingIds(new Set(poolRefreshingRef.current));
+        }
+        done++;
+        if (alive.current) setPoolRefreshBatch(current => current ? { ...current, done } : null);
+      }
+      if (alive.current) {
+        const detail = failureDetails.length ? `。${failureDetails.slice(0, 2).join("；")}${failureDetails.length > 2 ? `；另有 ${failureDetails.length - 2} 个失败` : ""}` : "";
+        setMessage(`${stopPoolRefreshRef.current ? "已停止后续刷新，" : ""}已刷新 ${done} / ${targets.length} 个账号额度${failed ? `，${failed} 个失败${detail}` : ""}`);
+      }
+    } finally {
+      poolBatchRunningRef.current = false;
+      if (alive.current) setPoolRefreshBatch(null);
+    }
+  }
   useEffect(() => {
     if (!actionRequest) return;
     if (actionRequest.kind === "pool") setPoolOpen(true);
@@ -218,7 +300,12 @@ export function CodexGateway({ accounts, disabled, onStateChange, externalPool, 
       <button type="button" className="secondary" onClick={() => setPoolOpen(false)}>完成</button>
     </>}>
     <section className="codex-pool-workspace" aria-label="服务账号池">
-      <p className="codex-pool-notice" role="status">{!state?.supportsPoolPersistence ? "更新原生版本后可选择并固定保存服务账号池。" : running ? "服务运行中，账号池暂时只读；停止服务后可修改。" : "勾选变更会立即保存。唤醒会为已加入账号逐个发送真实模型请求，可能消耗额度。"}</p>
+      <p className="codex-pool-notice" role="status">{!state?.supportsPoolPersistence ? "更新原生版本后可选择并固定保存服务账号池。" : running ? "服务运行中，账号池暂时只读；仍可直接刷新账号额度以便排查可用性。" : "勾选变更会立即保存。支持按单账号或批量刷新额度以确认可用性；唤醒会发送真实模型请求，可能消耗额度。"}</p>
+      {poolRefreshBatch && <div className="codex-pool-refresh-progress" role="status">
+        <span>正在刷新额度 {poolRefreshBatch.done} / {poolRefreshBatch.total} · {poolRefreshBatch.label}</span>
+        <progress aria-label="账号池额度刷新进度" max={poolRefreshBatch.total} value={poolRefreshBatch.done} />
+        <button type="button" disabled={poolRefreshBatch.stopping} onClick={() => { stopPoolRefreshRef.current = true; setPoolRefreshBatch(current => current ? { ...current, stopping: true } : null); }}>{poolRefreshBatch.stopping ? "等待当前完成" : "停止刷新"}</button>
+      </div>}
       <SelectionCardPicker
         heading="选择服务账号"
         className="codex-pool-picker"
@@ -258,18 +345,39 @@ export function CodexGateway({ accounts, disabled, onStateChange, externalPool, 
         toolbar={<>
           <MultiSelectFilter className="codex-plan-filter" label="账号状态" ariaLabel="筛选账号池状态" allLabel="全部状态" total={accounts.length} options={poolConditionOptions} selected={poolConditions} onChange={next => { setPoolConditions(next); setPoolPage(1); }} disabled={locked} />
           <MultiSelectFilter className="codex-plan-filter" label="套餐" ariaLabel="筛选账号池套餐" allLabel="全部套餐" total={accounts.length} options={poolPlanOptions} selected={poolPlanFilters} onChange={next => { setPoolPlanFilters(next); setPoolPage(1); }} disabled={locked} />
+          <div className="codex-pool-toolbar-refresh">
+            <button type="button" disabled={disabled || !!poolRefreshBatch || !refreshableSelectedAccounts.length} title={!cliAvailable && !refreshableSelectedAccounts.length ? "需要安装并检测到官方 Codex CLI" : "刷新当前已加入账号池的账号额度"} onClick={() => void refreshPoolBatchQuota(refreshableSelectedAccounts)}><RefreshCw size={13} className={poolRefreshBatch ? "codex-refresh-spinning" : undefined} aria-hidden="true" />刷新已选额度 ({refreshableSelectedAccounts.length})</button>
+            <button type="button" disabled={disabled || !!poolRefreshBatch || !refreshableFilteredAccounts.length} title={!cliAvailable && !refreshableFilteredAccounts.length ? "需要安装并检测到官方 Codex CLI" : "刷新当前筛选列表中的全部账号额度"} onClick={() => void refreshPoolBatchQuota(refreshableFilteredAccounts)}><RefreshCw size={13} aria-hidden="true" />刷新{poolFiltersActive ? "筛选" : "全部"}额度 ({refreshableFilteredAccounts.length})</button>
+          </div>
         </>}
         renderCard={account => {
           const presentation = quotaPresentation(account, poolNow);
           const title = account.email || account.label;
           const scope = account.workspaceName?.trim() || (account.label && account.label !== account.email ? account.label : "");
+          const isRefreshing = poolRefreshingIds.has(account.id);
+          const canRefresh = canRefreshAccountQuota(account);
           return {
             title,
             titleHint: title,
-            badge: <span className={`codex-pool-status is-${presentation.status}`}>{quotaStatusNames[presentation.status]}</span>,
+            badge: <span className="codex-pool-card-head-right">
+              <span className={`codex-pool-status is-${presentation.status}`}>{quotaStatusNames[presentation.status]}</span>
+              {account.authMode === "chatgpt" && <button
+                type="button"
+                className="codex-pool-card-refresh"
+                aria-label={`刷新 ${title} 额度`}
+                aria-busy={isRefreshing}
+                disabled={disabled || isRefreshing || !canRefresh}
+                title={isRefreshing ? "正在刷新该账号额度…" : !canRefresh ? "需要安装并检测到官方 Codex CLI" : "刷新此账号额度"}
+                onClick={event => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void refreshPoolAccountQuota(account);
+                }}
+              ><RefreshCw size={12} className={isRefreshing ? "codex-refresh-spinning" : undefined} aria-hidden="true" /></button>}
+            </span>,
             meta: <>{scope || "个人账户"}{account.tags.length > 0 && ` · ${account.tags.join(" · ")}`}{account.note && ` · ${account.note}`}</>,
             aside: account.authMode === "apikey" ? <span className="codex-pool-plan">API Key</span> : <PelicanAccountBadges account={account} now={poolNow} />,
-            footer: account.lastError ? <small className="codex-pool-warning">上次额度刷新失败</small> : undefined,
+            footer: account.lastError ? <small className="codex-pool-warning" title={account.lastError}>上次刷新失败：{platformErrorMessage(account.lastError, "请重试")}</small> : undefined,
           };
         }}
       />

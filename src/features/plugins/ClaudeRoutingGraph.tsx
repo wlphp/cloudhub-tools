@@ -131,7 +131,7 @@ function WindmillMark({ rotorRef }: { rotorRef?: ReactRef<SVGGElement> }) {
   </g>;
 }
 
-export function ClaudeRoutingGraph({ view, state, providers, onLocate, onOpenMapping, onOpenSettings, onReorderQueue, actionsDisabled = false, desktop = false }: {
+export function ClaudeRoutingGraph({ view, state, providers, onLocate, onOpenMapping, onOpenSettings, onReorderQueue, actionsDisabled = false, desktop = false, defaultOpen = false }: {
   view: Exclude<ClaudeMode, "direct">;
   state: ClaudeRoutingState;
   providers: ClaudeProviderSummary[];
@@ -141,11 +141,12 @@ export function ClaudeRoutingGraph({ view, state, providers, onLocate, onOpenMap
   onReorderQueue?: (queue: string[]) => void;
   actionsDisabled?: boolean;
   desktop?: boolean;
+  defaultOpen?: boolean;
 }) {
   const clientLabel = desktop ? "Claude Desktop" : "Claude Code";
   const config = state.config;
   const providerById = useMemo(() => new Map(providers.map(provider => [provider.id, provider])), [providers]);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
   const [lingerNow, setLingerNow] = useState(() => Date.now());
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [layout, setLayout] = useState<WireLayout | null>(null);
@@ -553,15 +554,15 @@ export function ClaudeRoutingGraph({ view, state, providers, onLocate, onOpenMap
     return () => viewWindow.cancelAnimationFrame(frame);
   }, []);
 
-  return <section className="claude-route-graph" aria-label="路由拓扑">
-    <header className="claude-route-graph-head">
+  return <section className={`claude-route-graph${open ? " is-open" : " is-collapsed"}`} aria-label="路由拓扑">
+    <header className="claude-route-graph-head" onClick={() => setOpen(current => !current)}>
       <div>
         <strong>路由拓扑</strong>
         <span className={`claude-route-graph-badge${live ? " is-live" : ""}`}><i aria-hidden="true" />{live ? "实时" : state.running ? "仅预览" : "未启动"}</span>
         <span className="claude-route-graph-summary" title={summary}>{summary}</span>
       </div>
-      {onOpenMapping && <button type="button" className="claude-route-graph-action" onClick={onOpenMapping} title={desktop ? "查看 Claude Desktop 模型目录" : "编辑角色 × 渠道模型映射"}><Table2 size={12} aria-hidden="true" />{desktop ? "模型目录" : "模型映射"}</button>}
-      <button type="button" className="claude-route-graph-toggle" aria-expanded={open} aria-controls="claude-route-graph-body" title={open ? "收起路由拓扑" : "展开路由拓扑"} aria-label={open ? "收起路由拓扑" : "展开路由拓扑"} onClick={() => setOpen(current => !current)}><ChevronDown size={14} aria-hidden="true" /></button>
+      {onOpenMapping && <button type="button" className="claude-route-graph-action" onClick={event => { event.stopPropagation(); onOpenMapping(); }} title={desktop ? "查看 Claude Desktop 模型目录" : "编辑角色 × 渠道模型映射"}><Table2 size={12} aria-hidden="true" />{desktop ? "模型目录" : "模型映射"}</button>}
+      <button type="button" className="claude-route-graph-toggle" aria-expanded={open} aria-controls="claude-route-graph-body" title={open ? "收起路由拓扑" : "展开路由拓扑"} aria-label={open ? "收起路由拓扑" : "展开路由拓扑"} onClick={event => { event.stopPropagation(); setOpen(current => !current); }}><ChevronDown size={14} aria-hidden="true" /></button>
     </header>
     {open && <div id="claude-route-graph-body" className="claude-route-graph-body">
       <div ref={stageRef} className="claude-route-graph-stage">

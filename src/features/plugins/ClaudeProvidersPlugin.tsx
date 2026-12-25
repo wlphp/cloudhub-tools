@@ -4,7 +4,7 @@ import { useSortableDrag } from "../../shared/useSortableDrag";
 import { useDialogDocument } from "../../shared/DialogDocument";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Activity, AlertTriangle, ArrowDown, ArrowDownToLine, ArrowLeftRight, ArrowUp, Check, Copy, Download, ExternalLink, FolderOpen, GripVertical, HelpCircle, ListChecks, Loader2, Minus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Server, Star, Trash2, Wand2, Wifi, X } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDown, ArrowDownToLine, ArrowLeftRight, ArrowUp, ArrowUpFromLine, Check, ChevronDown, Copy, Download, ExternalLink, FileCode2, FolderOpen, GripVertical, HelpCircle, ListChecks, Loader2, Minus, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Server, Star, Trash2, Wand2, Wifi, X } from "lucide-react";
 import { ConnectionDiagnosticsDialog } from "../codex/CodexDiagnostics";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { runningInTauri } from "../../platform/api";
@@ -24,6 +24,7 @@ import { ClaudeRoutingLiveFeed } from "./ClaudeRoutingLiveFeed";
 import { ClaudeRoutingModelMatrix } from "./ClaudeRoutingModelMatrix";
 import { CLAUDE_MODEL_ROLES } from "./claudeModelRoles";
 import "./claude-providers.css";
+import "./claude-code-workbench.css";
 
 const USER_AGENT_PRESETS: { value: string; label: string }[] = [
   { value: "", label: "默认（保留 Claude Code UA）" },
@@ -980,100 +981,114 @@ export function ClaudeProvidersPlugin({ mobile = false }: { mobile?: boolean } =
     const ranked = viewMode === "route" && queueEnabled;
     const rowClassName = [
       "claude-provider-item",
+      "cc-provider-row",
       (viewMode === "route" ? isRouteSelected : viewMode === "aggregate" ? group === 0 : isCurrent) ? "is-current" : "",
       selectedProviders.has(item.id) ? "is-selected" : "",
       viewMode === "route" ? "is-route-item" : "",
       ranked ? "is-ranked" : "",
     ].filter(Boolean).join(" ");
+    const directDisabled = Boolean(busyId) || item.keyDecryptionFailed || (isCurrent && !routing.running && !canSwitchBack) || needsRouting || (!item.keyConfigured && !item.officialLogin);
+    const directActive = isCurrent && !routing.running && !configurationIssue;
+    const directLabel = canSwitchBack ? "切换回来" : directActive ? "使用中" : needsRouting ? "需路由" : "切换";
+    const modelsOpen = expandedModels.has(item.id);
     return <li key={item.id} data-claude-provider-sort-id={item.id} className={rowClassName}>
-      {providerSorting ? <button type="button" className="claude-provider-drag-handle" title="拖动排序" aria-label={`拖动排序 ${item.name}`} disabled={Boolean(busyId)} onPointerDown={event => providerDrag.startDrag(event, item.id)}><GripVertical size={16} /></button> : (<input className="claude-provider-select" type="checkbox" aria-label={"选择 " + item.name} checked={selectedProviders.has(item.id)} disabled={Boolean(busyId)} onChange={event=>setSelectedProviders(current=>{const next=new Set(current);if(event.target.checked)next.add(item.id);else next.delete(item.id);return next;})} />)}
-      {ranked && inQueue && <span className={`claude-queue-rank${isRouteSelected ? " is-current" : ""}`} title={`路由队列顺序 P${queueIndex + 1}`} aria-label={`路由队列顺序 P${queueIndex + 1}`}>P{queueIndex + 1}</span>}
-
-      <div className="claude-provider-main">
-        <div className="claude-provider-title">
+      <div className="cc-provider-row-head">
+        <div className="cc-provider-leading">
+          {providerSorting ? <button type="button" className="claude-provider-drag-handle cc-drag-handle" title="拖动排序" aria-label={`拖动排序 ${item.name}`} disabled={Boolean(busyId)} onPointerDown={event => providerDrag.startDrag(event, item.id)}><GripVertical size={15} /></button> : (<input className="claude-provider-select cc-row-checkbox" type="checkbox" aria-label={"选择 " + item.name} checked={selectedProviders.has(item.id)} disabled={Boolean(busyId)} onChange={event=>setSelectedProviders(current=>{const next=new Set(current);if(event.target.checked)next.add(item.id);else next.delete(item.id);return next;})} />)}
+          {ranked && inQueue && <span className={`claude-queue-rank${isRouteSelected ? " is-current" : ""}`} title={`路由队列顺序 P${queueIndex + 1}`} aria-label={`路由队列顺序 P${queueIndex + 1}`}>P{queueIndex + 1}</span>}
           {hasBrand ? (
-            <ProviderBrandIcon name={item.name} hints={brandHints} className="is-small claude-provider-brand-logo" />
+            <ProviderBrandIcon name={item.name} hints={brandHints} className="is-small claude-provider-brand-logo cc-provider-logo" />
           ) : (
-            <span className="claude-provider-logo" aria-hidden="true" style={{ background: accent.color }}>{accent.letter}</span>
+            <span className="claude-provider-logo cc-provider-logo" aria-hidden="true" style={{ background: accent.color }}>{accent.letter}</span>
           )}
-          <strong>{item.name}</strong>
-          {modelGroups.size > 0 && <button type="button" className="claude-model-toggle" aria-label={`${expandedModels.has(item.id) ? "收起" : "展开"} ${item.name} 的模型`} aria-expanded={expandedModels.has(item.id)} aria-controls={`claude-models-${item.id}`} onClick={() => setExpandedModels(current => {
-            const next = new Set(current);
-            if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
-            return next;
-          })}><ArrowDown size={12} aria-hidden="true" />模型 · {modelGroups.size}</button>}
-          {viewMode === "route" && isRouteTarget && <span className="claude-tag is-current">{queueEnabled ? "最近响应" : "路由中"}</span>}
-          {viewMode === "route" && isFixedRoute && <span className="claude-tag is-fixed">固定</span>}
-          {viewMode === "route" && (queueEnabled ? inQueue : isFixedRoute) && <span className="claude-tag" title="根据本地请求记录与熔断状态显示">{healthLabel}</span>}
-          {viewMode === "aggregate" && <span className="claude-tag">{group === 0 ? "默认" : providerModelCount(item) + " 个模型"}</span>}
-          {isCurrent && viewMode === "direct" && !routing.running && <><span className={`claude-tag ${configurationIssue ? "is-configured" : "is-current"}`}>{!configurationIssue && <span className="claude-live-dot" aria-hidden="true" />}{configurationIssue ? "当前配置" : "使用中"}</span>{configurationIssue && <span className="claude-tag is-warning">{configurationIssue}</span>}</>}
-          {item.keyDecryptionFailed && <span className="claude-tag is-warning" title="本机无法解密此供应商的 API Key；编辑并重新填写密钥可修复">密钥无法解密</span>}
-          {!item.keyConfigured && !item.keyDecryptionFailed && !item.officialLogin && <span className="claude-tag is-warning">缺少 Key</span>}
-          {item.officialLogin && <span className="claude-tag">官方登录</span>}
-          {needsRouting && <span className="claude-tag is-warning">需要路由</span>}
-          {viewMode !== "route" && routing.health[item.id]?.openUntil && routing.health[item.id].openUntil! > Date.now() && <span className="claude-tag is-warning">熔断中</span>}
         </div>
-        <code className="claude-provider-url">{item.baseUrl || "未填写请求地址"}</code>
-        {item.apiFormat !== "anthropic" && <div className="claude-provider-meta">{API_FORMATS.find(format => format.value === item.apiFormat)?.label}</div>}
-        {modelGroups.size > 0 && <dl id={`claude-models-${item.id}`} className="claude-model-mappings" aria-label="模型映射" hidden={!expandedModels.has(item.id)}>
-          {Array.from(modelGroups, ([model, roles]) => <div key={model} className="claude-model-mapping">
-            <dt>{roles.join(" / ")}</dt>
-            <dd>{model}</dd>
-          </div>)}
-        </dl>}
-        {configurationIssue && <p className="claude-configuration-warning" role="status"><HelpCircle size={13} aria-hidden="true" /><span>{item.keyDecryptionFailed ? "此记录的 API Key 无法解密，请编辑并重新填写密钥后再使用。" : configurationStatus === "unreadable" ? "无法读取或解析配置，请检查文件后刷新。" : configurationStatus === "missing" ? "配置文件已缺失，点击“切换回来”恢复。" : "配置已在外部更改，点击“切换回来”恢复此渠道。"}</span></p>}
-      </div>
-      <div className="claude-provider-stats">
-        {!item.officialLogin && item.keyConfigured && !item.keyDecryptionFailed && runningInTauri && <ClaudeProviderUsage key={item.id + ":" + usageRevision + ":" + JSON.stringify(item)} provider={item} disabled={Boolean(busyId)} />}
-        {(isCurrent || usage.requests > 0) && <div className="claude-provider-usage" title={`最近 5 小时累计：${usage.requests} 次，${usage.tokens.toLocaleString()} tokens`}>
-          <span className="claude-stat-caption">本地 · 5h</span>
-          <span className="claude-provider-usage-label"><strong>{usage.requests}</strong> 次<span className="claude-stat-divider" aria-hidden="true">/</span><strong>{usage.tokens.toLocaleString()}</strong> tokens</span>
-        </div>}
-      </div>
-      <div className="claude-provider-actions">
-        {quotaProviderId === item.id && <SharedDialog sizeStorageKey="features/plugins/claude-providers-plugin/claude-providers-plugin" title={item.name + " · 剩余额度"} subtitle="来自供应商官方接口，与本地请求统计无关。" className="claude-providers claude-quota-dialog" size="small" onClose={() => setQuotaProviderId(null)} footer={<><button type="button" className="secondary" disabled={quotas[item.id]?.loading} onClick={() => void refreshQuota(item.id)}>{quotas[item.id]?.loading ? <Loader2 className="is-spin" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}{quotas[item.id]?.loading ? "查询中…" : "刷新额度"}</button><button type="button" className="secondary" onClick={() => setQuotaProviderId(null)}>关闭</button></>}>
-        <div className="claude-provider-quota" aria-busy={Boolean(quotas[item.id]?.loading)}>
-          {!quotas[item.id]?.data && <span className="claude-quota-status" role="status">{quotas[item.id]?.loading ? "查询中…" : quotas[item.id]?.error || "待查询"}</span>}
-          {quotas[item.id]?.data && <>
-            {quotas[item.id].data!.windows.map(window => <div className="claude-quota-window" key={window.model + window.period}>
-              <span className="claude-stat-caption">{quotas[item.id].data!.windows.some(other => other.model !== window.model) ? window.model + " · " : ""}{window.period === "5h" ? "5 小时" : "本周"}剩余</span>
-              <div className="claude-provider-usage-bar" role="progressbar" aria-label={item.name + " " + window.model + " " + (window.period === "5h" ? "5 小时" : "本周") + "官方剩余额度"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={window.remainingPercent}><span style={{ width: `${window.remainingPercent}%` }} /></div>
-              <strong>{Number(window.remainingPercent.toFixed(1))}%</strong>
-              {window.resetsAt && <span className="claude-quota-reset">{window.resetsAt <= Date.now() ? "已到刷新时间，请刷新额度" : "重置 " + new Date(window.resetsAt).toLocaleString()}</span>}
-            </div>)}
-            {(["5h", "week"] as const).filter(period => !quotas[item.id].data!.windows.some(window => window.period === period)).map(period => <span className="claude-stat-caption" key={period}>{period === "5h" ? "5 小时" : "周"}额度：官方未提供可展示数据</span>)}
-            <span className="claude-stat-caption">更新于 {new Date(quotas[item.id].data!.queriedAt).toLocaleTimeString()}</span>
+
+        <div className="claude-provider-main cc-provider-main">
+          <div className="claude-provider-title cc-provider-name-row">
+            <strong>{item.name}</strong>
+            {modelGroups.size > 0 && <button type="button" className={`claude-model-toggle cc-model-toggle${modelsOpen ? " is-open" : ""}`} aria-label={`${modelsOpen ? "收起" : "展开"} ${item.name} 的模型`} aria-expanded={modelsOpen} aria-controls={`claude-models-${item.id}`} onClick={() => setExpandedModels(current => {
+              const next = new Set(current);
+              if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
+              return next;
+            })}><ChevronDown size={12} aria-hidden="true" />模型 · {modelGroups.size}</button>}
+            {viewMode === "route" && isRouteTarget && <span className="claude-tag cc-tag is-current">{queueEnabled ? "最近响应" : "路由中"}</span>}
+            {viewMode === "route" && isFixedRoute && <span className="claude-tag cc-tag is-fixed">固定</span>}
+            {viewMode === "route" && (queueEnabled ? inQueue : isFixedRoute) && <span className="claude-tag cc-tag" title="根据本地请求记录与熔断状态显示">{healthLabel}</span>}
+            {viewMode === "aggregate" && <span className="claude-tag cc-tag">{group === 0 ? "默认" : providerModelCount(item) + " 个模型"}</span>}
+            {isCurrent && viewMode === "direct" && !routing.running && <><span className={`claude-tag cc-tag ${configurationIssue ? "is-configured" : "is-current"}`}>{!configurationIssue && <span className="claude-live-dot" aria-hidden="true" />}{configurationIssue ? "当前配置" : "使用中"}</span>{configurationIssue && <span className="claude-tag cc-tag is-warning">{configurationIssue}</span>}</>}
+            {item.keyDecryptionFailed && <span className="claude-tag cc-tag is-warning" title="本机无法解密此供应商的 API Key；编辑并重新填写密钥可修复">密钥无法解密</span>}
+            {!item.keyConfigured && !item.keyDecryptionFailed && !item.officialLogin && <span className="claude-tag cc-tag is-warning">缺少 Key</span>}
+            {item.officialLogin && <span className="claude-tag cc-tag">官方登录</span>}
+            {needsRouting && <span className="claude-tag cc-tag is-warning">需要路由</span>}
+            {viewMode !== "route" && routing.health[item.id]?.openUntil && routing.health[item.id].openUntil! > Date.now() && <span className="claude-tag cc-tag is-warning">熔断中</span>}
+          </div>
+          <div className="cc-provider-subline">
+            <code className="claude-provider-url cc-provider-url" title={item.baseUrl || undefined}>{item.baseUrl || "未填写请求地址"}</code>
+            {item.apiFormat !== "anthropic" && <span className="cc-format-pill">{API_FORMATS.find(format => format.value === item.apiFormat)?.label}</span>}
+          </div>
+          {configurationIssue && <p className="cc-config-warning" role="status"><AlertTriangle size={12} aria-hidden="true" /><span>{item.keyDecryptionFailed ? "此记录的 API Key 无法解密，请编辑并重新填写密钥后再使用。" : configurationStatus === "unreadable" ? "无法读取或解析配置，请检查文件后刷新。" : configurationStatus === "missing" ? "配置文件已缺失，点击「切换回来」恢复。" : "配置已在外部更改，点击「切换回来」恢复此渠道。"}</span></p>}
+        </div>
+
+        <div className="claude-provider-stats cc-provider-stats">
+          {!item.officialLogin && item.keyConfigured && !item.keyDecryptionFailed && runningInTauri && <ClaudeProviderUsage key={item.id + ":" + usageRevision + ":" + JSON.stringify(item)} provider={item} disabled={Boolean(busyId)} />}
+          {(isCurrent || usage.requests > 0) && <div className="claude-provider-usage cc-local-usage" title={`最近 5 小时累计：${usage.requests} 次，${usage.tokens.toLocaleString()} tokens`}>
+            <span className="claude-stat-caption">本地 · 5h</span>
+            <span className="claude-provider-usage-label"><strong>{usage.requests}</strong> 次<span className="claude-stat-divider" aria-hidden="true">/</span><strong>{usage.tokens.toLocaleString()}</strong> tokens</span>
+          </div>}
+        </div>
+
+        <div className="claude-provider-actions cc-provider-actions">
+          {quotaProviderId === item.id && <SharedDialog sizeStorageKey="features/plugins/claude-providers-plugin/claude-providers-plugin" title={item.name + " · 剩余额度"} subtitle="来自供应商官方接口，与本地请求统计无关。" className="claude-providers claude-quota-dialog" size="small" onClose={() => setQuotaProviderId(null)} footer={<><button type="button" className="secondary" disabled={quotas[item.id]?.loading} onClick={() => void refreshQuota(item.id)}>{quotas[item.id]?.loading ? <Loader2 className="is-spin" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}{quotas[item.id]?.loading ? "查询中…" : "刷新额度"}</button><button type="button" className="secondary" onClick={() => setQuotaProviderId(null)}>关闭</button></>}>
+          <div className="claude-provider-quota" aria-busy={Boolean(quotas[item.id]?.loading)}>
+            {!quotas[item.id]?.data && <span className="claude-quota-status" role="status">{quotas[item.id]?.loading ? "查询中…" : quotas[item.id]?.error || "待查询"}</span>}
+            {quotas[item.id]?.data && <>
+              {quotas[item.id].data!.windows.map(window => <div className="claude-quota-window" key={window.model + window.period}>
+                <span className="claude-stat-caption">{quotas[item.id].data!.windows.some(other => other.model !== window.model) ? window.model + " · " : ""}{window.period === "5h" ? "5 小时" : "本周"}剩余</span>
+                <div className="claude-provider-usage-bar" role="progressbar" aria-label={item.name + " " + window.model + " " + (window.period === "5h" ? "5 小时" : "本周") + "官方剩余额度"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={window.remainingPercent}><span style={{ width: `${window.remainingPercent}%` }} /></div>
+                <strong>{Number(window.remainingPercent.toFixed(1))}%</strong>
+                {window.resetsAt && <span className="claude-quota-reset">{window.resetsAt <= Date.now() ? "已到刷新时间，请刷新额度" : "重置 " + new Date(window.resetsAt).toLocaleString()}</span>}
+              </div>)}
+              {(["5h", "week"] as const).filter(period => !quotas[item.id].data!.windows.some(window => window.period === period)).map(period => <span className="claude-stat-caption" key={period}>{period === "5h" ? "5 小时" : "周"}额度：官方未提供可展示数据</span>)}
+              <span className="claude-stat-caption">更新于 {new Date(quotas[item.id].data!.queriedAt).toLocaleTimeString()}</span>
+            </>}
+          </div></SharedDialog>}
+          {viewMode === "direct" && <button type="button" className={`cc-switch-btn${directActive ? " is-active" : canSwitchBack ? " is-recover" : ""}`} title={item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : needsRouting ? "此供应商需要路由或聚合模式" : !item.keyConfigured && !item.officialLogin ? "请先填写 API Key" : configurationStatus === "unreadable" && isCurrent ? "请检查配置文件后刷新" : canSwitchBack ? "切换回来：备份当前配置并应用此渠道" : directActive ? "使用中" : "切换：备份当前配置并应用此渠道，保留 hooks 和插件等设置"} aria-label={item.name + " " + (canSwitchBack ? "切换回来" : isCurrent && !routing.running ? configurationIssue ? "无法核对" : "使用中" : "切换")} disabled={directDisabled} onClick={() => void run(item.id, () => claudeProvidersClient.switchTo(item.id), `已切换到 ${item.name}，重启 Claude Code 后生效`)}>{directActive && <Check size={13} aria-hidden="true" />}{directLabel}</button>}
+          {viewMode === "route" && <>
+            {!queueEnabled && !isFixedRoute && <button type="button" className="cc-switch-btn" title={item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : item.officialLogin ? "官方登录不支持本地路由" : !item.keyConfigured ? "请先填写 API Key" : !hasSonnetMapping(item) ? "请先配置 Sonnet 模型映射" : "设为固定供应商"} disabled={Boolean(busyId) || item.keyDecryptionFailed || item.officialLogin || !item.keyConfigured || !hasSonnetMapping(item)} onClick={() => void run(item.id, () => saveConfig({ ...config, routeProvider: item.id }), "已更新固定供应商")}>设为固定</button>}
+            <button type="button" className="cc-tool-btn" title={inQueue ? (queueEnabled ? "移出路由队列；队列策略至少保留一家" : "移出路由队列；队列顺序在轮询或优先级故障转移策略下生效") : item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : item.officialLogin ? "官方登录不支持本地路由" : !item.keyConfigured ? "请先填写 API Key" : !hasSonnetMapping(item) ? "请先配置 Sonnet 模型映射" : queueEnabled ? "加入路由队列" : "加入路由队列；选择轮询或优先级故障转移后参与分配"} disabled={Boolean(busyId) || (!inQueue && (item.keyDecryptionFailed || item.officialLogin || !item.keyConfigured || !hasSonnetMapping(item))) || (inQueue && queueEnabled && config.queue.length === 1)} onClick={() => toggleQueue(item.id)}><ListChecks size={13} aria-hidden="true" />{inQueue ? "移出队列" : "加入队列"}</button>
+            {queueEnabled && inQueue && <><button type="button" className="cc-icon-btn" aria-label={"提高 " + item.name + " 的队列顺序"} title="上移" disabled={Boolean(busyId) || queueIndex === 0} onClick={() => moveQueue(item.id, -1)}><ArrowUp size={13} aria-hidden="true" /></button><button type="button" className="cc-icon-btn" aria-label={"降低 " + item.name + " 的队列顺序"} title="下移" disabled={Boolean(busyId) || queueIndex === config.queue.length - 1} onClick={() => moveQueue(item.id, 1)}><ArrowDown size={13} aria-hidden="true" /></button></>}
           </>}
-        </div></SharedDialog>}
-        {viewMode === "direct" && <button type="button" className="secondary claude-icon-button" title={item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : needsRouting ? "此供应商需要路由或聚合模式" : !item.keyConfigured && !item.officialLogin ? "请先填写 API Key" : configurationStatus === "unreadable" && isCurrent ? "请检查配置文件后刷新" : canSwitchBack ? "切换回来：备份当前配置并应用此渠道" : isCurrent && !routing.running && !configurationIssue ? "使用中" : "切换：备份当前配置并应用此渠道，保留 hooks 和插件等设置"} aria-label={item.name + " " + (canSwitchBack ? "切换回来" : isCurrent && !routing.running ? configurationIssue ? "无法核对" : "使用中" : "切换")} disabled={Boolean(busyId) || item.keyDecryptionFailed || (isCurrent && !routing.running && !canSwitchBack) || needsRouting || (!item.keyConfigured && !item.officialLogin)} onClick={() => void run(item.id, () => claudeProvidersClient.switchTo(item.id), `已切换到 ${item.name}，重启 Claude Code 后生效`)}><Check size={14} aria-hidden="true" /></button>}
-        {viewMode === "route" && <>
-          {!queueEnabled && !isFixedRoute && <button type="button" className="secondary claude-route-primary" title={item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : item.officialLogin ? "官方登录不支持本地路由" : !item.keyConfigured ? "请先填写 API Key" : !hasSonnetMapping(item) ? "请先配置 Sonnet 模型映射" : "设为固定供应商"} disabled={Boolean(busyId) || item.keyDecryptionFailed || item.officialLogin || !item.keyConfigured || !hasSonnetMapping(item)} onClick={() => void run(item.id, () => saveConfig({ ...config, routeProvider: item.id }), "已更新固定供应商")}>设为固定</button>}
-          <button type="button" className="secondary" title={inQueue ? (queueEnabled ? "移出路由队列；队列策略至少保留一家" : "移出路由队列；队列顺序在轮询或优先级故障转移策略下生效") : item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : item.officialLogin ? "官方登录不支持本地路由" : !item.keyConfigured ? "请先填写 API Key" : !hasSonnetMapping(item) ? "请先配置 Sonnet 模型映射" : queueEnabled ? "加入路由队列" : "加入路由队列；选择轮询或优先级故障转移后参与分配"} disabled={Boolean(busyId) || (!inQueue && (item.keyDecryptionFailed || item.officialLogin || !item.keyConfigured || !hasSonnetMapping(item))) || (inQueue && queueEnabled && config.queue.length === 1)} onClick={() => toggleQueue(item.id)}><ListChecks size={13} aria-hidden="true" />{inQueue ? "移出队列" : "加入队列"}</button>
-          {queueEnabled && inQueue && <><button type="button" className="secondary claude-icon-button" aria-label={"提高 " + item.name + " 的队列顺序"} title="上移" disabled={Boolean(busyId) || queueIndex === 0} onClick={() => moveQueue(item.id, -1)}><ArrowUp size={13} aria-hidden="true" /></button><button type="button" className="secondary claude-icon-button" aria-label={"降低 " + item.name + " 的队列顺序"} title="下移" disabled={Boolean(busyId) || queueIndex === config.queue.length - 1} onClick={() => moveQueue(item.id, 1)}><ArrowDown size={13} aria-hidden="true" /></button></>}
-        </>}
-        {viewMode === "aggregate" && <>
-          {group === 0 ? <span className="claude-aggregate-default-status"><span className="claude-live-dot" aria-hidden="true" />{routing.running && routing.mode === "aggregate" ? "当前默认" : "切换后默认"}</span> : <button type="button" className="secondary claude-icon-button" aria-label={(group === 1 ? "从聚合移除 " : "添加到聚合 ") + item.name} title={item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : item.officialLogin ? "官方订阅仅支持直连" : !item.keyConfigured ? "请先配置 API Key" : !providerModelCount(item) ? "请先配置模型列表" : group === 1 ? "移出聚合" : "添加到聚合"} disabled={Boolean(busyId) || (group !== 1 && (item.keyDecryptionFailed || item.officialLogin || !item.keyConfigured || !providerModelCount(item)))} onClick={() => void run(item.id, () => saveConfig({ ...config, defaultProvider: aggregateDefault, members: group === 1 ? config.members.filter(id => id !== item.id) : [...config.members, item.id] }), "已更新聚合名单")}>{group === 1 ? <Minus size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}</button>}
-        </>}
-        <button type="button" className="secondary claude-icon-button" title={"编辑 " + item.name} aria-label={`编辑 ${item.name}`} onClick={() => setEditing(toInput(item))}><Pencil size={14} aria-hidden="true" /></button>
-        <MoreMenu
-          trigger={<MoreHorizontal size={14} aria-hidden="true" />}
-          triggerClassName="secondary claude-icon-button"
-          triggerTitle={item.name + " · 更多操作"}
-          triggerAriaLabel={item.name + " · 更多操作"}
-          items={[
-            ...(supportsQuota(item) ? [{ id: "quota", label: "查询剩余额度", icon: <RotateCcw size={13} aria-hidden="true" />, disabled: Boolean(busyId), onSelect: () => { setQuotaProviderId(item.id); if (!quotas[item.id]?.loading) void refreshQuota(item.id); } }] : []),
-            ...(viewMode === "aggregate" && group !== 0 ? [{ id: "default", label: "设为默认", icon: <Star size={13} aria-hidden="true" />, disabled: Boolean(busyId) || item.officialLogin || !item.keyConfigured || !providerModelCount(item), onSelect: () => void run(item.id, () => saveConfig({ ...config, defaultProvider: item.id, members: [...new Set([...config.members.filter(id => id !== item.id), ...(aggregateDefault ? [aggregateDefault] : [])])] }), "已更新聚合默认供应商") }] : []),
-            { id: "duplicate", label: "复制供应商", icon: <Copy size={13} aria-hidden="true" />, disabled: Boolean(busyId), onSelect: () => void run(item.id, () => claudeWorkbenchClient.providerAction({ type: "duplicate", id: item.id }), "已复制供应商") },
-            { id: "probe", label: "检测连接", icon: <Wifi size={13} aria-hidden="true" />, disabled: Boolean(busyId), onSelect: () => void run(item.id, async () => { const result = await claudeWorkbenchClient.probe(item.id); if (!result.reachable) throw new Error("无法连接供应商地址"); setMessage(`连接成功，${result.latencyMs} ms，HTTP ${result.status}`); }, "") },
-            ...(viewMode === "direct" ? [
-              { id: "up", label: "上移", icon: <ArrowUp size={13} aria-hidden="true" />, disabled: Boolean(busyId) || providers[0]?.id === item.id, onSelect: () => void run(item.id, () => claudeWorkbenchClient.providerAction({ type: "move", id: item.id, offset: -1 }), "已更新排序") },
-              { id: "down", label: "下移", icon: <ArrowDown size={13} aria-hidden="true" />, disabled: Boolean(busyId) || providers[providers.length - 1]?.id === item.id, onSelect: () => void run(item.id, () => claudeWorkbenchClient.providerAction({ type: "move", id: item.id, offset: 1 }), "已更新排序") },
-            ] : []),
-            ...(item.websiteUrl && /^https?:\/\//i.test(item.websiteUrl) ? [{ id: "site", label: "打开官网", icon: <ExternalLink size={13} aria-hidden="true" />, onSelect: () => window.open(item.websiteUrl, "_blank", "noreferrer") }] : []),
-            { id: "remove", label: "删除供应商", icon: <Trash2 size={13} aria-hidden="true" />, danger: true, disabled: Boolean(busyId) || isCurrent, onSelect: () => confirm(`确定删除供应商“${item.name}”吗？`, async () => { await claudeProvidersClient.remove(item.id); await load(); }) },
-          ]}
-        />
+          {viewMode === "aggregate" && <>
+            {group === 0 ? <span className="cc-aggregate-default"><span className="claude-live-dot" aria-hidden="true" />{routing.running && routing.mode === "aggregate" ? "当前默认" : "切换后默认"}</span> : <button type="button" className="cc-icon-btn" aria-label={(group === 1 ? "从聚合移除 " : "添加到聚合 ") + item.name} title={item.keyDecryptionFailed ? "密钥无法解密，请编辑并重新填写 API Key" : item.officialLogin ? "官方订阅仅支持直连" : !item.keyConfigured ? "请先配置 API Key" : !providerModelCount(item) ? "请先配置模型列表" : group === 1 ? "移出聚合" : "添加到聚合"} disabled={Boolean(busyId) || (group !== 1 && (item.keyDecryptionFailed || item.officialLogin || !item.keyConfigured || !providerModelCount(item)))} onClick={() => void run(item.id, () => saveConfig({ ...config, defaultProvider: aggregateDefault, members: group === 1 ? config.members.filter(id => id !== item.id) : [...config.members, item.id] }), "已更新聚合名单")}>{group === 1 ? <Minus size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}</button>}
+          </>}
+          <button type="button" className="cc-icon-btn" title={"编辑 " + item.name} aria-label={`编辑 ${item.name}`} onClick={() => setEditing(toInput(item))}><Pencil size={13} aria-hidden="true" /></button>
+          <MoreMenu
+            trigger={<MoreHorizontal size={14} aria-hidden="true" />}
+            triggerClassName="cc-icon-btn"
+            triggerTitle={item.name + " · 更多操作"}
+            triggerAriaLabel={item.name + " · 更多操作"}
+            items={[
+              ...(supportsQuota(item) ? [{ id: "quota", label: "查询剩余额度", icon: <RotateCcw size={13} aria-hidden="true" />, disabled: Boolean(busyId), onSelect: () => { setQuotaProviderId(item.id); if (!quotas[item.id]?.loading) void refreshQuota(item.id); } }] : []),
+              ...(viewMode === "aggregate" && group !== 0 ? [{ id: "default", label: "设为默认", icon: <Star size={13} aria-hidden="true" />, disabled: Boolean(busyId) || item.officialLogin || !item.keyConfigured || !providerModelCount(item), onSelect: () => void run(item.id, () => saveConfig({ ...config, defaultProvider: item.id, members: [...new Set([...config.members.filter(id => id !== item.id), ...(aggregateDefault ? [aggregateDefault] : [])])] }), "已更新聚合默认供应商") }] : []),
+              { id: "duplicate", label: "复制供应商", icon: <Copy size={13} aria-hidden="true" />, disabled: Boolean(busyId), onSelect: () => void run(item.id, () => claudeWorkbenchClient.providerAction({ type: "duplicate", id: item.id }), "已复制供应商") },
+              { id: "probe", label: "检测连接", icon: <Wifi size={13} aria-hidden="true" />, disabled: Boolean(busyId), onSelect: () => void run(item.id, async () => { const result = await claudeWorkbenchClient.probe(item.id); if (!result.reachable) throw new Error("无法连接供应商地址"); setMessage(`连接成功，${result.latencyMs} ms，HTTP ${result.status}`); }, "") },
+              ...(viewMode === "direct" ? [
+                { id: "up", label: "上移", icon: <ArrowUp size={13} aria-hidden="true" />, disabled: Boolean(busyId) || providers[0]?.id === item.id, onSelect: () => void run(item.id, () => claudeWorkbenchClient.providerAction({ type: "move", id: item.id, offset: -1 }), "已更新排序") },
+                { id: "down", label: "下移", icon: <ArrowDown size={13} aria-hidden="true" />, disabled: Boolean(busyId) || providers[providers.length - 1]?.id === item.id, onSelect: () => void run(item.id, () => claudeWorkbenchClient.providerAction({ type: "move", id: item.id, offset: 1 }), "已更新排序") },
+              ] : []),
+              ...(item.websiteUrl && /^https?:\/\//i.test(item.websiteUrl) ? [{ id: "site", label: "打开官网", icon: <ExternalLink size={13} aria-hidden="true" />, onSelect: () => window.open(item.websiteUrl, "_blank", "noreferrer") }] : []),
+              { id: "remove", label: "删除供应商", icon: <Trash2 size={13} aria-hidden="true" />, danger: true, dividerBefore: true, disabled: Boolean(busyId) || isCurrent, onSelect: () => confirm(`确定删除供应商“${item.name}”吗？`, async () => { await claudeProvidersClient.remove(item.id); await load(); }) },
+            ]}
+          />
+        </div>
       </div>
+
+      {modelGroups.size > 0 && modelsOpen && <dl id={`claude-models-${item.id}`} className="cc-models-drawer" aria-label="模型映射">
+        {Array.from(modelGroups, ([model, roles]) => <div key={model} className="cc-model-mapping-pill">
+          <dt>{roles.join(" / ")}</dt>
+          <dd>{model}</dd>
+        </div>)}
+      </dl>}
     </li>;
   };
 
@@ -1082,9 +1097,9 @@ export function ClaudeProvidersPlugin({ mobile = false }: { mobile?: boolean } =
   const routeFixedItem = viewMode === "route" && !queueEnabled ? displayed.find(item => item.id === config.routeProvider) : undefined;
   const routeOtherItems = viewMode === "route" && !queueEnabled ? displayed.filter(item => item.id !== config.routeProvider) : [];
 
-  return <section ref={providerPanelRef} className="claude-providers claude-management-workbench">
+  return <section ref={providerPanelRef} className="claude-providers claude-management-workbench claude-code-workbench">
     <ModeBar providers={providers} view={viewMode} state={routing} currentName={current?.name} directConfigurationIssue={Boolean(currentId) && !routing.running && ["changed", "missing", "unreadable"].includes(configurationStatus ?? "")} activeName={providers.find(item => item.id === routing.activeProvider)?.name} scopeLabel={scopeLabel} addressFallback={settingsPath} onView={mode => { setViewMode(mode); setTab("providers"); }} onActivate={activate} onSettings={() => setSettingsOpen(true)} onRouteStrategy={applyStrategy} roundRobinSupported={roundRobinSupported} disabled={Boolean(busyId) || routeStartBusy} />
-    <nav className="claude-work-tabs" aria-label="Claude Code 工作台">
+    <nav className="claude-work-tabs cc-work-tabs" aria-label="Claude Code 工作台">
       {([["providers", "供应商"], ["commands", "常用命令"], ["usage", "用量"], ["mcp", "MCP"], ["prompts", "提示词"], ["skills", "技能"], ["sessions", "会话"], ["config", "配置"]] as const).map(([id, label]) =>
         <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</button>)}
     </nav>
@@ -1102,35 +1117,48 @@ export function ClaudeProvidersPlugin({ mobile = false }: { mobile?: boolean } =
     {tab !== "providers" && tab !== "usage" && tab !== "commands" && <ClaudeWorkspacePanel key={tab} view={tab} confirm={confirm} onScopeChanged={load} />}
     {tab === "providers" && <>
 
-    <details className="claude-config-disclosure" open={mobile ? undefined : true}>
+    <details className="claude-config-disclosure cc-config-disclosure" open={mobile ? undefined : true}>
       <summary>配置与项目<span>{workspace ? "项目配置" : "用户全局"}</span></summary>
-    <div className="claude-status-bar claude-config-panel">
-      <div className="claude-config-source">
-      <span className={settingsExists ? "is-ok" : "is-muted"}>
-        <Server size={13} aria-hidden="true" />
-        {settingsExists ? <>配置文件 <code>{settingsPath}</code></> : <>尚未找到 Claude Code 配置，切换后会创建 <code>{settingsPath}</code></>}
-      </span>
-      <span className="claude-status-bar-actions">
-        <button type="button" className="secondary" disabled={Boolean(busyId) || !settingsExists} onClick={() => void run("preview-config", async () => { setConfigPreview(await claudeProvidersClient.previewSettings()); }, "")} title="只读预览完整配置文件，包含明文密钥">预览配置</button>
-        <button type="button" className="secondary" onClick={() => setDiagnosticsOpen(true)} title="查看当前配置的请求目标、模型和本机网络状态"><Activity size={13} aria-hidden="true" />连接诊断</button>
-        <button type="button" className="secondary" disabled={Boolean(busyId) || routing.running || !settingsExists} onClick={() => void run("import", () => claudeWorkbenchClient.providerAction({ type: "import_current" }), "已导入当前配置")} title="读取左侧配置文件中的请求地址、Key 和模型映射，保存到供应商列表"><Download size={13} aria-hidden="true" />从当前文件导入</button>
-      </span>
-      </div>
-      {workspace
-        ? <span className="claude-current"><FolderOpen size={13} aria-hidden="true" />项目 {workspace}</span>
-        : <span className="claude-current"><FolderOpen size={13} aria-hidden="true" />用户全局</span>}
-      <span className="claude-status-bar-actions">
-        {hasBackup && (runningInTauri
-          ? <button type="button" disabled={Boolean(busyId)} onClick={() => setBackupHistoryOpen(true)} title="查看并恢复任意历史配置备份"><RotateCcw size={13} aria-hidden="true" />历史备份（{backups.length}）</button>
-          : <button type="button" disabled={Boolean(busyId)} onClick={() => confirm("恢复上一份 Claude Code 配置？当前配置会先备份。", async()=>{await claudeProvidersClient.restoreBackup();setMessage("已恢复到上一份配置");await load();})}><RotateCcw size={13} aria-hidden="true" />恢复上一份</button>)}
-        <button type="button" className="secondary" disabled={Boolean(busyId) || !settingsPath} onClick={() => void run("open-config", () => claudeWorkbenchClient.providerAction({ type: "open_config_directory" }), "")} title="打开当前 Claude Code 配置文件所在目录"><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
-        <button type="button" className="secondary" disabled={Boolean(busyId) || routing.running} onClick={() => void changeScope(false)}>选择项目</button>
-        <button type="button" className="secondary" disabled={Boolean(busyId) || !workspace || routing.running} onClick={() => void changeScope(true)}>不使用项目</button>
-      </span>
-    </div>
+      <section className="cc-config-card" aria-label="配置文件与作用域">
+        <div className="cc-config-top">
+          <div className="cc-scope-group">
+            <span className={`cc-scope-pill${workspace ? " is-project" : " is-global"}`} title={workspace ? `项目目录：${workspace}` : "用户全局配置"}>
+              <FolderOpen size={12} aria-hidden="true" />
+              {workspace ? `项目 · ${workspace}` : "用户全局"}
+            </span>
+            <button type="button" className="cc-tool-btn" disabled={Boolean(busyId) || routing.running} onClick={() => void changeScope(false)}>选择项目</button>
+            {workspace && <button type="button" className="cc-tool-btn" disabled={Boolean(busyId) || routing.running} onClick={() => void changeScope(true)}>切回全局</button>}
+          </div>
+          <div className="cc-config-tools">
+            <button type="button" className="cc-tool-btn" disabled={Boolean(busyId) || !settingsExists} onClick={() => void run("preview-config", async () => { setConfigPreview(await claudeProvidersClient.previewSettings()); }, "")} title="只读预览完整配置文件，包含明文密钥"><FileCode2 size={13} aria-hidden="true" />预览配置</button>
+            <button type="button" className="cc-tool-btn" onClick={() => setDiagnosticsOpen(true)} title="查看当前配置的请求目标、模型和本机网络状态"><Activity size={13} aria-hidden="true" />连接诊断</button>
+            <button type="button" className="cc-tool-btn" disabled={Boolean(busyId) || routing.running || !settingsExists} onClick={() => void run("import", () => claudeWorkbenchClient.providerAction({ type: "import_current" }), "已导入当前配置")} title="读取当前配置文件中的请求地址、Key 和模型映射，保存到供应商列表"><Download size={13} aria-hidden="true" />从当前文件导入</button>
+            {hasBackup && (runningInTauri
+              ? <button type="button" className="cc-tool-btn" disabled={Boolean(busyId)} onClick={() => setBackupHistoryOpen(true)} title="查看并恢复任意历史配置备份"><RotateCcw size={13} aria-hidden="true" />历史备份（{backups.length}）</button>
+              : <button type="button" className="cc-tool-btn" disabled={Boolean(busyId)} onClick={() => confirm("恢复上一份 Claude Code 配置？当前配置会先备份。", async()=>{await claudeProvidersClient.restoreBackup();setMessage("已恢复到上一份配置");await load();})}><RotateCcw size={13} aria-hidden="true" />恢复上一份</button>)}
+            <button type="button" className="cc-tool-btn" disabled={Boolean(busyId) || !settingsPath} onClick={() => void run("open-config", () => claudeWorkbenchClient.providerAction({ type: "open_config_directory" }), "")} title="打开当前 Claude Code 配置文件所在目录"><FolderOpen size={13} aria-hidden="true" />打开配置目录</button>
+          </div>
+        </div>
 
-    <div className="claude-config-help claude-config-description"><span>保存到本地；点击「切换」后写入配置文件。</span><button type="button" aria-expanded={showConfigDescription} aria-controls="claude-config-description" onClick={() => setShowConfigDescription(value => !value)}><ArrowDown size={12} aria-hidden="true" />详细说明</button><p id="claude-config-description" hidden={!showConfigDescription}>切换前会备份当前配置，并写入所选供应商的地址、Key 和模型映射；已运行的 Claude Code 需重启加载。路由／聚合模式写入本地代理地址，由 CloudHub 转发。</p></div>
-
+        <div className="cc-config-bottom">
+          <div className="cc-config-file-row">
+            <span className={`cc-config-file-badge${settingsExists ? " is-ok" : ""}`}>
+              <Server size={12} aria-hidden="true" />
+              配置文件
+            </span>
+            <code className="cc-config-path" title={settingsPath}>{settingsPath}</code>
+            {!settingsExists && <span className="cc-config-status-warn">切换后自动创建</span>}
+          </div>
+          <div className="cc-config-tip-row">
+            <span>保存到本地；点击「切换」写入配置</span>
+            <button type="button" className="cc-desc-toggle" aria-expanded={showConfigDescription} aria-controls="claude-config-description" onClick={() => setShowConfigDescription(value => !value)}>
+              详细说明
+              <ChevronDown size={12} className={showConfigDescription ? "is-open" : ""} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        {showConfigDescription && <p id="claude-config-description" className="cc-config-desc-body">切换前会备份当前配置，并写入所选供应商的地址、Key 和模型映射；已运行的 Claude Code 需重启加载。路由／聚合模式写入本地代理地址，由 CloudHub 转发。</p>}
+      </section>
     </details>
 
     {viewMode !== "direct" && providers.length > 0 && <>
@@ -1147,33 +1175,58 @@ export function ClaudeProvidersPlugin({ mobile = false }: { mobile?: boolean } =
       <ClaudeRoutingLiveFeed view={viewMode} state={routing} providers={providers} onLocate={locateProvider} onOpenUsage={() => setTab("usage")} />
     </>}
 
-    <header className="claude-providers-head claude-list-toolbar">
-    <div className="claude-list-selection">{!providerSorting && <label className="claude-check"><input type="checkbox" aria-label="全选当前搜索结果" disabled={Boolean(busyId) || !shown.length} checked={!!shown.length && shown.every(p=>selectedProviders.has(p.id))} ref={element=>{if(element)element.indeterminate=shown.some(p=>selectedProviders.has(p.id)) && !shown.every(p=>selectedProviders.has(p.id));}} onChange={event=>{const checked=event.target.checked;setSelectedProviders(current=>{const next=new Set(current);shown.forEach(p=>checked?next.add(p.id):next.delete(p.id));return next;});}} />全选当前结果</label>}<span>共 {shown.length} 个供应商</span></div>
-      <label className="claude-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="搜索供应商" placeholder="搜索供应商" value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
-      <div className="claude-providers-actions">
+    <header className="claude-providers-head cc-toolbar">
+      <div className="cc-toolbar-left">
+        <label className="cc-search-box">
+          <Search size={14} aria-hidden="true" />
+          <input type="search" aria-label="搜索供应商" placeholder="搜索供应商名称或地址" value={keyword} onChange={e => setKeyword(e.target.value)} />
+          {keyword && (
+            <button type="button" className="cc-search-clear" aria-label="清空搜索" onClick={() => setKeyword("")}>
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
+        </label>
+        <span className="cc-count-pill">共 {shown.length} 项{keyword ? ` / ${providers.length}` : ""}</span>
+        {!providerSorting && shown.length > 0 && (
+          <label className="cc-select-all">
+            <input type="checkbox" aria-label="全选当前搜索结果" disabled={Boolean(busyId)} checked={shown.every(p => selectedProviders.has(p.id))} ref={element => { if (element) element.indeterminate = shown.some(p => selectedProviders.has(p.id)) && !shown.every(p => selectedProviders.has(p.id)); }} onChange={event => { const checked = event.target.checked; setSelectedProviders(current => { const next = new Set(current); shown.forEach(p => checked ? next.add(p.id) : next.delete(p.id)); return next; }); }} />
+            全选当前结果
+          </label>
+        )}
+      </div>
+      <div className="cc-toolbar-right">
         {viewMode === "direct" && <SortSelectionControls label="Claude 供应商" keys={shown.map(item => item.id)} selected={selectedProviders} sorting={providerSorting} onSortingChange={setProviderSorting} disabled={Boolean(busyId)} showSelectAll={false} onToggleAll={() => {}} />}
-        <button type="button" disabled={Boolean(busyId)} aria-busy={busyId === "refresh"} title="重新读取供应商、当前配置和路由状态，不修改配置" onClick={() => { setMessage(""); void run("refresh", async () => {}, ""); }}>
-          {busyId === "refresh" ? <Loader2 size={13} aria-hidden="true" /> : <RotateCcw size={13} aria-hidden="true" />}{busyId === "refresh" ? "刷新中…" : "刷新"}
+        <button type="button" className="cc-tool-btn" disabled={Boolean(busyId)} aria-busy={busyId === "refresh"} title="重新读取供应商、当前配置和路由状态，不修改配置" onClick={() => { setMessage(""); void run("refresh", async () => {}, ""); }}>
+          {busyId === "refresh" ? <Loader2 size={13} className="is-spin" aria-hidden="true" /> : <RotateCcw size={13} aria-hidden="true" />}{busyId === "refresh" ? "刷新中…" : "刷新"}
         </button>
-        <button type="button" disabled={Boolean(busyId)} onClick={() => void run("prepare-import", async () => {
-          const preview=await claudeWorkbenchClient.prepareProviderImport();
-          if (preview) { setImportPreview(preview); setImportSelection(new Set(preview.providers.map(p=>p.index))); setImportError(""); }
-        }, "")}>导入 JSON</button>
-        <button type="button" className="primary" onClick={() => setPresetPickerOpen(true)}><Plus size={14} aria-hidden="true" />添加供应商</button>
-      {selectedProviders.size > 0 && <button type="button" disabled={Boolean(busyId)} onClick={() => setSelectedProviders(new Set())}>取消选择（{selectedProviders.size}）</button>}
-      <button type="button" disabled={Boolean(busyId) || !selectedProviders.size} onClick={() => {
-        const ids=[...selectedProviders];
-        confirm("导出所选 " + ids.length + " 条供应商？JSON 文件包含明文 API Key，不设密码，请妥善保管。",async()=>{ if(await claudeWorkbenchClient.exportProviders(ids)) { setMessage("已导出供应商配置（含明文 Key）"); setSelectedProviders(new Set()); } });
-      }}>导出所选</button>
-      <button type="button" disabled={Boolean(busyId) || !selectedProviders.size} onClick={() => {
-        const ids=[...selectedProviders];
-        const names=providers.filter(p=>selectedProviders.has(p.id)).map(p=>p.name).join("、");
-        confirm("确认永久删除所选 " + ids.length + " 条供应商？（" + names + "）此操作不能撤销。仅删除 CloudHub 数据库中的供应商记录，不修改或清理 Claude Code 配置文件。",async()=>{await claudeWorkbenchClient.deleteProviders(ids);setSelectedProviders(new Set());setMessage("所选供应商已删除");await load();});
-      }}>删除所选</button>
+        <button type="button" className="cc-tool-btn" disabled={Boolean(busyId)} onClick={() => void run("prepare-import", async () => {
+          const preview = await claudeWorkbenchClient.prepareProviderImport();
+          if (preview) { setImportPreview(preview); setImportSelection(new Set(preview.providers.map(p => p.index))); setImportError(""); }
+        }, "")}><ArrowUpFromLine size={13} aria-hidden="true" />导入 JSON</button>
+        <button type="button" className="cc-add-btn" onClick={() => setPresetPickerOpen(true)}><Plus size={14} aria-hidden="true" />添加供应商</button>
       </div>
     </header>
-    {viewMode === "route" && <p className="claude-config-help">{config.roundRobin ? "轮询：新请求按 P1、P2… 轮流分配；失败时在重试次数限制内尝试后续供应商。" : config.failover ? "优先级故障转移：每个请求先尝试 P1，失败后按队列顺序尝试后续供应商。" : "固定：请求只发往选定供应商；已保存的队列不会参与分配。"} 队列渠道需配置 Sonnet 映射；未映射角色会回退到该渠道的 Sonnet。无请求记录时显示“未检测”，不代表连接成功。</p>}
-    {viewMode === "aggregate" && <p className="claude-config-help">默认供应商承接不带前缀的请求；添加其他供应商后，可在 Claude Code 的 /model 中选择其模型。聚合不使用故障转移。</p>}
+
+    {!providerSorting && selectedProviders.size > 0 && (
+      <div className="cc-batch-bar" role="region" aria-label="批量操作">
+        <span className="cc-batch-summary">已选择 <strong>{selectedProviders.size}</strong> 个供应商</span>
+        <div className="cc-batch-actions">
+          <button type="button" className="cc-tool-btn" disabled={Boolean(busyId)} onClick={() => {
+            const ids = [...selectedProviders];
+            confirm("导出所选 " + ids.length + " 条供应商？JSON 文件包含明文 API Key，不设密码，请妥善保管。", async () => { if (await claudeWorkbenchClient.exportProviders(ids)) { setMessage("已导出供应商配置（含明文 Key）"); setSelectedProviders(new Set()); } });
+          }}><ArrowDownToLine size={13} aria-hidden="true" />导出所选</button>
+          <button type="button" className="cc-tool-btn is-danger" disabled={Boolean(busyId)} onClick={() => {
+            const ids = [...selectedProviders];
+            const names = providers.filter(p => selectedProviders.has(p.id)).map(p => p.name).join("、");
+            confirm("确认永久删除所选 " + ids.length + " 条供应商？（" + names + "）此操作不能撤销。仅删除 CloudHub 数据库中的供应商记录，不修改或清理 Claude Code 配置文件。", async () => { await claudeWorkbenchClient.deleteProviders(ids); setSelectedProviders(new Set()); setMessage("所选供应商已删除"); await load(); });
+          }}><Trash2 size={13} aria-hidden="true" />删除所选</button>
+          <button type="button" className="cc-text-btn" disabled={Boolean(busyId)} onClick={() => setSelectedProviders(new Set())}>取消选择</button>
+        </div>
+      </div>
+    )}
+
+    {viewMode === "route" && <p className="claude-config-help cc-mode-note">{config.roundRobin ? "轮询：新请求按 P1、P2… 轮流分配；失败时在重试次数限制内尝试后续供应商。" : config.failover ? "优先级故障转移：每个请求先尝试 P1，失败后按队列顺序尝试后续供应商。" : "固定：请求只发往选定供应商；已保存的队列不会参与分配。"} 队列渠道需配置 Sonnet 映射；未映射角色会回退到该渠道的 Sonnet。无请求记录时显示“未检测”，不代表连接成功。</p>}
+    {viewMode === "aggregate" && <p className="claude-config-help cc-mode-note">默认供应商承接不带前缀的请求；添加其他供应商后，可在 Claude Code 的 /model 中选择其模型。聚合不使用故障转移。</p>}
 
 
     {providers.length === 0 ? <div className="claude-empty">

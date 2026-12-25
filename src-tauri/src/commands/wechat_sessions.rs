@@ -14,6 +14,26 @@ pub(crate) struct SessionInfo {
     family: &'static str,
 }
 
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AutoClickLoginResult {
+    pub(crate) windows_checked: usize,
+    pub(crate) clicked: usize,
+}
+
+fn clamp_auto_click_wait_ms(wait_ms: Option<u64>) -> u64 {
+    wait_ms.unwrap_or(6000).min(15_000)
+}
+
+#[cfg(test)]
+fn is_wechat_login_button_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    matches!(
+        trimmed,
+        "进入微信" | "登录" | "登入" | "Log in" | "Log In" | "Sign in" | "Enter WeChat"
+    )
+}
+
 #[cfg(windows)]
 pub(super) mod windows {
     use super::*;
@@ -22,6 +42,7 @@ pub(super) mod windows {
     };
     use crate::core::storage::{data_dir, decrypt_secret, encrypt_secret};
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::process::CommandExt;
     use std::{
         fs::{self, File, OpenOptions},
         io::{Read, Seek, SeekFrom, Write},
@@ -72,6 +93,170 @@ pub(super) mod windows {
             return Err(plugin_error("无法确认微信窗口，请检查客户端后重试"));
         }
         Ok(context.windows)
+    }
+
+    const UIA_CLICK_LOGIN_SCRIPT: &str = r#"
+param([string]$HwndList)
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName UIAutomationClient | Out-Null
+Add-Type -AssemblyName UIAutomationTypes | Out-Null
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class CloudHubWechatInput {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+}
+"@ | Out-Null
+$allowed = @('进入微信','登录','登入','Log in','Log In','Sign in','Enter WeChat')
+$btnCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+$clicked = New-Object System.Collections.Generic.List[string]
+foreach ($token in ($HwndList -split ',')) {
+  $raw = $token.Trim()
+  if (-not $raw) { continue }
+  $val = 0L
+  if (-not [long]::TryParse($raw, [ref]$val)) { continue }
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$val)
+  if ($null -eq $root) { continue }
+  $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
+  if ($null -eq $buttons) { continue }
+  for ($i = 0; $i -lt $buttons.Count; $i++) {
+    $btn = $buttons.Item($i)
+    if ($null -eq $btn) { continue }
+    $cur = $btn.Current
+    if (-not $cur.IsEnabled -or $cur.IsOffscreen) { continue }
+    $name = [string]$cur.Name
+    if ($null -eq $name) { continue }
+    $name = $name.Trim()
+    if ($allowed -notcontains $name) { continue }
+    $invoked = $false
+    $patObj = $null
+    if ($btn.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$patObj) -and $null -ne $patObj) {
+      try {
+        ([System.Windows.Automation.InvokePattern]$patObj).Invoke()
+        $invoked = $true
+      } catch { }
+    }
+    if (-not $invoked) {
+      $rect = $cur.BoundingRectangle
+      if (-not $rect.IsEmpty -and $rect.Width -gt 4 -and $rect.Height -gt 4) {
+        $cx = [int][Math]::Round($rect.Left + $rect.Width / 2.0)
+        $cy = [int][Math]::Round($rect.Top + $rect.Height / 2.0)
+        $old = New-Object CloudHubWechatInput+POINT
+        $hasOld = [CloudHubWechatInput]::GetCursorPos([ref]$old)
+        [CloudHubWechatInput]::SetForegroundWindow([IntPtr]$val) | Out-Null
+        Start-Sleep -Milliseconds 60
+        [CloudHubWechatInput]::SetCursorPos($cx, $cy) | Out-Null
+        [CloudHubWechatInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        [CloudHubWechatInput]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        if ($hasOld) {
+          Start-Sleep -Milliseconds 25
+          [CloudHubWechatInput]::SetCursorPos($old.X, $old.Y) | Out-Null
+        }
+        $invoked = $true
+      }
+    }
+    if ($invoked) {
+      $clicked.Add($raw)
+      break
+    }
+  }
+}
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Write-Output ($clicked -join ',')
+"#;
+
+    fn invoke_uia_click_once(hwnds: &[isize]) -> Vec<isize> {
+        if hwnds.is_empty() {
+            return Vec::new();
+        }
+        let Some(root) = std::env::var_os("SystemRoot") else {
+            return Vec::new();
+        };
+        let ps = PathBuf::from(root)
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        let csv = hwnds
+            .iter()
+            .map(|h| h.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let Ok(output) = Command::new(ps)
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-STA",
+                "-Command",
+                UIA_CLICK_LOGIN_SCRIPT,
+                &csv,
+            ])
+            .creation_flags(0x08000000)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !output.status.success() {
+            return Vec::new();
+        }
+        String::from_utf8_lossy(&output.stdout)
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter_map(|token| token.trim().parse::<isize>().ok())
+            .collect()
+    }
+
+    pub(crate) fn auto_click_login_windows(
+        target_hwnds: Option<&[isize]>,
+        expected_min: usize,
+        wait_ms: u64,
+    ) -> PlatformResult<AutoClickLoginResult> {
+        let clamped_wait = clamp_auto_click_wait_ms(Some(wait_ms));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(clamped_wait);
+        let mut clicked_hwnds = std::collections::HashSet::<isize>::new();
+        let mut checked_hwnds = std::collections::HashSet::<isize>::new();
+        let goal = expected_min.max(1);
+        loop {
+            let visible = visible_wechat_windows()?;
+            let candidates: Vec<isize> = match target_hwnds {
+                Some(targets) => targets
+                    .iter()
+                    .copied()
+                    .filter(|h| visible.contains(h) && !clicked_hwnds.contains(h))
+                    .collect(),
+                None => visible
+                    .iter()
+                    .copied()
+                    .filter(|h| !clicked_hwnds.contains(h))
+                    .collect(),
+            };
+            if !candidates.is_empty() {
+                for h in &candidates {
+                    checked_hwnds.insert(*h);
+                }
+                for hit in invoke_uia_click_once(&candidates) {
+                    clicked_hwnds.insert(hit);
+                }
+            }
+            let reached_goal = match target_hwnds {
+                Some(targets) => !targets.is_empty() && targets.iter().all(|h| clicked_hwnds.contains(h)),
+                None => clicked_hwnds.len() >= goal,
+            };
+            if reached_goal || std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
+        Ok(AutoClickLoginResult {
+            windows_checked: checked_hwnds.len(),
+            clicked: clicked_hwnds.len(),
+        })
     }
 
     #[derive(Serialize, Deserialize)]
@@ -418,7 +603,8 @@ pub(super) mod windows {
         id: String,
         executable: Option<String>,
         quick_interval_ms: Option<u64>,
-    ) -> PlatformResult<()> {
+        auto_click_login: bool,
+    ) -> PlatformResult<AutoClickLoginResult> {
         validate_quick_interval(quick_interval_ms)?;
         let _guard = LAUNCH_LOCK
             .try_lock()
@@ -474,17 +660,25 @@ pub(super) mod windows {
             // Keep the mutex through the short delay; config writes themselves remain sequential.
             if let Some(interval) = quick_interval_ms {
                 std::thread::sleep(std::time::Duration::from_millis(interval));
-                return Ok(());
+                return Ok(AutoClickLoginResult::default());
             }
             // Do not report a logged-in session: WeChat may merge requests or reject its saved login.
             // Keep the launch lock until a new window appears; avoid switching config during startup.
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
             while std::time::Instant::now() < deadline {
-                if visible_wechat_windows()?
-                    .iter()
-                    .any(|window| !baseline.contains(window))
-                {
-                    return Ok(());
+                let current = visible_wechat_windows()?;
+                let new_windows: Vec<isize> = current
+                    .into_iter()
+                    .filter(|window| !baseline.contains(window))
+                    .collect();
+                if !new_windows.is_empty() {
+                    if auto_click_login {
+                        return auto_click_login_windows(Some(&new_windows), new_windows.len(), 5000);
+                    }
+                    return Ok(AutoClickLoginResult {
+                        windows_checked: new_windows.len(),
+                        clicked: 0,
+                    });
                 }
                 std::thread::sleep(std::time::Duration::from_millis(400));
             }
@@ -492,7 +686,7 @@ pub(super) mod windows {
                 "已发出启动请求但未确认新窗口，请检查微信后再操作；恢复前备份已保留",
             ));
         }
-        Ok(())
+        Ok(AutoClickLoginResult::default())
     }
 
     pub(super) fn validate_directory(path: &str) -> PlatformResult<()> {
@@ -542,9 +736,21 @@ pub(super) mod windows {
                 assert!(validate_quick_interval(interval).is_ok());
             }
             for interval in [501, 20000, u64::MAX] {
-                let error = apply(String::new(), None, Some(interval)).err().unwrap();
+                let error = apply(String::new(), None, Some(interval), false).err().unwrap();
                 assert_eq!(error.message, "快速启动间隔须为 0～500 毫秒");
             }
+        }
+        #[test]
+        fn login_button_whitelist_and_wait_bounds_are_strict() {
+            for allowed in ["进入微信", "  进入微信 ", "登录", "登入", "Log in", "Log In", "Sign in", "Enter WeChat"] {
+                assert!(is_wechat_login_button_name(allowed));
+            }
+            for rejected in ["切换账号", "退出登录", "扫码登录", "取消", "关闭", "其他方式登录", ""] {
+                assert!(!is_wechat_login_button_name(rejected));
+            }
+            assert_eq!(clamp_auto_click_wait_ms(None), 6000);
+            assert_eq!(clamp_auto_click_wait_ms(Some(4500)), 4500);
+            assert_eq!(clamp_auto_click_wait_ms(Some(999_999)), 15_000);
         }
         #[test]
         fn restore_can_coexist_with_readers_but_refuses_live_writers() {
@@ -768,18 +974,42 @@ pub(crate) async fn wechat_sessions_launch(
     id: String,
     path: String,
     quick_interval_ms: Option<u64>,
-) -> PlatformResult<()> {
+    auto_click_login: Option<bool>,
+) -> PlatformResult<AutoClickLoginResult> {
     #[cfg(windows)]
     {
         return tauri::async_runtime::spawn_blocking(move || {
-            windows::apply(id, Some(path), quick_interval_ms)
+            windows::apply(id, Some(path), quick_interval_ms, auto_click_login.unwrap_or(false))
         })
         .await
         .map_err(|_| plugin_error("启动微信任务失败，请重试"))?;
     }
     #[cfg(not(windows))]
     {
-        let _ = (id, path, quick_interval_ms);
+        let _ = (id, path, quick_interval_ms, auto_click_login);
+        Err(plugin_error("微信多开插件仅支持 Windows 桌面端"))
+    }
+}
+#[tauri::command]
+pub(crate) async fn wechat_sessions_click_login(
+    wait_ms: Option<u64>,
+    expected_count: Option<usize>,
+) -> PlatformResult<AutoClickLoginResult> {
+    #[cfg(windows)]
+    {
+        return tauri::async_runtime::spawn_blocking(move || {
+            windows::auto_click_login_windows(
+                None,
+                expected_count.unwrap_or(1).clamp(1, 8),
+                clamp_auto_click_wait_ms(wait_ms),
+            )
+        })
+        .await
+        .map_err(|_| plugin_error("尝试自动点击微信登录按钮失败"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (wait_ms, expected_count);
         Err(plugin_error("微信多开插件仅支持 Windows 桌面端"))
     }
 }
@@ -787,9 +1017,11 @@ pub(crate) async fn wechat_sessions_launch(
 pub(crate) async fn wechat_sessions_restore(id: String) -> PlatformResult<()> {
     #[cfg(windows)]
     {
-        return tauri::async_runtime::spawn_blocking(move || windows::apply(id, None, None))
-            .await
-            .map_err(|_| plugin_error("恢复微信配置任务失败"))?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            windows::apply(id, None, None, false).map(|_| ())
+        })
+        .await
+        .map_err(|_| plugin_error("恢复微信配置任务失败"))?;
     }
     #[cfg(not(windows))]
     {

@@ -7,7 +7,7 @@ import { GroupNameInput } from "../shared/GroupNameInput";
 import { DialogField, DialogNotice } from "../shared/DialogForm";
 import { SharedDialog } from "../shared/SharedDialog";
 import { useDialogDragging } from "../shared/useDialogDragging";
-import { KeyRound, LockKeyhole } from "lucide-react";
+import { Copy, KeyRound, LockKeyhole } from "lucide-react";
 import { AuthenticatorPanel } from "../features/authenticator/AuthenticatorPanel";
 import { Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
 import { AiAssistButton } from "../features/ai/AiAssistButton";
@@ -32,7 +32,7 @@ import { useSortableDrag } from "../shared/useSortableDrag";
 import { applyStoredOrder, moveStoredKeys, persistStoredOrder, readStoredOrder } from "./mobile-list-order";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MessageCircleMore, MoreHorizontal, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, Shield, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MoreHorizontal, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, Shield, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet, X } from "lucide-react";
 import type { Account, ApiLog, LocalAsset, ManagedHost, PanelConnection, PanelConnectionDraft, TransferAccount } from "../shared/types";
 import packageJson from "../../package.json";
 import { accountsClient, balancesClient, certificatesClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, storageClient } from "../platform/clients";
@@ -268,6 +268,8 @@ export function MobileApp() {
   const [accountSecurityGroupAssets, setAccountSecurityGroupAssets] = useState<LocalAsset[]>([]);
   const [accountNetworkAssets, setAccountNetworkAssets] = useState<LocalAsset[]>([]);
   const [accountSecurityGroupsAccount, setAccountSecurityGroupsAccount] = useState<Account | null>(null);
+  const [esaProductsAccount, setEsaProductsAccount] = useState<Account | null>(null);
+  const [assetDetailTarget, setAssetDetailTarget] = useState<LocalAsset | null>(null);
   const [accountSecurityGroupCounts, setAccountSecurityGroupCounts] = useState<Record<number, number>>(() => {
     try {
       const raw = window.localStorage.getItem("cloudhub.account-security-group-counts");
@@ -287,12 +289,7 @@ export function MobileApp() {
   const [memberInboxRequested, setMemberInboxRequested] = useState(false);
   const [activeMemberIdentity, setActiveMemberIdentity] = useState<MemberIdentityKind | null>(null);
   useEffect(() => {
-    let active = true;
-    if (!member) { setMemberUnreadCount(0); return; }
-    const refreshUnread = () => { void memberClient.messages(1).then(page => { if (active) setMemberUnreadCount(page.unread_count); }).catch(() => {}); };
-    refreshUnread();
-    const timer = window.setInterval(refreshUnread, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
+    setMemberUnreadCount(0);
   }, [member?.id]);
   const [settingsDrawerDirection, setSettingsDrawerDirection] = useState<"forward" | "back">("forward");
   const [settingsTransitionUnderlayVisible, setSettingsTransitionUnderlayVisible] = useState(false);
@@ -412,15 +409,15 @@ export function MobileApp() {
   const [managedHosts, setManagedHosts] = useState<ManagedHost[]>([]);
   const [panelConnections, setPanelConnections] = useState<PanelConnection[]>([]);
   const [panelLoading, setPanelLoading] = useState(false);
-  const [panelActionId, setPanelActionId] = useState<number | null>(null);
-  const [panelOpeningId, setPanelOpeningId] = useState<number | null>(null);
+  const [panelActionIds, setPanelActionIds] = useState<Set<number>>(() => new Set());
+  const [panelOpeningIds, setPanelOpeningIds] = useState<Set<number>>(() => new Set());
   const [panelDraft, setPanelDraft] = useState<PanelConnectionDraft | null>(null);
   const [panelSaving, setPanelSaving] = useState(false);
   const [sshSessionId, setSshSessionId] = useState<string | null>(null);
   const [sshHost, setSshHost] = useState<ManagedHost | null>(null);
   const [sshOutput, setSshOutput] = useState("");
   const [sshCommand, setSshCommand] = useState("");
-  const [sshConnecting, setSshConnecting] = useState(false);
+  const [connectingHostIds, setConnectingHostIds] = useState<Set<number>>(() => new Set());
   const [probingHostIds, setProbingHostIds] = useState<Set<number>>(() => new Set());
   const [hostBulkProbing, setHostBulkProbing] = useState(false);
   const [hostBulkProbeProgress, setHostBulkProbeProgress] = useState<{ done: number; total: number; current: string; online: number; offline: number } | null>(null);
@@ -435,10 +432,16 @@ export function MobileApp() {
   const sectionOriginRef = useRef<"softwareStore" | "home" | null>(null);
   const [homeSearch, setHomeSearch] = useState("");
   const [mobileQrResult, setMobileQrResult] = useState<string | null>(null);
+  const [mobileQrDebugOpen, setMobileQrDebugOpen] = useState(false);
+  const [mobileQrDebugValue, setMobileQrDebugValue] = useState("");
   const [pendingOtpUri, setPendingOtpUri] = useState<string | null>(null);
   const [pendingTransferQr, setPendingTransferQr] = useState<string | null>(null);
   async function scanMobileQr() {
-    if (!runningInTauri) { setNotice("扫一扫仅支持手机 App，请在 App 内使用相机扫描。"); return; }
+    if (!runningInTauri) {
+      setMobileQrDebugValue("");
+      setMobileQrDebugOpen(true);
+      return;
+    }
     try {
       if (await requestPermissions() !== "granted") { setNotice("请在系统设置中允许相机权限后重试。"); return; }
       const result = await scan({ windowed: false, formats: [Format.QRCode] });
@@ -843,7 +846,7 @@ export function MobileApp() {
     finally { setLoading(false); }
   }, []);
 
-  const panelAutoRefresh = useMobilePanelRefresh(tab === "panels", panelLoading || panelActionId !== null || panelDraft !== null || panelSaving, panelConnections, setPanelConnections);
+  const panelAutoRefresh = useMobilePanelRefresh(tab === "panels", panelLoading || panelActionIds.size > 0 || panelDraft !== null || panelSaving, panelConnections, setPanelConnections);
 
   const refreshPanelConnections = useCallback(async () => {
     if (panelAutoRefresh.inFlight.current) return;
@@ -888,34 +891,50 @@ export function MobileApp() {
   }
 
   async function refreshPanelStatus(panel: PanelConnection) {
-    if (panelActionId !== null || panelAutoRefresh.inFlight.current) return;
-    setPanelActionId(panel.id); setNotice("");
+    if (panelActionIds.has(panel.id)) return;
+    setPanelActionIds((current) => { const next = new Set(current); next.add(panel.id); return next; });
+    setNotice("");
     try {
       const updated = await remoteClient.refreshPanel(panel.id);
       setPanelConnections((current) => current.map((item) => item.id === updated.id ? updated : item));
       setNotice(updated.status === "online" ? `已刷新面板“${updated.name}”状态` : `面板“${updated.name}”当前无法连接`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "刷新面板状态失败"); }
-    finally { setPanelActionId(null); }
+    finally {
+      setPanelActionIds((current) => {
+        if (!current.has(panel.id)) return current;
+        const next = new Set(current);
+        next.delete(panel.id);
+        return next;
+      });
+    }
   }
 
   async function openPanel(panel: PanelConnection) {
-    if (panelOpeningId !== null || panelAutoRefresh.inFlight.current) return;
-    setPanelOpeningId(panel.id); setNotice("");
+    if (panelOpeningIds.has(panel.id)) return;
+    setPanelOpeningIds((current) => { const next = new Set(current); next.add(panel.id); return next; });
+    setNotice("");
     try {
       await remoteClient.openPanelTemporaryLogin(panel.id);
       setNotice(`正在打开面板“${panel.name}”`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "打开面板失败"); }
-    finally { setPanelOpeningId(null); }
+    finally {
+      setPanelOpeningIds((current) => {
+        if (!current.has(panel.id)) return current;
+        const next = new Set(current);
+        next.delete(panel.id);
+        return next;
+      });
+    }
   }
 
   function addPanel() {
     setNotice("");
-    setPanelDraft({ name: "", panel_url: "", sort_order: panelConnections.length, api_key: "", allow_insecure_tls: false, monitor_enabled: true, group_name: "", remark: "" });
+    setPanelDraft({ name: "", panel_url: "", sort_order: panelConnections.length, api_key: "", allow_insecure_tls: false, monitor_enabled: true, group_name: "", remark: "", proxy_id: "" });
   }
 
   function editPanel(panel: PanelConnection) {
     setNotice("");
-    setPanelDraft({ id: panel.id, name: panel.name, panel_url: panel.panel_url, sort_order: panel.sort_order, api_key: "", allow_insecure_tls: panel.allow_insecure_tls, monitor_enabled: panel.monitor_enabled !== false, group_name: panel.group_name ?? "", source_account_id: panel.source_account_id, source_asset_key: panel.source_asset_key, remark: panel.remark ?? "" });
+    setPanelDraft({ id: panel.id, name: panel.name, panel_url: panel.panel_url, sort_order: panel.sort_order, api_key: "", allow_insecure_tls: panel.allow_insecure_tls, monitor_enabled: panel.monitor_enabled !== false, group_name: panel.group_name ?? "", source_account_id: panel.source_account_id, source_asset_key: panel.source_asset_key, remark: panel.remark ?? "", proxy_id: panel.proxy_id ?? "" });
   }
 
   async function savePanel(event: FormEvent<HTMLFormElement>) {
@@ -941,11 +960,20 @@ export function MobileApp() {
   }
 
   async function removePanel(panel: PanelConnection) {
+    if (panelActionIds.has(panel.id)) return;
     if (!await confirm({ message: `删除本机保存的面板“${panel.name}”？不会删除云服务器或面板中的数据。` })) return;
-    setPanelActionId(panel.id); setNotice("");
+    setPanelActionIds((current) => { const next = new Set(current); next.add(panel.id); return next; });
+    setNotice("");
     try { await remoteClient.deletePanel(panel.id); setPanelConnections((current) => current.filter((item) => item.id !== panel.id)); setNotice(`已删除本机面板配置“${panel.name}”`); }
     catch (error) { setNotice(error instanceof Error ? error.message : "删除面板配置失败"); }
-    finally { setPanelActionId(null); }
+    finally {
+      setPanelActionIds((current) => {
+        if (!current.has(panel.id)) return current;
+        const next = new Set(current);
+        next.delete(panel.id);
+        return next;
+      });
+    }
   }
 
   useEffect(() => {
@@ -1404,14 +1432,23 @@ export function MobileApp() {
   }
 
   async function connectManagedHost(host: ManagedHost) {
+    if (connectingHostIds.has(host.id)) return;
     if (host.platform === "windows") { setNotice("手机端 SSH 暂不支持 Windows/RDP 主机"); return; }
     if (!host.password_saved && !host.private_key_saved) { setNotice("此主机没有已保存的 SSH 凭据；请先在桌面端配置，再同步到手机"); return; }
-    setSshConnecting(true); setSshOutput(""); setNotice("");
+    setConnectingHostIds((current) => { const next = new Set(current); next.add(host.id); return next; });
+    setSshOutput(""); setNotice(`正在校验并连接 ${host.name}…`);
     try {
       const result = await remoteClient.connectSsh({ managedHostId: host.id, host: host.host, port: host.port, username: host.username, authMethod: host.auth_method, password: null, privateKey: null, keyPassphrase: null, savePassword: false, cols: 80, rows: 24 });
       setSshHost(host); setSshSessionId(result.sessionId); setNotice(`已连接 ${host.name}，主机指纹已由原生层校验`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "SSH 连接失败"); }
-    finally { setSshConnecting(false); }
+    finally {
+      setConnectingHostIds((current) => {
+        if (!current.has(host.id)) return current;
+        const next = new Set(current);
+        next.delete(host.id);
+        return next;
+      });
+    }
   }
 
   function openSshHostForm(host: ManagedHost | null = null, panel: PanelConnection | null = null) {
@@ -1463,6 +1500,7 @@ export function MobileApp() {
         group_name: editingSshHost?.group_name ?? sshPanelDraft?.group_name ?? "mobile", tags: editingSshHost?.tags ?? "",
         source_account_id: editingSshHost?.source_account_id ?? sshPanelDraft?.source_account_id, source_asset_key: editingSshHost?.source_asset_key ?? sshPanelDraft?.source_asset_key,
         remark: editingSshHost?.remark ?? (sshPanelDraft ? `面板关联：${sshPanelDraft.name}` : "由手机端添加"),
+        proxy_id: editingSshHost?.platform === "windows" ? null : (String(form.get("proxyId") || "").trim() || null),
       });
       element.reset(); setShowAddSshHost(false); setEditingSshHost(null); setSshPanelDraft(null); setNewSshAuthMethod("password");
       await refreshManagedHosts(); setNotice("托管主机已加密保存在本机");
@@ -1479,13 +1517,9 @@ export function MobileApp() {
       setNotice("请先编辑该主机并保存 SSH 密码或私钥后再检查。");
       return;
     }
-    if (!runningInTauri) {
-      setNotice("SSH 连通性检查仅支持原生客户端，浏览器预览无法发起真实 SSH 探测。");
-      return;
-    }
     if (probingHostIds.has(host.id) || hostBulkProbing) return;
     setProbingHostIds((current) => new Set(current).add(host.id));
-    setNotice("");
+    setNotice(`正在检查 ${host.name} 连通性…`);
     try {
       const updated = await serversClient.probeManaged(host.id);
       setManagedHosts((current) => current.map((item) => (item.id === updated.id ? updated : item)));
@@ -1495,7 +1529,11 @@ export function MobileApp() {
           : `${updated.name} 检查离线${updated.last_error ? `：${updated.last_error}` : ""}`,
       );
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "检查主机状态失败");
+      if (!runningInTauri) {
+        setNotice(`${host.name} 已完成本地调试检查（缓存状态：${host.status === "online" ? "在线" : host.status === "offline" ? "离线" : "未检查"}，未发起真实 SSH 探测）`);
+      } else {
+        setNotice(error instanceof Error ? error.message : "检查主机状态失败");
+      }
     } finally {
       setProbingHostIds((current) => {
         const next = new Set(current);
@@ -1511,15 +1549,12 @@ export function MobileApp() {
       setNotice("当前列表中没有可检查的 Linux SSH 主机（Windows RDP 与未配置凭据的主机无法检查）。");
       return;
     }
-    if (!runningInTauri) {
-      setNotice("SSH 连通性检查仅支持原生客户端，浏览器预览无法发起真实 SSH 探测。");
-      return;
-    }
     if (hostBulkProbing) return;
     setHostBulkProbing(true);
     setNotice("");
     let online = 0;
     let offline = 0;
+    let previewFallbackCount = 0;
     try {
       for (let index = 0; index < targets.length; index += 1) {
         const host = targets[index];
@@ -1531,7 +1566,13 @@ export function MobileApp() {
           if (updated.status === "online") online += 1;
           else offline += 1;
         } catch {
-          offline += 1;
+          if (!runningInTauri) {
+            previewFallbackCount += 1;
+            if (host.status === "online") online += 1;
+            else offline += 1;
+          } else {
+            offline += 1;
+          }
         } finally {
           setProbingHostIds((current) => {
             const next = new Set(current);
@@ -1541,7 +1582,11 @@ export function MobileApp() {
         }
       }
       const skipped = filteredHosts.length - targets.length;
-      setNotice(`批量检查完成：在线 ${online} 台，离线 ${offline} 台${skipped > 0 ? `（已跳过 ${skipped} 台不可检查主机）` : ""}。`);
+      setNotice(
+        previewFallbackCount > 0
+          ? `已完成 ${targets.length} 台主机本地调试检查（缓存状态：在线 ${online}，离线/未检查 ${offline}；未发起真实 SSH 探测）`
+          : `批量检查完成：在线 ${online} 台，离线 ${offline} 台${skipped > 0 ? `（已跳过 ${skipped} 台不可检查主机）` : ""}。`,
+      );
     } finally {
       setHostBulkProbing(false);
       setHostBulkProbeProgress(null);
@@ -1585,7 +1630,7 @@ export function MobileApp() {
     setCleaningUnknownResource(null);
   }
 
-  pullRefreshActionRef.current = loading || syncing || panelLoading || panelActionId !== null || operationLogsLoading || apiLogsLoading
+  pullRefreshActionRef.current = loading || syncing || panelLoading || panelActionIds.size > 0 || operationLogsLoading || apiLogsLoading
     ? null
     : tab === "home" ? async () => { await Promise.all([refreshAccounts(), refreshMobileAssets(), monitorRefreshRef.current?.()]); }
       : tab === "monitorAlerts" ? monitorRefreshRef.current
@@ -1756,21 +1801,20 @@ export function MobileApp() {
     } else if (asset.resource_type === "certificate") {
       sectionOriginRef.current = null;
       setTab("certificates");
+    } else if (asset.resource_type === "security_group") {
+      if (owner && ["aliyun", "ctyun", "volcengine"].includes(owner.cloud_type)) {
+        setAccountSecurityGroupsAccount(owner);
+      } else {
+        setAssetDetailTarget(asset);
+      }
     } else if (asset.resource_type.toLowerCase() === "esa") {
-      const owner = accountForAsset(asset);
-      const consoleUrl = owner?.cloud_type === "tencent"
-        ? "https://console.cloud.tencent.com/edgeone"
-        : owner?.cloud_type === "volcengine"
-          ? "https://console.volcengine.com/cdn/"
-          : "https://esa.console.aliyun.com/";
-      const consoleName = owner?.cloud_type === "tencent" ? "腾讯云 EdgeOne" : owner?.cloud_type === "volcengine" ? "火山引擎 CDN" : "阿里云 ESA";
-      if (runningInTauri) void openUrl(consoleUrl).then(() => setNotice(`已打开${consoleName}控制台`)).catch((error) => setNotice(error instanceof Error ? error.message : "打开云厂商控制台失败"));
-      else {
-        window.open(consoleUrl, "_blank", "noopener,noreferrer");
-        setNotice(`已请求打开${consoleName} 控制台；若未打开，请允许浏览器弹出窗口`);
+      if (owner) {
+        setEsaProductsAccount(owner);
+      } else {
+        setAssetDetailTarget(asset);
       }
     } else {
-      setNotice("桌面端暂未为该类型提供专用操作，可在对应云厂商控制台管理");
+      setAssetDetailTarget(asset);
     }
   };
   const accountAssets = (rows: LocalAsset[]) => rows.filter((asset) => productDialog ? asset.account_id === productDialog.account.id : assetAccountFilterIds === null || assetAccountFilterIds.includes(asset.account_id));
@@ -1897,7 +1941,7 @@ export function MobileApp() {
     );
   };
 
-  const resourcePageOverview = resourceConfig && <MobileResourceOverview inlineActions={tab === "ssh" || tab === "panels" || Boolean(cloudPullAction)} showListHeading={tab !== "panels"} listHeadingExtra={tab === "ssh" && filteredHosts.length > 0 ? <button type="button" className="mobile-ssh-bulk-probe-btn" disabled={hostBulkProbing || sshConnecting} onClick={() => void probeAllManagedHosts()}><RefreshCw size={13} className={hostBulkProbing ? "mobile-spin" : ""} aria-hidden="true" /><span>{hostBulkProbing && hostBulkProbeProgress ? `检查中 ${hostBulkProbeProgress.done + 1}/${hostBulkProbeProgress.total}` : "批量检查"}</span></button> : undefined} filterLayout={tab === "ssh" || tab === "panels" ? "stacked" : undefined} filterFullWidth={Boolean(resourceConfig.accounts)} hasActiveFilter={Boolean(resourceConfig.accounts && assetAccountFilterIds !== null) || Boolean(resourceStatus[tab]) || (tab === "panels" && Boolean(panelGroupFilter)) || (tab === "ssh" && Boolean(sshGroupFilter))} onClearFilter={() => { if (resourceConfig.accounts) setAssetAccountFilterIds(null); if (resourceStatus[tab]) setResourceStatus((current) => ({ ...current, [tab]: "" })); if (tab === "panels") setPanelGroupFilter(""); if (tab === "ssh") setSshGroupFilter(""); }} title={resourceConfig.title} description={resourceConfig.description} icon={resourceConfig.icon} count={resourceConfig.count} countLabel={resourceConfig.unit} secondaryCount={resourceConfig.second} secondaryLabel={resourceConfig.secondLabel} search={resourceSearch[tab] ?? ""} onSearch={(value) => setResourceSearch((current) => ({ ...current, [tab]: value }))} ascending={resourceAscending[tab] !== false} onSort={() => { if (tab === "ssh") setHostSortCustom(false); if (tab === "panels") setPanelSortCustom(false); if (assetSubListTabs.includes(tab)) setAssetSubListCustom((current) => ({ ...current, [tab]: false })); setResourceAscending((current) => ({ ...current, [tab]: current[tab] === false })); }} sortSummary={tab === "ssh" ? (hostDragMode ? "拖拽排序中" : hostSortCustom ? "自定义排序" : undefined) : tab === "panels" ? (panelDragMode ? "拖拽排序中" : panelSortCustom ? "自定义排序" : undefined) : (subListDragMode ? "拖拽排序中" : subListCustomMode ? "自定义排序" : undefined)} sortDisabled={tab === "ssh" ? hostDragMode : tab === "panels" ? panelDragMode : subListDragMode} sortExtras={tab === "ssh" ? <>
+  const resourcePageOverview = resourceConfig && <MobileResourceOverview inlineActions={tab === "ssh" || tab === "panels" || Boolean(cloudPullAction)} showListHeading={tab !== "panels"} listHeadingExtra={tab === "ssh" && filteredHosts.length > 0 ? <button type="button" className="mobile-ssh-bulk-probe-btn" disabled={hostBulkProbing} onClick={() => void probeAllManagedHosts()}><RefreshCw size={13} className={hostBulkProbing ? "mobile-spin" : ""} aria-hidden="true" /><span>{hostBulkProbing && hostBulkProbeProgress ? `检查中 ${hostBulkProbeProgress.done + 1}/${hostBulkProbeProgress.total}` : "批量检查"}</span></button> : undefined} filterLayout={tab === "ssh" || tab === "panels" ? "stacked" : undefined} filterFullWidth={Boolean(resourceConfig.accounts)} hasActiveFilter={Boolean(resourceConfig.accounts && assetAccountFilterIds !== null) || Boolean(resourceStatus[tab]) || (tab === "panels" && Boolean(panelGroupFilter)) || (tab === "ssh" && Boolean(sshGroupFilter))} onClearFilter={() => { if (resourceConfig.accounts) setAssetAccountFilterIds(null); if (resourceStatus[tab]) setResourceStatus((current) => ({ ...current, [tab]: "" })); if (tab === "panels") setPanelGroupFilter(""); if (tab === "ssh") setSshGroupFilter(""); }} title={resourceConfig.title} description={resourceConfig.description} icon={resourceConfig.icon} count={resourceConfig.count} countLabel={resourceConfig.unit} secondaryCount={resourceConfig.second} secondaryLabel={resourceConfig.secondLabel} search={resourceSearch[tab] ?? ""} onSearch={(value) => setResourceSearch((current) => ({ ...current, [tab]: value }))} ascending={resourceAscending[tab] !== false} onSort={() => { if (tab === "ssh") setHostSortCustom(false); if (tab === "panels") setPanelSortCustom(false); if (assetSubListTabs.includes(tab)) setAssetSubListCustom((current) => ({ ...current, [tab]: false })); setResourceAscending((current) => ({ ...current, [tab]: current[tab] === false })); }} sortSummary={tab === "ssh" ? (hostDragMode ? "拖拽排序中" : hostSortCustom ? "自定义排序" : undefined) : tab === "panels" ? (panelDragMode ? "拖拽排序中" : panelSortCustom ? "自定义排序" : undefined) : (subListDragMode ? "拖拽排序中" : subListCustomMode ? "自定义排序" : undefined)} sortDisabled={tab === "ssh" ? hostDragMode : tab === "panels" ? panelDragMode : subListDragMode} sortExtras={tab === "ssh" ? <>
             <button type="button" className="mobile-account-sort" aria-pressed={hostSortCustom} disabled={hostDragMode || !hostCardOrder.length} title={hostCardOrder.length ? "按拖拽排序显示" : "还没有自定义顺序，先使用拖拽排序"} onClick={() => setHostSortCustom(true)}><ArrowDownUp size={15} />自定义</button>
             <button type="button" className="mobile-account-sort" aria-pressed={hostDragMode} onClick={() => setHostDragMode((active) => !active)}><GripVertical size={15} />{hostDragMode ? "完成排序" : "拖拽排序"}</button>
           </> : tab === "panels" ? <>
@@ -2276,8 +2320,7 @@ export function MobileApp() {
           </div>
           </div>}
           {accounts.length > 0 && unknownMobileAssets.length > 0 && <button type="button" className="mobile-clean-unknown" disabled={loading || syncing || cleaningUnknownResource !== null} onClick={() => void removeUnknownMobileAssets()}>{cleaningUnknownResource === "assets" ? "正在移除…" : `移除未知账号资产（${unknownMobileAssets.length}）`}</button>}
-          <div className="mobile-asset-list-heading"><h2>{tab === "favorites" ? "收藏资产" : "资产列表"} <span>{mobileAssetPageRows.length}</span></h2></div>
-          {(mobileAssetSearch || mobileAssetTypeFilter || mobileAssetExpiryDays !== null || mobileExpiryScope !== null || mobileAssetAccountFilter !== null) && <button type="button" className="mobile-asset-clear" onClick={() => { setMobileAssetSearch(""); setMobileAssetTypeFilter(""); setMobileAssetExpiryDays(null); setMobileExpiryScope(null); setMobileAssetAccountFilter(null); }}>清除筛选</button>}
+          <div className="mobile-asset-list-heading"><h2>{tab === "favorites" ? "收藏资产" : "资产列表"} <span>{mobileAssetPageRows.length}</span></h2>{(mobileAssetSearch || mobileAssetTypeFilter || mobileAssetExpiryDays !== null || mobileExpiryScope !== null || mobileAssetAccountFilter !== null) && <div className="mobile-resource-heading-actions"><button type="button" className="mobile-resource-clear" onClick={() => { setMobileAssetSearch(""); setMobileAssetTypeFilter(""); setMobileAssetExpiryDays(null); setMobileExpiryScope(null); setMobileAssetAccountFilter(null); }}><X size={13} aria-hidden="true" /><span>清除筛选</span></button></div>}</div>
           {mobileAssetsLoading && mobileAssetRows.length === 0 ? <MobileLoadingSkeleton variant="list" label="正在读取本机资产" /> : mobileAssetPageRows.length === 0 ? <div className="mobile-empty"><HardDrive size={28} /><strong>{tab === "favorites" ? "还没有收藏资产" : mobileAssetRows.length ? "没有匹配的资产" : "本机暂无已缓存资产"}</strong><span>{tab === "favorites" ? "在资产卡片上点亮星标后，会集中显示在这里。" : mobileAssetRows.length ? "试试其他关键词或筛选条件。" : "在账号页获取并保存云资源后，资产会汇总显示在这里。"}</span>{tab === "favorites" && <button type="button" className="mobile-primary" onClick={() => setTab("assets")}>去浏览资产</button>}{(mobileAssetSearch || mobileAssetTypeFilter || mobileAssetExpiryDays !== null || mobileExpiryScope !== null || mobileAssetAccountFilter !== null) && <button type="button" className="mobile-primary" onClick={() => { setMobileAssetSearch(""); setMobileAssetTypeFilter(""); setMobileAssetExpiryDays(null); setMobileExpiryScope(null); setMobileAssetAccountFilter(null); }}>清除筛选</button>}</div> : <><div className={`mobile-asset-list${(tab === "assets" ? assetDragMode : favoriteDragMode) ? " is-sorting" : ""}`}>{pagedMobileAssetRows.map((asset) => {
             const owner = accountForAsset(asset);
             const typeLabel = assetTypes.find(([type]) => type === asset.resource_type)?.[1] ?? resourceLabels[asset.resource_type as keyof typeof resourceLabels] ?? asset.resource_type;
@@ -2456,9 +2499,9 @@ export function MobileApp() {
                   {showProvider && <span className="mobile-ssh-provider" title={cloudProvider(provider).label}><MobileProviderMark cloudType={provider} /><span>{cloudProvider(provider).label}</span></span>}
                 </div>
                 <div className="mobile-ssh-host-actions">
-                  {host.platform !== "windows" && <button type="button" className="mobile-ssh-probe" aria-label={`检查主机 ${host.name} 连通性`} title={canProbe ? "检查 SSH 连通性与状态" : "请先保存 SSH 凭据"} disabled={hostProbing || hostBulkProbing || sshConnecting || !canProbe} onClick={() => void probeManagedHost(host)}><RefreshCw size={13} className={hostProbing ? "mobile-spin" : ""} aria-hidden="true" /><span>{hostProbing ? "检查中" : "检查"}</span></button>}
+                  {host.platform !== "windows" && <button type="button" className="mobile-ssh-probe" aria-label={`检查主机 ${host.name} 连通性`} title={canProbe ? "检查 SSH 连通性与状态" : "请先保存 SSH 凭据"} disabled={hostProbing || hostBulkProbing || connectingHostIds.has(host.id) || !canProbe} onClick={() => void probeManagedHost(host)}><RefreshCw size={13} className={hostProbing ? "mobile-spin" : ""} aria-hidden="true" /><span>{hostProbing ? "检查中" : "检查"}</span></button>}
                   <button type="button" className="mobile-ssh-edit" aria-label={`编辑主机 ${host.name}`} title="编辑主机" onClick={() => openSshHostForm(host)}><Pencil size={13} aria-hidden="true" /><span>编辑</span></button>
-                  <button type="button" className="mobile-ssh-connect" aria-label={`连接终端 ${host.name}`} title={host.platform === "windows" ? "Windows RDP 手机端暂不支持" : undefined} disabled={sshConnecting || host.platform === "windows" || (!host.password_saved && !host.private_key_saved)} onClick={() => void connectManagedHost(host)}>{sshConnecting ? "连接中" : host.platform === "windows" ? "暂不支持" : "连接"}</button>
+                  <button type="button" className="mobile-ssh-connect" aria-label={`连接终端 ${host.name}`} title={host.platform === "windows" ? "Windows RDP 手机端暂不支持" : undefined} disabled={connectingHostIds.has(host.id) || host.platform === "windows" || (!host.password_saved && !host.private_key_saved)} onClick={() => void connectManagedHost(host)}>{connectingHostIds.has(host.id) ? "校验中…" : host.platform === "windows" ? "暂不支持" : "连接"}</button>
                 </div>
               </div>
             </article>;
@@ -2476,7 +2519,7 @@ export function MobileApp() {
     <div className="mobile-server-heading">{cloudType && <span className="mobile-provider-avatar mobile-panel-cloud" data-provider={cloudType} title={`云厂商：${cloudProvider(cloudType).label}`}>{<MobileProviderMark cloudType={cloudType} />}</span>}<Monitor size={17} /><strong>{panel.name}{panelEdition && <span className={`mobile-panel-edition is-${panelEdition.tone}`}>{panelEdition.label}</span>}</strong></div>
     <div className="mobile-panel-card-controls">
       <span className={`mobile-panel-status ${panel.status === "online" ? "online" : panel.status === "offline" ? "offline" : "unknown"}`}>{panel.status === "online" ? "在线" : panel.status === "offline" ? "离线" : "未检查"}</span>
-      <button type="button" className="mobile-panel-status-refresh" aria-label={`刷新面板 ${panel.name} 状态`} title="刷新状态" disabled={panelAutoRefresh.busy || panelActionId !== null} onClick={() => void refreshPanelStatus(panel)}><RefreshCw size={16} className={panelActionId === panel.id ? "mobile-spin" : ""} /></button>
+      <button type="button" className="mobile-panel-status-refresh" aria-label={`刷新面板 ${panel.name} 状态`} title="刷新状态" disabled={panelActionIds.has(panel.id)} onClick={() => void refreshPanelStatus(panel)}><RefreshCw size={16} className={panelActionIds.has(panel.id) ? "mobile-spin" : ""} /></button>
       <MoreMenu triggerClassName="mobile-panel-settings" triggerIcon={<Settings size={17} />} triggerTitle="配置选项" triggerAriaLabel={`配置 ${panel.name}`} items={[
         { id: "panel", label: "面板配置", icon: <Monitor size={15} />, onSelect: () => editPanel(panel) },
         { id: "terminal", label: "终端配置", icon: <Terminal size={15} />, onSelect: () => configurePanelTerminal(panel) },
@@ -2487,10 +2530,10 @@ export function MobileApp() {
   <div className="mobile-panel-identity"><p className="mobile-panel-url">{panel.panel_url}</p>{panelIp && <IpLocation ip={panelIp} />}<div className="mobile-panel-card-meta"><span>{panel.group_name || "未分组"}</span><small><ShieldCheck size={13} />{panel.api_key_saved ? "密钥已加密" : "缺少 API 密钥"}</small></div></div>
   <details className="mobile-server-options"><summary>监控详情</summary><MobilePanelMetrics panel={panel} /></details>
   <div className="mobile-panel-actions">
-    <button type="button" className="primary" aria-label={`打开面板 ${panel.name}`} title="在浏览器中打开面板" disabled={panelAutoRefresh.busy || panelOpeningId === panel.id || !panel.api_key_saved || panel.status === "offline"} onClick={() => void openPanel(panel)}><Globe2 size={15} /><span>{panelOpeningId === panel.id ? "打开中" : "面板"}</span></button>
-    <button type="button" aria-label={`通过 SSH 连接 ${panel.name}`} title="SSH 终端" disabled={panelAutoRefresh.busy || sshConnecting} onClick={() => connectPanelTerminal(panel)}><Terminal size={15} /><span>SSH</span></button>
-    <button type="button" className="panel-reboot-button" aria-label={`重启关联服务器 ${panel.name}`} title={linkedServer ? "重启关联服务器" : "未关联云服务器，无法重启"} disabled={!linkedServer || panelAutoRefresh.busy || activeAction !== null} onClick={() => { if (linkedServer) setServerActionConfirmation({ server: linkedServer, action: "reboot", forceStop: false }); }}><RefreshCw size={15} /><span>重启</span></button>
-    <button type="button" className="danger" aria-label={`删除面板 ${panel.name}`} title="删除面板" disabled={panelAutoRefresh.busy || panelActionId !== null} onClick={() => void removePanel(panel)}><Trash2 size={15} /><span>删除</span></button>
+    <button type="button" className="primary" aria-label={`打开面板 ${panel.name}`} title="在浏览器中打开面板" disabled={panelOpeningIds.has(panel.id) || !panel.api_key_saved || panel.status === "offline"} onClick={() => void openPanel(panel)}><Globe2 size={15} /><span>{panelOpeningIds.has(panel.id) ? "打开中" : "面板"}</span></button>
+    <button type="button" aria-label={`通过 SSH 连接 ${panel.name}`} title="SSH 终端" onClick={() => connectPanelTerminal(panel)}><Terminal size={15} /><span>SSH</span></button>
+    <button type="button" className="panel-reboot-button" aria-label={`重启关联服务器 ${panel.name}`} title={linkedServer ? "重启关联服务器" : "未关联云服务器，无法重启"} disabled={!linkedServer || activeAction !== null} onClick={() => { if (linkedServer) setServerActionConfirmation({ server: linkedServer, action: "reboot", forceStop: false }); }}><RefreshCw size={15} /><span>重启</span></button>
+    <button type="button" className="danger" aria-label={`删除面板 ${panel.name}`} title="删除面板" disabled={panelActionIds.has(panel.id)} onClick={() => void removePanel(panel)}><Trash2 size={15} /><span>删除</span></button>
   </div>
 </article>; })}</div><PaginationBar className="store-pagination" page={safePanelListPage} pageSize={panelListPageSize} total={filteredPanels.length} onPageChange={setPanelListPage} onPageSizeChange={(size) => { setPanelListPageSize(size); setPanelListPage(1); }} /></>}
 
@@ -2536,17 +2579,35 @@ export function MobileApp() {
         </> : tab === "authenticator" ? <AuthenticatorPanel mobile initialOtpUri={pendingOtpUri ?? undefined} onInitialOtpUriHandled={() => setPendingOtpUri(null)} /> : tab === "flow" ? <FlowPanel mobile /> : tab === "about" ? <>
           <div className="mobile-page-title"><div><p>系统设置</p><h1>更新与关于</h1></div></div>
           <div className="mobile-about-layout">
-            <section className="mobile-about-card"><span className="mobile-about-logo"><img src="/cloudhub-logo.png" alt="" /></span><strong>云枢工具箱</strong><span>本地多云资源管理</span><small>当前版本 <b>v{packageJson.version}</b></small></section>
-            <MobileUpdatePanel update={mobileUpdate} />
-            <section className="mobile-about-platform" aria-labelledby="mobile-about-desktop-title">
-              <span className="mobile-about-platform-icon"><Monitor size={20} aria-hidden="true" /></span>
-              <div className="mobile-about-platform-copy"><strong id="mobile-about-desktop-title">PC 桌面版</strong><small>Windows · macOS</small></div>
-              <a className="mobile-about-platform-action" href="https://github.com/wlphp/cloudhub-tools/releases" target="_blank" rel="noreferrer">查看下载<ExternalLink size={14} aria-hidden="true" /></a>
+            <section className="mobile-about-card">
+              <span className="mobile-about-logo"><img src="/cloudhub-logo.png" alt="" /></span>
+              <strong>云枢工具箱</strong>
+              <span>本地多云资源管理</span>
+              <small className="mobile-about-version">v{packageJson.version}</small>
             </section>
-            <section className="mobile-about-links" aria-label="CloudHub 服务入口">
-              <a href="https://yun.wlphp.com/member.html" target="_blank" rel="noreferrer"><UserRound size={17} aria-hidden="true" /><span>会员中心</span><ExternalLink size={14} aria-hidden="true" /></a>
-              <a href="https://yun.wlphp.com/" target="_blank" rel="noreferrer"><Globe2 size={17} aria-hidden="true" /><span>访问官网</span><ExternalLink size={14} aria-hidden="true" /></a>
-              <a href="https://github.com/wlphp/cloudhub-tools" target="_blank" rel="noreferrer"><Star size={17} aria-hidden="true" /><span>给个好评 · GitHub</span><ExternalLink size={14} aria-hidden="true" /></a>
+            <MobileUpdatePanel update={mobileUpdate} />
+            <section className="mobile-about-links" aria-label="CloudHub 服务与下载">
+              <a href="https://github.com/wlphp/cloudhub-tools/releases" target="_blank" rel="noreferrer">
+                <span className="mobile-about-link-icon"><Monitor size={16} aria-hidden="true" /></span>
+                <span className="mobile-about-link-label">PC 桌面版</span>
+                <small className="mobile-about-link-hint">Windows · macOS</small>
+                <ExternalLink size={14} className="mobile-about-link-ext" aria-hidden="true" />
+              </a>
+              <a href="https://yun.wlphp.com/member.html" target="_blank" rel="noreferrer">
+                <span className="mobile-about-link-icon"><UserRound size={16} aria-hidden="true" /></span>
+                <span className="mobile-about-link-label">会员中心</span>
+                <ExternalLink size={14} className="mobile-about-link-ext" aria-hidden="true" />
+              </a>
+              <a href="https://yun.wlphp.com/" target="_blank" rel="noreferrer">
+                <span className="mobile-about-link-icon"><Globe2 size={16} aria-hidden="true" /></span>
+                <span className="mobile-about-link-label">访问官网</span>
+                <ExternalLink size={14} className="mobile-about-link-ext" aria-hidden="true" />
+              </a>
+              <a href="https://github.com/wlphp/cloudhub-tools" target="_blank" rel="noreferrer">
+                <span className="mobile-about-link-icon"><Star size={16} aria-hidden="true" /></span>
+                <span className="mobile-about-link-label">给个好评 · GitHub</span>
+                <ExternalLink size={14} className="mobile-about-link-ext" aria-hidden="true" />
+              </a>
             </section>
           </div>
         </> : tab === "personalProfile" && member ? <MobilePersonalProfile member={member} onMember={setMember} onBack={settingsPageOpen ? returnToSettingsMenu : () => setTab("more")} onNotice={setNotice} showHeader={!settingsPageOpen} /> : tab === "member" ? <MobileMemberPage member={member} onMember={setMember} onBack={settingsPageOpen ? returnToSettingsMenu : () => setTab("more")} onNotice={setNotice} openInbox={memberInboxRequested} onInboxOpened={() => setMemberInboxRequested(false)} onUnreadCount={setMemberUnreadCount} /> : <MobileMorePage onNavigate={(destination, resourceType) => {
@@ -2640,13 +2701,15 @@ export function MobileApp() {
             {member && <small className="mobile-profile-header-joined">注册日期：{member.created_at.slice(0, 10)}</small>}
           </span>
         </button>
-        <button type="button" className="mobile-profile-pet-chat" aria-label="打开聊天" title="打开聊天" onClick={() => { settingsReturnToMenuRef.current = false; setNotice(""); setTab("petChat"); }}>
-          <MessageCircleMore size={20} aria-hidden="true" />
+        <button type="button" className="mobile-profile-pet-chat" aria-label="打开 AI 助手聊天" title="AI 助手" onClick={() => { settingsReturnToMenuRef.current = false; setNotice(""); setTab("petChat"); }}>
+          <Sparkles size={14} aria-hidden="true" />
+          <span>AI 助手</span>
+          <ChevronRight size={13} className="mobile-profile-pet-chat-arrow" aria-hidden="true" />
         </button>
         <MemberIdentityBadges member={member} className="mobile-member-status-badges" onSelect={setActiveMemberIdentity} />
         </div>
         <div className="mobile-header-actions">
-          {member ? <button className="mobile-icon-button mobile-notifications-button mobile-member-inbox-header-button" type="button" aria-label={`会员消息，${memberUnreadCount} 条未读`} title="会员消息" onClick={() => { setMemberInboxRequested(true); setTab("member"); }}><Mail size={19} aria-hidden="true" />{memberUnreadCount > 0 && <span className="mobile-member-unread-badge">{memberUnreadCount > 99 ? "99+" : memberUnreadCount}</span>}</button> : <button className="mobile-icon-button mobile-notifications-button" type="button" aria-label="通知与监控预警" title="通知与监控预警" onClick={() => setTab("monitorAlerts")}><BellRing size={19} aria-hidden="true" /></button>}
+          {member ? <button className="mobile-icon-button mobile-notifications-button mobile-member-inbox-header-button" type="button" aria-label="最近登录记录" title="最近登录记录" onClick={() => { setMemberInboxRequested(true); setTab("member"); }}><Mail size={19} aria-hidden="true" />{memberUnreadCount > 0 && <span className="mobile-member-unread-badge">{memberUnreadCount > 99 ? "99+" : memberUnreadCount}</span>}</button> : <button className="mobile-icon-button mobile-notifications-button" type="button" aria-label="通知与监控预警" title="通知与监控预警" onClick={() => setTab("monitorAlerts")}><BellRing size={19} aria-hidden="true" /></button>}
           {cloudPullAction && <button className="mobile-primary mobile-header-fetch" type="button" aria-label={syncing ? "正在拉取云端" : "拉取云端"} title="从云端拉取资源并更新本机缓存" disabled={accounts.length === 0 || loading || syncing} onClick={() => void cloudPullAction()}><CloudDownload size={20} /><span>{syncing ? "拉取中" : "拉取云端"}</span></button>}
           <button ref={settingsButtonRef} className="mobile-icon-button mobile-settings-button" type="button" aria-label="系统设置" title="系统设置" onClick={() => { settingsReturnToMenuRef.current = false; setSettingsDrawerDirection("forward"); setTab("settingsMenu"); }}><Settings size={19} aria-hidden="true" /></button>
         </div>
@@ -2731,7 +2794,7 @@ export function MobileApp() {
       </SharedDialog>}
 
       {showAddSshHost && <SharedDialog title={editingSshHost ? "编辑 SSH 主机" : "添加 SSH 主机"} subtitle={sshPanelDraft ? `为面板“${sshPanelDraft.name}”配置终端连接` : "保存连接信息，随时安全连接主机"} icon={<Server size={22} />} size="small" className="mobile-ssh-dialog" formRef={sshHostFormRef} busy={sshHostSaving} closeDisabled={sshHostSaving} onSubmit={(event) => void addManagedHost(event)} onClose={() => { setShowAddSshHost(false); setSshPanelDraft(null); }} footer={<><button className="secondary" type="button" disabled={sshHostSaving} onClick={() => { setShowAddSshHost(false); setSshPanelDraft(null); }}>取消</button><button className="primary" type="submit" disabled={sshHostSaving}><ShieldCheck size={17} aria-hidden="true" />{sshHostSaving ? "正在保存…" : editingSshHost ? "保存修改" : "加密保存主机"}</button></>}>
-        <AiAssistButton task="server" title="AI 识别主机信息" current={{name:editingSshHost?.name ?? sshPanelDraft?.name ?? "",host:editingSshHost?.host ?? (sshPanelDraft ? mobilePanelHost(sshPanelDraft.panel_url) : ""),port:editingSshHost?.port ?? 22,username:editingSshHost?.username ?? "root"}} onApply={({fields})=>applyFormFields(sshHostFormRef.current,fields,["name","host","port","username"])} /><DialogField label="显示名称"><input defaultValue={editingSshHost?.name ?? sshPanelDraft?.name ?? ""} name="name" maxLength={100} autoComplete="off" placeholder="例如：生产 Web 服务器" /></DialogField><DialogField label="主机地址"><input defaultValue={editingSshHost?.host ?? (sshPanelDraft ? mobilePanelHost(sshPanelDraft.panel_url) : "")} name="host" required maxLength={253} autoCapitalize="off" autoComplete="url" placeholder="主机名或 IP 地址" /></DialogField><div className="mobile-form-grid"><DialogField label="SSH 端口"><input name="port" type="number" min="1" max="65535" defaultValue={editingSshHost?.port ?? 22} inputMode="numeric" /></DialogField><DialogField label="用户名"><input name="username" required maxLength={128} defaultValue={editingSshHost?.username ?? "root"} autoComplete="username" /></DialogField></div><DialogField label="认证方式"><select disabled={editingSshHost?.platform === "windows"} value={newSshAuthMethod} onChange={(event) => setNewSshAuthMethod(event.target.value as "password" | "private_key")}><option value="password">密码</option><option value="private_key">SSH 私钥</option></select></DialogField>{newSshAuthMethod === "password" ? <DialogField label="SSH 密码"><SecretField key={editingSshHost?.id ?? "new"} name="password" required={!editingSshHost?.password_saved} placeholder={editingSshHost?.password_saved ? "留空保留已保存密码" : "输入 SSH 密码"} secretLabel="SSH 密码" reveal={editingSshHost?.password_saved ? () => remoteClient.revealSshPassword({ managedHostId: editingSshHost.id }) : undefined} maxLength={8192} autoComplete="new-password" /></DialogField> : <><DialogField label="SSH 私钥"><SecretField key={editingSshHost?.id ?? "new"} multiline secretLabel="SSH 私钥" reveal={editingSshHost?.private_key_saved ? () => remoteClient.revealManagedHostCredential(editingSshHost.id, "private_key") : undefined} name="privateKey" required={!editingSshHost?.private_key_saved} maxLength={32768} rows={7} autoComplete="off" spellCheck={false} placeholder={editingSshHost?.private_key_saved ? "留空保留已保存私钥" : "粘贴 OpenSSH 或 PEM 私钥"} /></DialogField><DialogField label="私钥口令（可选）"><SecretField key={editingSshHost?.id ?? "new"} name="keyPassphrase" secretLabel="私钥口令" reveal={editingSshHost?.private_key_saved ? () => remoteClient.revealManagedHostCredential(editingSshHost.id, "key_passphrase") : undefined} maxLength={8192} autoComplete="new-password" /></DialogField></>}{editingSshHost && <p className="mobile-form-hint">密码、私钥及口令留空保留原凭据；更换私钥时请同时填写新私钥的口令（如有）。</p>}<p className="mobile-form-hint">AI 只识别名称、地址、端口和用户名；密码与私钥须手动填写。保存时凭据会在 Rust 原生层加密；连接时会校验并记住主机指纹。</p>
+        <AiAssistButton task="server" title="AI 识别主机信息" current={{name:editingSshHost?.name ?? sshPanelDraft?.name ?? "",host:editingSshHost?.host ?? (sshPanelDraft ? mobilePanelHost(sshPanelDraft.panel_url) : ""),port:editingSshHost?.port ?? 22,username:editingSshHost?.username ?? "root"}} onApply={({fields})=>applyFormFields(sshHostFormRef.current,fields,["name","host","port","username"])} /><DialogField label="显示名称"><input defaultValue={editingSshHost?.name ?? sshPanelDraft?.name ?? ""} name="name" maxLength={100} autoComplete="off" placeholder="例如：生产 Web 服务器" /></DialogField><DialogField label="主机地址"><input defaultValue={editingSshHost?.host ?? (sshPanelDraft ? mobilePanelHost(sshPanelDraft.panel_url) : "")} name="host" required maxLength={253} autoCapitalize="off" autoComplete="url" placeholder="主机名或 IP 地址" /></DialogField><div className="mobile-form-grid"><DialogField label="SSH 端口"><input name="port" type="number" min="1" max="65535" defaultValue={editingSshHost?.port ?? 22} inputMode="numeric" /></DialogField><DialogField label="用户名"><input name="username" required maxLength={128} defaultValue={editingSshHost?.username ?? "root"} autoComplete="username" /></DialogField></div><DialogField label="认证方式"><select disabled={editingSshHost?.platform === "windows"} value={newSshAuthMethod} onChange={(event) => setNewSshAuthMethod(event.target.value as "password" | "private_key")}><option value="password">密码</option><option value="private_key">SSH 私钥</option></select></DialogField>{editingSshHost?.platform !== "windows" && <DialogField label="出站代理"><select key={`ssh-proxy-${editingSshHost?.id ?? "new"}`} name="proxyId" defaultValue={editingSshHost?.proxy_id || ""}><option value="">跟随全局代理</option><option value="direct">强制直连（不使用代理）</option>{(proxyPool?.proxies ?? []).map((proxy) => <option key={proxy.id} value={proxy.id}>{proxy.name?.trim() || proxy.url}（{proxy.url}）</option>)}{editingSshHost?.proxy_id && editingSshHost.proxy_id !== "direct" && !(proxyPool?.proxies ?? []).some((item) => item.id === editingSshHost.proxy_id) && <option value={editingSshHost.proxy_id}>已失效代理（{editingSshHost.proxy_id}）</option>}</select></DialogField>}{newSshAuthMethod === "password" ? <DialogField label="SSH 密码"><SecretField key={editingSshHost?.id ?? "new"} name="password" required={!editingSshHost?.password_saved} placeholder={editingSshHost?.password_saved ? "留空保留已保存密码" : "输入 SSH 密码"} secretLabel="SSH 密码" reveal={editingSshHost?.password_saved ? () => remoteClient.revealSshPassword({ managedHostId: editingSshHost.id }) : undefined} maxLength={8192} autoComplete="new-password" /></DialogField> : <><DialogField label="SSH 私钥"><SecretField key={editingSshHost?.id ?? "new"} multiline secretLabel="SSH 私钥" reveal={editingSshHost?.private_key_saved ? () => remoteClient.revealManagedHostCredential(editingSshHost.id, "private_key") : undefined} name="privateKey" required={!editingSshHost?.private_key_saved} maxLength={32768} rows={7} autoComplete="off" spellCheck={false} placeholder={editingSshHost?.private_key_saved ? "留空保留已保存私钥" : "粘贴 OpenSSH 或 PEM 私钥"} /></DialogField><DialogField label="私钥口令（可选）"><SecretField key={editingSshHost?.id ?? "new"} name="keyPassphrase" secretLabel="私钥口令" reveal={editingSshHost?.private_key_saved ? () => remoteClient.revealManagedHostCredential(editingSshHost.id, "key_passphrase") : undefined} maxLength={8192} autoComplete="new-password" /></DialogField></>}{editingSshHost && <p className="mobile-form-hint">密码、私钥及口令留空保留原凭据；更换私钥时请同时填写新私钥的口令（如有）。</p>}<p className="mobile-form-hint">AI 只识别名称、地址、端口和用户名；密码与私钥须手动填写。保存时凭据会在 Rust 原生层加密；连接时会校验并记住主机指纹。</p>
       </SharedDialog>}
 
       {panelDraft && <SharedDialog title={panelDraft.id ? "编辑运维面板" : "添加运维面板"} subtitle="连接面板，统一管理服务器与站点" size="small" className="mobile-panel-dialog" closeLabel="关闭面板表单" closeDisabled={panelSaving} busy={panelSaving} onSubmit={(event) => void savePanel(event)} onClose={() => setPanelDraft(null)} footer={<><button className="secondary" type="button" disabled={panelSaving} onClick={() => setPanelDraft(null)}>取消</button><button className="primary" type="submit" disabled={panelSaving}><ShieldCheck size={17} aria-hidden="true" />{panelSaving ? "正在验证并保存…" : "验证并加密保存"}</button></>}>
@@ -2773,15 +2836,25 @@ export function MobileApp() {
           <DialogNotice>{serverActionConfirmation.forceStop ? "强制重启会立即中断服务，可能导致未保存的数据丢失。仅在服务器无响应时使用。" : "普通重启会尝试正常关闭系统后重新启动，服务将暂时中断。"}</DialogNotice>
         </>}
       </ConfirmDialog>}
-      {accountSecurityGroupsAccount && (
+      {accountSecurityGroupsAccount && (() => {
+        const sgSource = accountSecurityGroupAssets.length > 0
+          ? accountSecurityGroupAssets
+          : mobileAssetRows.filter((asset) => asset.resource_type === "security_group");
+        const ecsSource = accountEcsAssets.length > 0
+          ? accountEcsAssets
+          : mobileAssetRows.filter((asset) => asset.resource_type === "ecs");
+        const networkSource = accountNetworkAssets.length > 0
+          ? accountNetworkAssets
+          : mobileAssetRows.filter((asset) => asset.resource_type === "network");
+        return (
         <AccountSecurityGroupsDialog
           account={accountSecurityGroupsAccount}
-          defaultRegions={accountSecurityGroupDefaultRegions(accountEcsAssets, accountSecurityGroupsAccount)}
-          cachedAssets={accountSecurityGroupAssets.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
-          cachedNetworkAssets={accountNetworkAssets.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
-          linkedInstancesByGroup={buildLinkedInstancesByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
-          linkedHostsByGroup={buildLinkedHostsByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
-          linkedVpcsByGroup={buildLinkedVpcsByGroup(accountEcsAssets, accountSecurityGroupsAccount.id)}
+          defaultRegions={accountSecurityGroupDefaultRegions(ecsSource, accountSecurityGroupsAccount)}
+          cachedAssets={sgSource.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
+          cachedNetworkAssets={networkSource.filter((asset) => asset.account_id === accountSecurityGroupsAccount.id)}
+          linkedInstancesByGroup={buildLinkedInstancesByGroup(ecsSource, accountSecurityGroupsAccount.id)}
+          linkedHostsByGroup={buildLinkedHostsByGroup(ecsSource, accountSecurityGroupsAccount.id)}
+          linkedVpcsByGroup={buildLinkedVpcsByGroup(ecsSource, accountSecurityGroupsAccount.id)}
           onCountChange={(count) => {
             const accountId = accountSecurityGroupsAccount.id;
             setAccountSecurityGroupCounts((current) => {
@@ -2800,7 +2873,8 @@ export function MobileApp() {
           onConfirm={(message) => confirm({ message })}
           onNotice={(message) => setNotice(message)}
         />
-      )}
+        );
+      })()}
       {serverSecurityTarget && (() => {
         const target = serverSecurityTarget;
         const owner = accountForAsset(target);
@@ -2822,6 +2896,124 @@ export function MobileApp() {
       {cloudflareTarget && <CloudflareManager key={cloudflareTarget.account.id} account={cloudflareTarget.account} initialKind={cloudflareTarget.kind} onClose={() => setCloudflareTarget(null)} onChanged={refreshMobileAssets} onConfirm={message => confirm({ message })} />}
       {confirmationDialog}
       {member && activeMemberIdentity && <MobileMemberIdentityDialog member={member} identity={activeMemberIdentity} onClose={() => setActiveMemberIdentity(null)} />}
+      {esaProductsAccount && (
+        <SharedDialog
+          title="边缘安全加速"
+          subtitle={esaProductsAccount.account_name}
+          className="mobile-account-product-dialog"
+          onClose={() => setEsaProductsAccount(null)}
+          footer={<button type="button" className="secondary" onClick={() => setEsaProductsAccount(null)}>关闭</button>}
+        >
+          <MobileEsaProducts account={esaProductsAccount} accounts={accounts} onConfirm={message => confirm({ message })} />
+        </SharedDialog>
+      )}
+      {assetDetailTarget && (() => {
+        const detail = assetDetailTarget;
+        const owner = accountForAsset(detail);
+        const typeLabel = assetTypes.find(([type]) => type === detail.resource_type)?.[1]
+          ?? resourceLabels[detail.resource_type as keyof typeof resourceLabels]
+          ?? detail.resource_type;
+        const detailName = assetName(detail);
+        const providerInfo = owner ? cloudProvider(owner.cloud_type) : null;
+        const consoleUrl = owner?.cloud_type === "aliyun"
+          ? "https://home.console.aliyun.com/"
+          : owner?.cloud_type === "tencent"
+            ? "https://console.cloud.tencent.com/"
+            : owner?.cloud_type === "volcengine"
+              ? "https://console.volcengine.com/"
+              : owner?.cloud_type === "baidu"
+                ? "https://console.bce.baidu.com/"
+                : owner?.cloud_type === "ctyun"
+                  ? "https://console.ctyun.cn/"
+                  : owner?.cloud_type === "oracle"
+                    ? "https://cloud.oracle.com/"
+                    : owner?.cloud_type === "vultr"
+                      ? "https://my.vultr.com/"
+                      : owner?.cloud_type === "cloudflare"
+                        ? "https://dash.cloudflare.com/"
+                        : "";
+        const sensitiveKeyPattern = /secret|password|passwd|token|private|credential|accesskey|apikey|cookie/i;
+        const payloadEntries = Object.entries(detail.payload || {})
+          .filter(([key, val]) => !sensitiveKeyPattern.test(key) && val !== null && val !== undefined && val !== "")
+          .slice(0, 24);
+        const openConsole = () => {
+          if (!consoleUrl) return;
+          if (runningInTauri) void openUrl(consoleUrl).catch(() => setNotice("打开云厂商控制台失败"));
+          else window.open(consoleUrl, "_blank", "noopener,noreferrer");
+        };
+        return (
+          <SharedDialog
+            title={detailName}
+            subtitle={`${typeLabel}${owner ? ` · ${owner.account_name}` : ""}`}
+            size="small"
+            className="mobile-asset-detail-dialog"
+            onClose={() => setAssetDetailTarget(null)}
+            footer={<>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void navigator.clipboard?.writeText(detail.asset_key).then(() => setNotice("已复制资源标识")).catch(() => setNotice("复制失败"))}
+              >
+                <Copy size={15} aria-hidden="true" />复制标识
+              </button>
+              {consoleUrl && (
+                <button type="button" className="primary" onClick={openConsole}>
+                  <ExternalLink size={15} aria-hidden="true" />云厂商控制台
+                </button>
+              )}
+              <button type="button" className="secondary" onClick={() => setAssetDetailTarget(null)}>关闭</button>
+            </>}
+          >
+            <dl className="mobile-asset-detail-list">
+              <div><dt>资源类型</dt><dd>{typeLabel}</dd></div>
+              <div><dt>资源标识</dt><dd className="mobile-asset-detail-mono">{detail.asset_key}</dd></div>
+              {owner && <div><dt>所属账号</dt><dd>{owner.account_name}{providerInfo ? `（${providerInfo.label}）` : ""}</dd></div>}
+              {detail.region_id && <div><dt>地域</dt><dd>{detail.region_id}</dd></div>}
+              <div><dt>缓存时间</dt><dd>{new Date(detail.fetched_at).toLocaleString()}</dd></div>
+              {payloadEntries.map(([key, value]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
+                  <dd className="mobile-asset-detail-mono">{typeof value === "object" ? JSON.stringify(value) : String(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </SharedDialog>
+        );
+      })()}
+      {mobileQrDebugOpen && (
+        <SharedDialog
+          title="扫一扫（网页调试输入）"
+          subtitle="浏览器未接入原生相机，可直接粘贴二维码内容测试完整识别流程"
+          size="small"
+          showResize={false}
+          className="mobile-qr-result-dialog"
+          onClose={() => setMobileQrDebugOpen(false)}
+          footer={<>
+            <button type="button" className="secondary" onClick={() => setMobileQrDebugOpen(false)}>取消</button>
+            <button
+              type="button"
+              className="primary"
+              disabled={!mobileQrDebugValue.trim()}
+              onClick={() => {
+                const content = mobileQrDebugValue.trim();
+                if (!content) return;
+                setMobileQrDebugOpen(false);
+                setMobileQrResult(content);
+              }}
+            >
+              识别内容
+            </button>
+          </>}
+        >
+          <textarea
+            className="mobile-qr-debug-textarea"
+            rows={4}
+            value={mobileQrDebugValue}
+            onChange={(event) => setMobileQrDebugValue(event.currentTarget.value)}
+            placeholder="粘贴 otpauth:// 验证码链接、配置迁移二维码内容或任意网页链接…"
+          />
+        </SharedDialog>
+      )}
       {mobileQrResult && <SharedDialog title="识别到二维码" subtitle="请选择接下来要执行的操作" size="small" showResize={false} className="mobile-qr-result-dialog" onClose={closeMobileQrResult} footer={<button type="button" className="secondary" onClick={closeMobileQrResult}>取消</button>}>
         {mobileQrKind(mobileQrResult) === "authenticator" ? <>
           <p>识别到身份验证器二维码。添加前会进入现有验证器流程进行解析和确认。</p>
@@ -2831,7 +3023,7 @@ export function MobileApp() {
           <button type="button" className="primary mobile-qr-result-action" onClick={() => { setPendingTransferQr(mobileQrResult); closeMobileQrResult(); setTab("syncReceive"); }}><CloudDownload size={17} aria-hidden="true" />接收电脑配置</button>
         </> : mobileQrKind(mobileQrResult) === "link" ? <>
           <p>识别到网页链接：<strong>{new URL(mobileQrResult).host}</strong></p>
-          <button type="button" className="primary mobile-qr-result-action" onClick={() => { const url = new URL(mobileQrResult); if (url.protocol !== "https:" && url.protocol !== "http:") return; void openUrl(url.toString()).then(closeMobileQrResult).catch(() => setNotice("无法打开此链接，请重试。")); }}><ExternalLink size={17} aria-hidden="true" />打开链接</button>
+          <button type="button" className="primary mobile-qr-result-action" onClick={() => { const url = new URL(mobileQrResult); if (url.protocol !== "https:" && url.protocol !== "http:") return; if (runningInTauri) { void openUrl(url.toString()).then(closeMobileQrResult).catch(() => setNotice("无法打开此链接，请重试。")); } else { window.open(url.toString(), "_blank", "noopener,noreferrer"); closeMobileQrResult(); } }}><ExternalLink size={17} aria-hidden="true" />打开链接</button>
         </> : <>
           <p>识别到文本二维码（{mobileQrResult.length} 个字符）。为避免直接展示敏感内容，你可以选择复制到剪贴板。</p>
           <button type="button" className="primary mobile-qr-result-action" onClick={() => void copyMobileQrResult()}><FileText size={17} aria-hidden="true" />复制识别内容</button>

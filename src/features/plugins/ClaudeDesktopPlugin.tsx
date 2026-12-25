@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Activity, AlertTriangle, ArrowDown, Download, Eye, EyeOff, FolderOpen, GripVertical, Layers, Pencil, Plug, Plus, RotateCcw, Route, Search, Server, Settings2, Trash2 } from "lucide-react";
+import { Activity, AlertTriangle, ChevronDown, Download, Eye, EyeOff, FolderOpen, GripVertical, KeyRound, Layers, Pencil, Plug, Plus, RotateCcw, Route, Search, Server, Settings2, Trash2, X } from "lucide-react";
 import { runningInTauri, runningOnPhone } from "../../platform/api";
 import { claudeDesktopAction, diagnoseClaudeDesktopConnection, getClaudeDesktopRoutingState, initialDesktopSelection, revealClaudeDesktopConfigKey, type ClaudeDesktopState, type DesktopAction, type DesktopConfigFile, type DesktopConnectionDiagnosis, type DesktopProvider, type DesktopSelection } from "../../platform/clients/claudeDesktop";
 import { claudeProvidersClient, DEFAULT_CLAUDE_ROUTING, type ClaudeMode, type ClaudeProviderInput, type ClaudeRoutingState } from "../../platform/clients/claudeProviders";
@@ -14,6 +14,7 @@ import { ClaudeRoutingLiveFeed } from "./ClaudeRoutingLiveFeed";
 import { RoutingSettings, UsagePanel } from "./ClaudeRoutingPanels";
 import { Editor } from "./ClaudeProvidersPlugin";
 import "./claude-providers.css";
+import "./claude-desktop-workbench.css";
 
 const nativeDesktop = runningInTauri && !runningOnPhone;
 const emptySelection: ReadonlySet<string> = new Set();
@@ -331,134 +332,167 @@ export function ClaudeDesktopPlugin() {
   };
 
   return <section className="claude-providers claude-management-workbench claude-desktop-workbench">
-    <div className="claude-mode-bar">
-      <div className="claude-mode-selector">
-        <div className="claude-mode-tabs" role="group" aria-label="Claude Desktop 连接模式">
-          {modes.map(({ id, name, icon: Icon }) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>
-            <Icon size={14} aria-hidden="true" />{name}
-          </button>)}
+    <div className="cd-overview-card">
+      <div className="cd-overview-top">
+        <div className="cd-mode-group">
+          <div className="claude-mode-tabs cd-mode-tabs" role="group" aria-label="Claude Desktop 连接模式">
+            {modes.map(({ id, name, icon: Icon }) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>
+              <Icon size={13} aria-hidden="true" />{name}
+            </button>)}
+          </div>
+          <HelpTooltip label="连接模式的区别">
+            <strong>连接模式的区别</strong>
+            <p>直连：Claude Desktop 使用官方登录，或直接连接兼容 Anthropic Messages 的 HTTPS 供应商。</p>
+            <p>路由：CloudHub 本机网关将请求转发给所选的一家供应商，并按需转换 API 格式。</p>
+            <p>聚合：多家供应商的模型集中显示在 Claude Desktop 的模型菜单中。选中模型后，网关将请求发给对应供应商。</p>
+            <p>使用路由或聚合时，需保持 CloudHub 运行。</p>
+          </HelpTooltip>
+          <span className={`cd-applied-pill${state.applied ? " is-applied" : ""}`} role="status">
+            <i aria-hidden="true" />
+            {state.applied ? `${nativeDesktop ? "已应用" : "已模拟"} · ${nameOf(state.selection.mode)} · ${activeName}` : "尚未应用 CloudHub 配置"}
+          </span>
+          {view !== "direct" && <span className="cd-dispatch-tag">{view === "route" ? "固定路由" : "按模型分发"}</span>}
         </div>
-        <HelpTooltip label="连接模式的区别">
-          <strong>连接模式的区别</strong>
-          <p>直连：Claude Desktop 使用官方登录，或直接连接兼容 Anthropic Messages 的 HTTPS 供应商。</p>
-          <p>路由：CloudHub 本机网关将请求转发给所选的一家供应商，并按需转换 API 格式。</p>
-          <p>聚合：多家供应商的模型集中显示在 Claude Desktop 的模型菜单中。选中模型后，网关将请求发给对应供应商。</p>
-          <p>使用路由或聚合时，需保持 CloudHub 运行。</p>
-        </HelpTooltip>
+        <div className="cd-overview-tools">
+          {view !== "direct" && <button type="button" className="cd-tool-btn" onClick={() => setSettingsOpen(true)}><Settings2 size={13} aria-hidden="true" />网关设置</button>}
+          <button type="button" className="cd-tool-btn" disabled={busy} onClick={() => {
+            setConfigOverview(true);
+            if (nativeDesktop) void run(() => perform({ type: "state" }));
+          }}>配置概览</button>
+          <button type="button" className="cd-tool-btn" onClick={() => setDiagnosticsOpen(true)}><Activity size={13} aria-hidden="true" />连接诊断</button>
+          {configFile && <button type="button" className="cd-tool-btn" disabled={busy} onClick={() => void run(() => perform({ type: "open_config_directory" }))}>
+            <FolderOpen size={13} aria-hidden="true" />打开配置目录
+          </button>}
+        </div>
       </div>
-      <span className="claude-mode-status" role="status">{state.applied ? `${nativeDesktop ? "已应用配置" : "已模拟配置"} · ${nameOf(state.selection.mode)} · ${activeName}` : "尚未应用 CloudHub 配置"}</span>
-      {view !== "direct" && <div className="claude-mode-actions">
-        <span className="claude-config-help">{view === "route" ? "固定路由" : "按模型分发"}</span>
-        <button type="button" className="secondary" onClick={() => setSettingsOpen(true)}><Settings2 size={14} aria-hidden="true" />网关设置</button>
-      </div>}
+      <div className="cd-overview-bottom">
+        <div className="cd-config-file-row">
+          <span className={`cd-config-file-badge ${configFile?.status === "readable" ? "is-ok" : "is-muted"}`}>
+            <Server size={12} aria-hidden="true" />
+            <span>配置文件</span>
+          </span>
+          <code className="cd-config-path" title={configFile?.path}>{configFile ? configFile.path : nativeDesktop ? "路径暂不可用" : "预览环境"}</code>
+          {configFile && configFile.status !== "readable" && <span className="cd-config-status-warn">{configStatus[configFile.status]}</span>}
+        </div>
+        <div className="cd-config-tip-row">
+          <span>应用连接模式后，重启 Claude Desktop 生效。</span>
+          <button type="button" className="cd-desc-toggle" aria-expanded={showConfigDescription} aria-controls={configDescriptionId} onClick={() => setShowConfigDescription(value => !value)}>
+            <span>详细说明</span>
+            <ChevronDown size={12} className={showConfigDescription ? "is-open" : undefined} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {showConfigDescription && (
+        <p id={configDescriptionId} className="cd-config-desc-body">
+          应用配置前，CloudHub 会加密备份当前文件。应用后请退出并重新打开 Claude Desktop。编辑正在使用的供应商时，也会更新已应用的配置。
+        </p>
+      )}
     </div>
     {!nativeDesktop && <p className="claude-config-help" role="status">界面调试使用示例数据，保存和切换只在当前页面模拟。</p>}
-    <div className="claude-status-bar">
-      <div className="claude-config-source">
-        <span className={configFile?.status === "readable" ? "is-ok" : "is-muted"}>
-          <Server size={13} aria-hidden="true" />
-          配置文件 {configFile ? <code>{configFile.path}</code> : nativeDesktop ? "路径暂不可用" : "预览环境"}
-          {configFile && configFile.status !== "readable" && ` · ${configStatus[configFile.status]}`}
-        </span>
-      </div>
-      <span className="claude-status-bar-actions">
-        <button type="button" className="secondary" disabled={busy} onClick={() => {
-          setConfigOverview(true);
-          if (nativeDesktop) void run(() => perform({ type: "state" }));
-        }}>配置概览</button>
-        <button type="button" className="secondary" onClick={() => setDiagnosticsOpen(true)}><Activity size={13} aria-hidden="true" />连接诊断</button>
-        {configFile && <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => perform({ type: "open_config_directory" }))}>
-          <FolderOpen size={13} aria-hidden="true" />打开配置目录
-        </button>}
-      </span>
-    </div>
-    <div className="claude-config-help claude-config-description">
-      <span>应用连接模式后，Claude Desktop 会在重启时加载配置。</span>
-      <button type="button" aria-expanded={showConfigDescription} aria-controls={configDescriptionId} onClick={() => setShowConfigDescription(value => !value)}>
-        <ArrowDown size={12} aria-hidden="true" />详细说明
-      </button>
-      <p id={configDescriptionId} hidden={!showConfigDescription}>应用配置前，CloudHub 会加密备份当前文件。应用后请退出并重新打开 Claude Desktop。编辑正在使用的供应商时，也会更新已应用的配置。</p>
-    </div>
-    {viewingDifferentMode && <div className="claude-desktop-mode-notice">
+    {viewingDifferentMode && <div className="claude-desktop-mode-notice cd-mode-notice">
       <span role="status">正在查看「{nameOf(view)}」。{nativeDesktop ? "已应用的配置" : "已模拟的配置"}仍为「{nameOf(state.selection.mode)}」。</span>
       {view === "direct" && <button type="button" className="secondary" disabled={busy} onClick={() => startApply(official.id)}>
         <Plug size={14} aria-hidden="true" />切回官方直连
       </button>}
     </div>}
-    {nativeDesktop && state.selection.mode !== "direct" && !state.running && <div className="claude-recovery-banner" role="status">
-      <AlertTriangle className="claude-recovery-icon" size={16} aria-hidden="true" />
+    {nativeDesktop && state.selection.mode !== "direct" && !state.running && <div className="claude-recovery-banner cd-gateway-banner" role="status">
+      <span className="cd-gateway-banner-icon" aria-hidden="true"><AlertTriangle size={15} /></span>
       <div className="claude-recovery-copy">
         <strong>Claude Desktop 本机网关已停止</strong>
         <span>当前为「{nameOf(state.selection.mode)}」模式，网关未运行时 Claude Desktop 的请求无法转发。</span>
       </div>
-      <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => perform({ type: "resume" }))}>
-        <RotateCcw size={14} aria-hidden="true" />重新启动网关
+      <button type="button" className="cd-gateway-resume-btn" disabled={busy} onClick={() => void run(() => perform({ type: "resume" }))}>
+        <RotateCcw size={13} aria-hidden="true" />重新启动网关
       </button>
     </div>}
-    {notice && <p className="claude-config-help" role="status">{notice}</p>}
+    {notice && <p className="cd-inline-notice" role="status">{notice}</p>}
     {error && !pending && !importOptions && !remove && <p className="claude-error" role="alert">{error}</p>}
     {view !== "direct" && <>
       {routingUnavailable && <p className="claude-error" role="status">暂时无法读取本机网关状态，正在重试。</p>}
-      <ClaudeRoutingGraph desktop view={view} state={routeState} providers={routingProviders} onLocate={locateProvider}
+      <ClaudeRoutingGraph desktop defaultOpen={false} view={view} state={routeState} providers={routingProviders} onLocate={locateProvider}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenMapping={state.selection.mode === view && state.applied ? () => setConfigOverview(true) : undefined} />
       <ClaudeRoutingLiveFeed desktop view={view} state={routeState} providers={routingProviders} onLocate={locateProvider} onOpenUsage={() => setUsageOpen(true)} />
     </>}
-    <header className="claude-providers-head claude-list-toolbar">
-      <label className="claude-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="搜索供应商" placeholder="搜索供应商" value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <span className="claude-config-help" role="status">共 {shown.length} 项</span>
-      <div className="claude-providers-actions">
-        <SortSelectionControls label="Claude Desktop 供应商" keys={sortableIds} selected={emptySelection} sorting={sorting}
-          onSortingChange={setSorting} disabled={busy} showSelectAll={false} onToggleAll={() => {}} />
-        <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => perform({ type: "state" }))}><RotateCcw size={14} aria-hidden="true" />刷新</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void run(openImport)}><Download size={14} aria-hidden="true" />从 Claude Code 导入</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => setPresets(true)}><Plus size={14} aria-hidden="true" />添加供应商</button>
-      </div>
-    </header>
-    {shown.length ? <ul className="claude-provider-list">{shown.map(provider => {
-      const selected = state.applied && state.selection.mode === view && usesProvider(state.selection, provider.id);
-      const requirement = view === "direct" ? directRequirement(provider) : null;
-      return <li key={provider.id || "official"} data-claude-desktop-sort-id={provider.officialLogin ? undefined : provider.id}
-        ref={element => { if (element) providerRows.current.set(provider.id, element); else providerRows.current.delete(provider.id); }}
-        className={"claude-provider-item" + (selected ? " is-current" : "")}>
-        {sorting && !provider.officialLogin && <button type="button" className="claude-provider-drag-handle" aria-disabled={!canSort}
-          title="拖动排序，也可使用上、下方向键" aria-label={`调整 ${provider.name} 的顺序`}
-          onPointerDown={event => providerDrag.startDrag(event, provider.id)} onKeyDown={event => {
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-            event.preventDefault();
-            const index = sortableIds.indexOf(provider.id);
-            const target = sortableIds[index + (event.key === "ArrowUp" ? -1 : 1)];
-            if (target) moveProvider(provider.id, target);
-          }}><GripVertical size={16} aria-hidden="true" /></button>}
-        <div className="claude-provider-main">
-          <div className="claude-provider-title">
-            <ProviderBrandIcon
-              name={provider.name}
-              hints={[provider.websiteUrl, provider.baseUrl, ...(provider.modelCatalog?.map(m => m.model) ?? [])]}
-              fallback={provider.name.trim().slice(0, 1)}
-              className="is-small claude-provider-brand-logo"
-            />
-            <strong>{provider.name}</strong>
-            {provider.officialLogin && <span className="claude-tag is-fixed">官方登录</span>}
-            {selected && <span className="claude-tag is-current">{state.selection.members.includes(provider.id) ? "已加入聚合" : `已配置${nameOf(view)}`}</span>}
-            {view === "direct" && !selected && <span className={`claude-tag ${requirement ? "is-warning" : "is-configured"}`}>{requirement?.label ?? "可直连"}</span>}
+    <section className="cd-providers-section">
+      <header className="cd-providers-toolbar">
+        <div className="cd-providers-toolbar-left">
+          <div className="cd-search-box">
+            <Search size={14} aria-hidden="true" />
+            <input aria-label="搜索供应商" placeholder="搜索供应商名称或地址" value={query} onChange={e => setQuery(e.target.value)} />
+            {query && (
+              <button type="button" className="cd-search-clear" title="清空搜索" aria-label="清空搜索" onClick={() => setQuery("")}>
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
           </div>
-          <span className="claude-config-help">{provider.websiteUrl || provider.baseUrl || "使用 Claude Desktop 内置登录"}</span>
-          {requirement && <span className="claude-config-help">{requirement.reason}</span>}
+          <span className="cd-count-pill" role="status">共 {shown.length} 项</span>
         </div>
-        <div className="claude-provider-actions">
-          {requirement?.label === "需要路由" ? <button type="button" className="secondary" onClick={() => setView("route")}>查看路由</button>
-          : <button type="button" className="secondary" disabled={busy || Boolean(requirement)} onClick={() => startApply(provider.id)}>
-            {view === "direct" && <Plug size={14} aria-hidden="true" />}
-            {provider.officialLogin ? "恢复官方登录" : view === "direct" ? "应用直连" : view === "route" ? "启用路由" : "设置聚合"}
-          </button>}
-          {!provider.officialLogin && <>
-            <button type="button" className="secondary claude-icon-button" aria-label={`编辑 ${provider.name}`} title="编辑" disabled={busy} onClick={() => setEditing(provider)}><Pencil size={14} aria-hidden="true" /></button>
-            <button type="button" className="secondary claude-icon-button" aria-label={`删除 ${provider.name}`} title="删除" disabled={busy} onClick={() => { setError(""); setRemove(provider); }}><Trash2 size={14} aria-hidden="true" /></button>
-          </>}
+        <div className="cd-providers-actions">
+          <SortSelectionControls label="Claude Desktop 供应商" keys={sortableIds} selected={emptySelection} sorting={sorting}
+            onSortingChange={setSorting} disabled={busy} showSelectAll={false} onToggleAll={() => {}} />
+          <button type="button" className="cd-tool-btn" disabled={busy} onClick={() => void run(() => perform({ type: "state" }))}><RotateCcw size={13} aria-hidden="true" />刷新</button>
+          <button type="button" className="cd-tool-btn" disabled={busy} onClick={() => void run(openImport)}><Download size={13} aria-hidden="true" />从 Claude Code 导入</button>
+          <button type="button" className="cd-add-btn" disabled={busy} onClick={() => setPresets(true)}><Plus size={14} aria-hidden="true" />添加供应商</button>
         </div>
-      </li>;
-    })}</ul> : <p className="claude-empty-line">{busy ? "正在读取供应商…" : keyword ? "没有符合条件的供应商" : "请添加或导入供应商"}</p>}
+      </header>
+      {shown.length ? <ul className="cd-provider-list">{shown.map(provider => {
+        const selected = state.applied && state.selection.mode === view && usesProvider(state.selection, provider.id);
+        const requirement = view === "direct" ? directRequirement(provider) : null;
+        const modelCount = provider.officialLogin ? 0 : modelsOf(provider).length;
+        return <li key={provider.id || "official"} data-claude-desktop-sort-id={provider.officialLogin ? undefined : provider.id}
+          ref={element => { if (element) providerRows.current.set(provider.id, element); else providerRows.current.delete(provider.id); }}
+          className={`cd-provider-row${selected ? " is-current" : ""}`}>
+          {sorting && !provider.officialLogin && <button type="button" className="claude-provider-drag-handle" aria-disabled={!canSort}
+            title="拖动排序，也可使用上、下方向键" aria-label={`调整 ${provider.name} 的顺序`}
+            onPointerDown={event => providerDrag.startDrag(event, provider.id)} onKeyDown={event => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              const index = sortableIds.indexOf(provider.id);
+              const target = sortableIds[index + (event.key === "ArrowUp" ? -1 : 1)];
+              if (target) moveProvider(provider.id, target);
+            }}><GripVertical size={16} aria-hidden="true" /></button>}
+          <ProviderBrandIcon
+            name={provider.name}
+            hints={[provider.websiteUrl, provider.baseUrl, ...(provider.modelCatalog?.map(m => m.model) ?? [])]}
+            fallback={provider.name.trim().slice(0, 1)}
+            className="is-small cd-provider-logo"
+          />
+          <div className="cd-provider-main">
+            <div className="cd-provider-name-row">
+              <strong title={provider.name}>{provider.name}</strong>
+              {provider.officialLogin && <span className="cd-tag is-fixed">官方登录</span>}
+              {selected && <span className="cd-tag is-current">{state.selection.members.includes(provider.id) ? "已加入聚合" : `已配置${nameOf(view)}`}</span>}
+              {view === "direct" && !selected && <span className={`cd-tag ${requirement ? "is-warning" : "is-configured"}`}>{requirement?.label ?? "可直连"}</span>}
+            </div>
+            <div className="cd-provider-subline">
+              <span className="cd-provider-url" title={provider.websiteUrl || provider.baseUrl || "使用 Claude Desktop 内置登录"}>{provider.websiteUrl || provider.baseUrl || "使用 Claude Desktop 内置登录"}</span>
+              {requirement && <span className="cd-provider-requirement-inline">· {requirement.reason}</span>}
+            </div>
+          </div>
+          {!provider.officialLogin && (
+            <div className="cd-provider-meta">
+              <span className={`cd-meta-pill${provider.keyConfigured ? " is-ok" : " is-warn"}`}>
+                <KeyRound size={11} aria-hidden="true" />
+                {provider.keyConfigured ? "已配置密钥" : "未配置密钥"}
+              </span>
+              <span className="cd-meta-pill">{modelCount > 0 ? `${modelCount} 个模型` : "未配置模型"}</span>
+            </div>
+          )}
+          <div className="cd-provider-actions">
+            {requirement?.label === "需要路由" ? <button type="button" className="cd-apply-btn" onClick={() => setView("route")}>去路由启用</button>
+            : <button type="button" className={`cd-apply-btn${selected ? " is-active" : ""}`} disabled={busy || Boolean(requirement)} onClick={() => startApply(provider.id)}>
+              {view === "direct" && <Plug size={13} aria-hidden="true" />}
+              {provider.officialLogin ? "恢复官方登录" : view === "direct" ? "应用直连" : view === "route" ? "启用路由" : "设置聚合"}
+            </button>}
+            {!provider.officialLogin && <>
+              <button type="button" className="cd-icon-btn" aria-label={`编辑 ${provider.name}`} title="编辑" disabled={busy} onClick={() => setEditing(provider)}><Pencil size={13} aria-hidden="true" /></button>
+              <button type="button" className="cd-icon-btn is-danger" aria-label={`删除 ${provider.name}`} title="删除" disabled={busy} onClick={() => { setError(""); setRemove(provider); }}><Trash2 size={13} aria-hidden="true" /></button>
+            </>}
+          </div>
+        </li>;
+      })}</ul> : <p className="claude-empty-line">{busy ? "正在读取供应商…" : keyword ? "没有符合条件的供应商" : "请添加或导入供应商"}</p>}
+    </section>
     {configOverview && <SharedDialog sizeStorageKey="claude-desktop-config-overview" title="Claude Desktop 配置概览" onClose={() => setConfigOverview(false)}
       footer={<button type="button" className="secondary" onClick={() => setConfigOverview(false)}>关闭</button>}>
       <p>{nativeDesktop ? "CloudHub 配置" : "预览配置"}：{state.applied ? `${nameOf(state.selection.mode)} · ${activeName}` : "尚未应用"}</p>

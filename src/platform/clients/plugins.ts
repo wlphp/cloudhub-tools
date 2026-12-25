@@ -11,6 +11,12 @@ export interface WechatLaunchResult {
   requested: number;
   started: number;
   failed: number;
+  autoClicked: number;
+}
+
+export interface WechatAutoClickResult {
+  windowsChecked: number;
+  clicked: number;
 }
 
 export interface WechatSession {
@@ -222,10 +228,11 @@ export const pluginsClient = {
   wechatSessions: () => nativeOnly<WechatSession[]>("wechat_sessions_list"),
   selectWechatData: () => nativeOnly<string | null>("wechat_sessions_select"),
   captureWechatSession: (dataPath: string, label: string, path: string) => nativeOnly<WechatSession>("wechat_sessions_capture", { dataPath, label, path }),
-  launchWechatSession: (id: string, path: string, quickIntervalMs?: number) => nativeOnly<void>("wechat_sessions_launch", { id, path, ...(quickIntervalMs === undefined ? {} : { quickIntervalMs }) }),
+  launchWechatSession: (id: string, path: string, quickIntervalMs?: number, autoClickLogin?: boolean) => nativeOnly<WechatAutoClickResult>("wechat_sessions_launch", { id, path, ...(quickIntervalMs === undefined ? {} : { quickIntervalMs }), ...(autoClickLogin === undefined ? {} : { autoClickLogin }) }),
+  clickWechatLoginButtons: (waitMs?: number, expectedCount?: number) => nativeOnly<WechatAutoClickResult>("wechat_sessions_click_login", { ...(waitMs === undefined ? {} : { waitMs }), ...(expectedCount === undefined ? {} : { expectedCount }) }),
   restoreWechatBackup: (id: string) => nativeOnly<void>("wechat_sessions_restore", { id }),
   wechatStatus: () => nativeOnly<WechatPluginStatus>("wechat_plugin_status"),
   selectWechat: () => nativeOnly<string | null>("wechat_plugin_select"),
-  launchWechat: (path: string, count: number) => nativeOnly<WechatLaunchResult>("wechat_plugin_launch", { path, count }),
+  launchWechat: (path: string, count: number, autoClickLogin?: boolean) => nativeOnly<WechatLaunchResult>("wechat_plugin_launch", { path, count, ...(autoClickLogin === undefined ? {} : { autoClickLogin }) }),
   createDesktopShortcut: (pluginId: string, appName: string) => nativeOnly<string>("desktop_shortcut_create", { pluginId, appName }),
 };

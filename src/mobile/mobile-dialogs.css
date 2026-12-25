@@ -64,13 +64,13 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog {
   background: transparent !important;
   box-shadow: none !important;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog > .modal-head {
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog > .modal-head {
   position: absolute !important;
   z-index: 4;
-  inset: 0;
+  inset: 0 !important;
   display: block;
-  min-height: 0;
-  padding: 0;
+  min-height: 0 !important;
+  padding: 0 !important;
   overflow: visible;
   border: 0 !important;
   background: transparent !important;
@@ -88,53 +88,53 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog .
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions {
   position: absolute;
-  top: calc(100% + 20px);
-  left: 50%;
-  right: auto;
-  z-index: 2;
+  top: 44px;
+  right: 14px;
+  left: auto;
+  z-index: 5;
   margin: 0;
-  transform: translateX(-50%);
+  transform: none;
   pointer-events: auto;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px !important;
-  min-width: 44px !important;
-  height: 44px !important;
-  min-height: 44px !important;
+  width: 30px !important;
+  min-width: 30px !important;
+  height: 30px !important;
+  min-height: 30px !important;
   padding: 0 !important;
-  border: 1px solid #ffffff45 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
   border-radius: 50% !important;
-  background: #1917228c !important;
-  color: #ffffffeb !important;
-  box-shadow: 0 8px 24px #0004, inset 0 1px 0 #ffffff1f !important;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close:hover {
-  border-color: #ffffff70 !important;
-  background: #232030b8 !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  background: rgba(255, 255, 255, 0.16) !important;
   color: #fff !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close:active {
-  transform: scale(0.95);
+  background: rgba(255, 255, 255, 0.22) !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close:focus-visible {
   outline: 2px solid #fff;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close svg {
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   flex: none;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog > .modal-body {
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog > .modal-body {
   flex: 0 0 auto;
   max-height: none !important;
-  padding: 0;
+  padding: 0 !important;
   overflow: visible !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card {
@@ -151,21 +151,15 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card {
   overflow: visible;
   border: 1px solid #ffffff1a;
   border-radius: 22px;
-  background: linear-gradient(135deg, #211f2b 0%, #302d46 70%, #4a4238 100%);
+  background:
+    radial-gradient(circle at 86% 96%, #d7a94c38 0%, #d7a94c00 56%),
+    linear-gradient(135deg, #211f2b 0%, #302d46 70%, #4a4238 100%);
   color: #fff;
   text-align: center;
   box-shadow: 0 24px 70px #07070c80, inset 0 1px 0 #ffffff1a;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card::after {
-  position: absolute;
-  right: -78px;
-  bottom: -116px;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #d7a94c55 0%, #d7a94c00 72%);
-  content: "";
-  pointer-events: none;
+  display: none;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-avatar {
   position: absolute;
@@ -373,58 +367,54 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.certifica
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog button:disabled { cursor: default; opacity: .5; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog button:active:not(:disabled) { filter: brightness(.94); transform: scale(.965); }
 
-/* 全局手机端按钮交互与保存动画：覆盖页面与所有弹层操作按钮，不改动布局与手势监听。 */
+/* 全局手机端按钮交互与保存动画：绝不覆盖按钮原有 background-image，确保渐变/实心/浅底按钮均不变白。 */
 @keyframes mobile-btn-tap-pop {
-  0% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--mobile-accent) 26%, transparent); }
-  32% { transform: scale(.96); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mobile-accent) 18%, transparent); }
-  70% { transform: scale(1.012); box-shadow: 0 0 0 6px color-mix(in srgb, var(--mobile-accent) 0%, transparent); }
+  0% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--mobile-accent) 28%, transparent); }
+  36% { transform: scale(.96); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mobile-accent) 18%, transparent); }
+  74% { transform: scale(1.008); box-shadow: 0 0 0 5px color-mix(in srgb, var(--mobile-accent) 0%, transparent); }
   100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
 }
-@keyframes mobile-btn-tap-sheen {
-  0% { background-position: 170% 0; }
-  100% { background-position: -90% 0; }
+@keyframes mobile-surface-tap-flash {
+  0% { transform: scale(1); filter: brightness(1); }
+  35% { transform: scale(.985); filter: brightness(.95); }
+  100% { transform: scale(1); filter: brightness(1); }
 }
-@keyframes mobile-btn-saving-shimmer {
-  0% { background-position: 200% 0; opacity: .88; }
-  50% { opacity: .7; }
-  100% { background-position: -120% 0; opacity: .88; }
+@keyframes mobile-btn-saving-pulse {
+  0%, 100% { opacity: .88; }
+  50% { opacity: .72; }
 }
 @keyframes mobile-btn-saved-pop {
   0% { transform: scale(1); }
-  35% { transform: scale(.96); }
-  72% { transform: scale(1.028); }
+  35% { transform: scale(.97); }
+  72% { transform: scale(1.018); }
   100% { transform: scale(1); }
 }
-body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) :is(button.primary, button.secondary, button.danger, .modal-actions > button, .app-confirm-actions > button, .mobile-member-submit, .notes-card-actions > button, .mobile-server-actions > button) {
-  transition: transform .16s cubic-bezier(.22, .8, .3, 1), filter .14s ease, background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, opacity .16s ease;
+body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(button, [role="button"], summary):not([data-sort-handle]):not(.list-sort-handle):not([data-no-tap-feedback]) {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .13s cubic-bezier(.22, .8, .3, 1), filter .13s ease, background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, opacity .15s ease;
 }
-body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) :is(button.primary, button.secondary, button.danger, .modal-actions > button, .app-confirm-actions > button, .mobile-member-submit, .notes-card-actions > button, .mobile-server-actions > button):active:not(:disabled) {
-  transform: scale(.965);
-  filter: brightness(.95);
+body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(button, [role="button"], summary):not(:disabled):not([aria-disabled="true"]):not([data-sort-handle]):not(.list-sort-handle):not([data-no-tap-feedback]):is(:active, [data-mobile-pressing="true"]) {
+  transform: scale(.965) !important;
+  filter: brightness(.93) !important;
 }
-body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) :is(button.primary, button.secondary, button.danger, .modal-actions > button, .app-confirm-actions > button, .mobile-member-submit, .notes-card-actions > button, .mobile-server-actions > button)[data-mobile-tap="true"] {
-  background-image: linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--mobile-accent) 16%, transparent) 50%, transparent 78%) !important;
-  background-size: 220% 100% !important;
-  background-repeat: no-repeat !important;
-  animation: mobile-btn-tap-pop 360ms cubic-bezier(.22, .8, .3, 1), mobile-btn-tap-sheen 380ms ease-out;
+body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(summary, .mobile-more-feature, .mobile-settings-group > button, .mobile-profile-header-main, .mobile-account-product, .mobile-domain-resource-card, .home-stat-grid > button, .home-bars button):not(:disabled):is(:active, [data-mobile-pressing="true"]) {
+  transform: scale(.985) !important;
+  filter: brightness(.96) !important;
 }
-body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button.primary[data-mobile-tap="true"] {
-  background-image: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, .36) 50%, transparent 80%) !important;
+body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(button, [role="button"])[data-mobile-tap="true"] {
+  animation: mobile-btn-tap-pop 300ms cubic-bezier(.22, .8, .3, 1);
+}
+body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(button, [role="button"], summary)[data-mobile-surface-tap="true"] {
+  animation: mobile-surface-tap-flash 220ms cubic-bezier(.22, .8, .3, 1);
 }
 body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button:is([data-mobile-saving="true"], [aria-busy="true"]) {
-  background-image: linear-gradient(110deg, transparent 18%, color-mix(in srgb, var(--mobile-accent) 22%, transparent) 50%, transparent 82%) !important;
-  background-size: 240% 100% !important;
-  background-repeat: no-repeat !important;
-  animation: mobile-btn-saving-shimmer 1.15s linear infinite;
-}
-body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button.primary:is([data-mobile-saving="true"], [aria-busy="true"]) {
-  background-image: linear-gradient(110deg, transparent 18%, rgba(255, 255, 255, .38) 50%, transparent 82%) !important;
+  animation: mobile-btn-saving-pulse 1.15s ease-in-out infinite;
 }
 body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button:is(.notes-save-done, .is-saved, [data-mobile-saved="true"]) {
-  animation: mobile-btn-saved-pop 320ms cubic-bezier(.22, .8, .3, 1);
+  animation: mobile-btn-saved-pop 300ms cubic-bezier(.22, .8, .3, 1);
 }
 @media (prefers-reduced-motion: reduce) {
-  body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button {
+  body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(button, [role="button"], summary) {
     animation: none !important;
     transition: none !important;
   }

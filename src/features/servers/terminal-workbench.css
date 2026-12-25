@@ -1,0 +1,996 @@
+/* 终端管理工作台视觉重构（对齐 JetBrains IDE 紧凑运维台风格） */
+
+.ide-theme .terminal-workbench {
+  border: 1px solid var(--jb-border) !important;
+  border-radius: 6px !important;
+  background: var(--jb-bg) !important;
+  overflow: hidden;
+}
+
+/* ===== 左侧主机侧边栏：6 层瘦身为 3 层紧凑工作区 ===== */
+.ide-theme .terminal-host-sidebar {
+  display: flex;
+  flex-direction: column;
+  padding-left: 0 !important;
+  background: var(--jb-sidebar) !important;
+  border-right: 1px solid var(--jb-border) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0 !important;
+  padding: 9px 10px !important;
+  border-bottom: 1px solid var(--jb-border);
+  background: var(--jb-surface) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 26px;
+  color: var(--jb-text);
+  font-size: 13px;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-heading svg {
+  width: 15px;
+  height: 15px;
+  color: var(--jb-accent-strong);
+  flex: 0 0 auto;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-heading strong {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-heading span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--jb-border);
+  border-radius: 999px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-sidebar-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-sidebar-switch:hover,
+.ide-theme .terminal-host-sidebar .terminal-sidebar-switch[aria-pressed="true"] {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-header-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--jb-accent);
+  border-radius: 4px;
+  background: var(--jb-accent);
+  color: #fff;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-header-add:hover {
+  filter: brightness(1.08);
+}
+
+/* 搜索 + 分组工具条合并区 */
+.ide-theme .terminal-host-sidebar .terminal-sidebar-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px 9px;
+  border-bottom: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+}
+
+/* 单层外框搜索框 */
+.ide-theme .terminal-host-sidebar .terminal-search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-input);
+  color: var(--jb-muted);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-search-box:focus-within {
+  border-color: var(--jb-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--jb-accent) 18%, transparent);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-search-box input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: pointer;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-search-clear:hover {
+  background: var(--jb-surface-3);
+  color: var(--jb-text);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-sidebar-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-sidebar-controls select {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 20px 0 7px !important;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-size: 11.5px;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-mini-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-mini-icon-btn input[type="file"] {
+  display: none;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-mini-icon-btn:hover:not(:disabled),
+.ide-theme .terminal-host-sidebar .terminal-mini-icon-btn.is-active {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-mini-icon-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-sort-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 36%, var(--jb-border));
+  border-radius: 4px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+  font-size: 11px;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-sort-banner button {
+  padding: 1px 6px;
+  border: 1px solid var(--jb-accent);
+  border-radius: 3px;
+  background: var(--jb-accent);
+  color: #fff;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+/* 左侧分组与主机双行卡片 */
+.ide-theme .terminal-host-sidebar .terminal-host-tree {
+  padding: 6px 8px 12px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-group {
+  margin-top: 6px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-group:first-child {
+  margin-top: 0 !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-group-head {
+  min-height: 26px !important;
+  padding: 0 4px !important;
+  border-radius: 4px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-group-toggle {
+  height: 26px !important;
+  gap: 5px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-group-toggle strong {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: var(--jb-muted) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-group-toggle span {
+  min-width: 18px;
+  width: auto !important;
+  height: 17px !important;
+  padding: 0 5px;
+  border-radius: 999px !important;
+  font-size: 10px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 48px !important;
+  margin: 2px 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: 5px !important;
+  background: transparent !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card:hover {
+  border-color: var(--jb-border) !important;
+  background: var(--jb-surface) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card.active {
+  border-color: color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border)) !important;
+  background: color-mix(in srgb, var(--jb-accent) 7%, var(--jb-surface)) !important;
+  box-shadow: inset 2.5px 0 0 var(--jb-accent) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-main {
+  display: flex !important;
+  align-items: center !important;
+  gap: 11px !important;
+  min-height: 46px !important;
+  padding: 6px 6px 6px 7px !important;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-platform {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 32px !important;
+  width: 32px !important;
+  height: 32px !important;
+  column-gap: 0 !important;
+  overflow: visible !important;
+  border: 1px solid var(--jb-border) !important;
+  border-radius: 7px !important;
+  background: var(--jb-surface) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-platform > svg {
+  width: 18px !important;
+  height: 18px !important;
+  flex: 0 0 auto !important;
+  display: block;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-platform > .terminal-host-cloud {
+  position: absolute !important;
+  right: -4px !important;
+  bottom: -4px !important;
+  left: auto !important;
+  top: auto !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  padding: 0 !important;
+  border: 1.5px solid var(--jb-surface) !important;
+  border-radius: 5px !important;
+  background: var(--jb-surface) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  font-size: 9px !important;
+  line-height: 1 !important;
+  overflow: hidden;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-platform > .terminal-host-cloud svg {
+  width: 11px !important;
+  height: 11px !important;
+  flex: 0 0 auto !important;
+  display: block;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-platform > i {
+  position: absolute !important;
+  top: -3px !important;
+  right: -3px !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: 8px !important;
+  height: 8px !important;
+  border: 1.5px solid var(--jb-surface) !important;
+  border-radius: 50% !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-copy {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 2px !important;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-copy strong {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-text);
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1.3;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-subline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-muted) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px !important;
+  line-height: 1.25;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proto {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--jb-surface-2);
+  color: var(--jb-subtle);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 14px;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-actions {
+  padding-right: 4px !important;
+  opacity: 0.42;
+  transition: opacity 0.14s ease;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card:hover .terminal-host-card-actions,
+.ide-theme .terminal-host-sidebar .terminal-host-card.active .terminal-host-card-actions,
+.ide-theme .terminal-host-sidebar .terminal-host-card:focus-within .terminal-host-card-actions {
+  opacity: 1;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-actions > button {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 4px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-actions > button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ===== 顶部会话栏 ===== */
+.ide-theme .terminal-stage .terminal-session-header {
+  min-height: 36px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--jb-border);
+  background: var(--jb-surface) !important;
+}
+
+.ide-theme .terminal-stage .terminal-tabs {
+  background: transparent !important;
+  border-bottom: 0 !important;
+}
+
+/* ===== 右侧空状态：终端快速启动工作台（Launchpad） ===== */
+.ide-theme .terminal-stage-empty.terminal-launchpad {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 32px !important;
+  overflow: auto;
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--jb-border-strong) 45%, transparent) 1px, transparent 0) 0 0 / 20px 20px,
+    var(--jb-bg) !important;
+}
+
+.ide-theme .terminal-launchpad-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(820px, 100%);
+  text-align: left;
+}
+
+.ide-theme .terminal-launchpad-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.ide-theme .terminal-launchpad-hero-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.ide-theme .terminal-launchpad-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 34%, var(--jb-border));
+  border-radius: 10px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.ide-theme .terminal-launchpad-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ide-theme .terminal-launchpad-copy h1 {
+  margin: 0 !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  color: var(--jb-text) !important;
+  line-height: 1.3;
+}
+
+.ide-theme .terminal-launchpad-copy p {
+  margin: 0 !important;
+  max-width: none !important;
+  font-size: 12px !important;
+  color: var(--jb-muted) !important;
+  line-height: 1.5 !important;
+}
+
+.ide-theme .terminal-launchpad-hero-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ide-theme .terminal-launchpad-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--jb-accent);
+  border-radius: 5px;
+  background: var(--jb-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+}
+
+.ide-theme .terminal-launchpad-primary-btn:hover {
+  filter: brightness(1.06);
+}
+
+.ide-theme .terminal-launchpad-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 5px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.ide-theme .terminal-launchpad-secondary-btn:hover {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+/* 快速连接主机网格 */
+.ide-theme .terminal-launchpad-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ide-theme .terminal-launchpad-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.ide-theme .terminal-launchpad-section-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--jb-text);
+}
+
+.ide-theme .terminal-launchpad-section-head span {
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+
+.ide-theme .terminal-launch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: 10px;
+}
+
+.ide-theme .terminal-launch-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ide-theme .terminal-launch-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 55%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 4%, var(--jb-surface));
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+}
+
+.ide-theme .terminal-launch-card:disabled:not(.is-connecting) {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.ide-theme .terminal-launch-card.is-connecting {
+  border-color: var(--jb-accent);
+  background: color-mix(in srgb, var(--jb-accent) 6%, var(--jb-surface));
+  cursor: progress;
+}
+
+.ide-theme .terminal-launch-card-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+}
+
+.ide-theme .terminal-launch-card-icon i {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--jb-surface);
+  background: var(--jb-subtle);
+}
+
+.ide-theme .terminal-launch-card-icon i.online {
+  background: #35ca77;
+}
+
+.ide-theme .terminal-launch-card-icon i.offline {
+  background: #e56b73;
+}
+
+.ide-theme .terminal-launch-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ide-theme .terminal-launch-card-body strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ide-theme .terminal-launch-card-body code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--jb-muted) !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.ide-theme .terminal-launch-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.ide-theme .terminal-launch-tag {
+  display: inline-block;
+  height: 18px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ide-theme .terminal-launch-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-weight: 500;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.ide-theme .terminal-launch-card:hover:not(:disabled) .terminal-launch-go,
+.ide-theme .terminal-launch-go.is-busy {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #fff;
+}
+
+/* 底部能力提示行 */
+.ide-theme .terminal-launchpad-hints {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ide-theme .terminal-launchpad-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+}
+
+.ide-theme .terminal-launchpad-hint svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--jb-accent-strong);
+}
+
+.ide-theme .terminal-launchpad-hint strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--jb-text);
+  margin-bottom: 2px;
+}
+
+.ide-theme .terminal-launchpad-hint span {
+  display: block;
+  font-size: 11px;
+  color: var(--jb-muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 760px) {
+  .ide-theme .terminal-launchpad-hints {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== 终端管理 SSH 出站代理徽标与快捷切换 ===== */
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 78px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 14px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-pill > svg {
+  flex: 0 0 auto;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-pill.is-proxy {
+  background: color-mix(in srgb, var(--jb-accent) 12%, var(--jb-surface-2));
+  color: var(--jb-accent-strong);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-pill.is-direct {
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-pill.is-missing {
+  background: color-mix(in srgb, var(--jb-red, #dc2626) 12%, var(--jb-surface-2));
+  color: var(--jb-red, #dc2626);
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-card-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 1px !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-trigger {
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: var(--jb-muted) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-trigger:hover {
+  background: var(--jb-surface-2) !important;
+  color: var(--jb-text) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-trigger.is-proxy {
+  color: var(--jb-accent-strong) !important;
+}
+
+.ide-theme .terminal-host-sidebar .terminal-host-proxy-trigger.is-missing {
+  color: var(--jb-red, #dc2626) !important;
+}
+
+.ide-theme .terminal-launch-proxy-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.ide-theme .terminal-launch-proxy-badge {
+  appearance: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 86px !important;
+  height: 18px !important;
+  min-height: 18px !important;
+  padding: 0 6px !important;
+  margin: 0 !important;
+  border: 1px solid var(--jb-border-strong) !important;
+  border-radius: 3px !important;
+  background: var(--jb-surface-2) !important;
+  color: var(--jb-muted) !important;
+  font-size: 10px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+  flex-shrink: 0 !important;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.ide-theme .terminal-launch-proxy-badge > svg {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+}
+
+.ide-theme .terminal-launch-proxy-badge > span {
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ide-theme .terminal-launch-proxy-badge:hover:not(:disabled) {
+  border-color: var(--jb-accent) !important;
+  color: var(--jb-accent-strong) !important;
+}
+
+.ide-theme .terminal-launch-proxy-badge.is-default {
+  border-style: dashed !important;
+  border-color: var(--jb-border-strong) !important;
+  background: transparent !important;
+  color: var(--jb-subtle) !important;
+}
+
+.ide-theme .terminal-launch-proxy-badge.is-direct {
+  border-color: var(--jb-border) !important;
+  background: transparent !important;
+  color: var(--jb-subtle) !important;
+}
+
+.ide-theme .terminal-launch-proxy-badge.is-proxy {
+  border-color: color-mix(in srgb, var(--jb-accent) 36%, var(--jb-border)) !important;
+  background: color-mix(in srgb, var(--jb-accent) 12%, transparent) !important;
+  color: var(--jb-accent-strong) !important;
+}
+
+.ide-theme .terminal-launch-proxy-badge.is-missing {
+  border-color: color-mix(in srgb, var(--jb-red, #ef7070) 35%, var(--jb-border)) !important;
+  background: color-mix(in srgb, var(--jb-red, #ef7070) 12%, transparent) !important;
+  color: var(--jb-red, #ef7070) !important;
+}
+
+.ide-theme .terminal-launch-card:hover:not(.is-connecting) {
+  border-color: color-mix(in srgb, var(--jb-accent) 55%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 4%, var(--jb-surface));
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+}
+
+.ide-theme .terminal-launch-card:hover:not(.is-connecting) .terminal-launch-go {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #fff;
+}

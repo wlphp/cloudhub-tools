@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, Copy, Download, Globe, Info, Network, Plus, RefreshCw, Search, Server, Terminal, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CheckCircle2, ChevronDown, Copy, Download, Globe, Info, Loader2, Network, Pencil, Plus, RefreshCw, Search, Server, Shield, ShieldAlert, ShieldCheck, SlidersHorizontal, Terminal, Trash2, Upload } from "lucide-react";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { HelpTooltip } from "../../shared/HelpTooltip";
 import { platformErrorMessage } from "../../platform/api";
 import { resourcesClient } from "../../platform/clients";
 import { ipLocationClient } from "../../platform/clients/ip-location";
 import type { Account } from "../../shared/types";
+import {
+  analyzeQuickPortAccess,
+  buildManagedRuleDescription,
+  ensureManagedRuleDescription,
+  getQuickAllowSceneMeta,
+  isCloudHubManagedRule,
+  type QuickAllowScene,
+} from "../panels/panelSecurity";
 import { IpLocation } from "./IpLocation";
 import {
   buildTargetHostFromPayload,
@@ -365,6 +373,12 @@ function RuleEditor({ initial, copying, editing, adapter, busy, error, egressIpv
   </SharedDialog>;
 }
 
+export type QuickPortAllowConfig = {
+  scene?: QuickAllowScene;
+  targetName: string;
+  defaultPort: number | null;
+};
+
 export function SecurityGroupManager({
   account,
   regionId,
@@ -372,6 +386,7 @@ export function SecurityGroupManager({
   resourceKey,
   targetHosts = [],
   targetHostsByGroup,
+  portQuickAllow,
   onClose,
   onConfirm,
   onNotice,
@@ -382,6 +397,7 @@ export function SecurityGroupManager({
   resourceKey: string;
   targetHosts?: SecurityTestTargetHost[];
   targetHostsByGroup?: Record<string, SecurityTestTargetHost[]>;
+  portQuickAllow?: QuickPortAllowConfig;
   onClose: () => void;
   onConfirm: (message: string) => Promise<boolean>;
   onNotice: (message: string) => void;
@@ -406,8 +422,39 @@ export function SecurityGroupManager({
   const [vpcCidrPresets, setVpcCidrPresets] = useState<VpcCidrPreset[]>([]);
   const [fallbackHostsByGroup, setFallbackHostsByGroup] = useState<Record<string, SecurityTestTargetHost[]>>({});
   const [showAllBoundIps, setShowAllBoundIps] = useState(false);
+  const quickScene: QuickAllowScene = portQuickAllow?.scene ?? "baota";
+  const quickMeta = getQuickAllowSceneMeta(quickScene);
+  const [quickPortText, setQuickPortText] = useState(() =>
+    portQuickAllow?.defaultPort ? String(portQuickAllow.defaultPort) : String(quickMeta.fallbackPort),
+  );
+  const [quickDescTouched, setQuickDescTouched] = useState(false);
+  const [quickDescText, setQuickDescText] = useState(() =>
+    buildManagedRuleDescription(quickScene, portQuickAllow?.defaultPort || quickMeta.fallbackPort, portQuickAllow?.targetName),
+  );
+  const [quickCustomizeOpen, setQuickCustomizeOpen] = useState(false);
   const egressRef = useRef({ v4: egressIpv4, v6: egressIpv6 });
   egressRef.current = { v4: egressIpv4, v6: egressIpv6 };
+  useEffect(() => {
+    if (!portQuickAllow) return;
+    const meta = getQuickAllowSceneMeta(portQuickAllow.scene ?? "baota");
+    const port = portQuickAllow.defaultPort || meta.fallbackPort;
+    setQuickPortText(String(port));
+    setQuickDescTouched(false);
+    setQuickDescText(buildManagedRuleDescription(meta.scene, port, portQuickAllow.targetName));
+    setQuickCustomizeOpen(false);
+  }, [portQuickAllow?.scene, portQuickAllow?.targetName, portQuickAllow?.defaultPort]);
+  const parsedQuickPort = useMemo(() => {
+    const num = Number(quickPortText.trim());
+    return Number.isInteger(num) && num >= 1 && num <= 65535 ? num : null;
+  }, [quickPortText]);
+  useEffect(() => {
+    if (!portQuickAllow || quickDescTouched || !parsedQuickPort) return;
+    setQuickDescText(buildManagedRuleDescription(quickScene, parsedQuickPort, portQuickAllow.targetName));
+  }, [portQuickAllow, quickScene, parsedQuickPort, quickDescTouched]);
+  const quickPortAnalysis = useMemo(
+    () => (portQuickAllow ? analyzeQuickPortAccess(snapshot.rules, parsedQuickPort, egressIpv4, quickScene) : null),
+    [portQuickAllow, snapshot.rules, parsedQuickPort, egressIpv4, quickScene],
+  );
   useEffect(() => {
     if (!account) { setVpcCidrPresets([]); setFallbackHostsByGroup({}); return; }
     let cancelled = false;
@@ -665,8 +712,97 @@ export function SecurityGroupManager({
     } catch (reason) { setError(platformErrorMessage(reason)); }
     finally { if (importInput.current) importInput.current.value = ""; }
   }
+  async function handleQuickPortAction(mode: "create" | "update", targetRule?: SecurityRule | null) {
+    if (!portQuickAllow || busy || loading || !snapshot.selected) return;
+    if (!parsedQuickPort) {
+      setError(`请输入有效的${quickMeta.portLabel}号（1-65535）`);
+      return;
+    }
+    if (!egressIpv4) {
+      void probeEgress();
+      return;
+    }
+    if (!canCreate) {
+      setError("当前安全组或安全列表为只读，无法新增或更新规则");
+      return;
+    }
+    const sourceCidr = `${egressIpv4}/32`;
+    const portsRange = `${parsedQuickPort}/${parsedQuickPort}`;
+    const baseDescription =
+      mode === "update" && targetRule && !quickDescTouched && targetRule.description?.trim()
+        ? targetRule.description.trim()
+        : quickDescText;
+    const finalDescription = ensureManagedRuleDescription(quickScene, baseDescription, parsedQuickPort, portQuickAllow.targetName);
+    const draft: RuleDraft = {
+      protocol: "tcp",
+      ports: portsRange,
+      source: sourceCidr,
+      description: finalDescription,
+      policy: "accept",
+      priority: targetRule?.priority || 1,
+    };
+
+    setBusy(true);
+    setError("");
+    try {
+      if (mode === "update" && targetRule) {
+        const canInPlaceUpdate = Boolean(
+          adapter.update &&
+            !adapter.descriptionOnlyEdit &&
+            !targetRule.readOnly &&
+            (!adapter.canEdit || adapter.canEdit(targetRule)),
+        );
+        const confirmText = canInPlaceUpdate
+          ? `确认将本软件添加的${quickMeta.shortLabel}放行规则更新为当前 IP？\n原规则：TCP ${displayPorts(targetRule.ports)} · ${targetRule.source || "—"}（${targetRule.description || "无备注"}）\n新规则：允许 TCP ${parsedQuickPort} · ${sourceCidr}\n备注：${finalDescription}\n${adapter.scope}`
+          : `当前云接口不支持原位修改来源 IP，将先新增新 IP 规则再删除旧规则：\n原规则：TCP ${displayPorts(targetRule.ports)} · ${targetRule.source || "—"}\n新规则：允许 TCP ${parsedQuickPort} · ${sourceCidr}\n备注：${finalDescription}\n${adapter.scope}`;
+        if (!(await onConfirm(confirmText))) return;
+
+        if (canInPlaceUpdate && adapter.update) {
+          await adapter.update(targetRule, draft, snapshot);
+          onNotice(`已将${quickMeta.portLabel} ${parsedQuickPort} 放行 IP 更新为 ${sourceCidr}`);
+          await reload(snapshot.selected, [draft], snapshot.rules);
+        } else {
+          await adapter.create(draft, snapshot);
+          let cleanupWarning = "";
+          if (!targetRule.readOnly) {
+            try {
+              const latestSnapshot = await adapter.load(snapshot.selected);
+              const refreshedOld = latestSnapshot.rules.find(
+                item =>
+                  item.key === targetRule.key ||
+                  (item.direction === "ingress" &&
+                    canonicalProtocol(item.protocol) === canonicalProtocol(targetRule.protocol) &&
+                    canonicalPorts(item.ports) === canonicalPorts(targetRule.ports) &&
+                    canonicalSource(item.source) === canonicalSource(targetRule.source) &&
+                    String(item.description || "").trim() === String(targetRule.description || "").trim()),
+              );
+              await adapter.remove(refreshedOld || targetRule, latestSnapshot);
+            } catch (cleanupErr) {
+              cleanupWarning = `（旧规则删除失败：${platformErrorMessage(cleanupErr)}，请手动清理）`;
+            }
+          }
+          onNotice(`已为当前 IP ${sourceCidr} 放行 TCP ${parsedQuickPort}${cleanupWarning}`);
+          await reload(snapshot.selected, [draft], snapshot.rules);
+        }
+        return;
+      }
+
+      const confirmText = `确认一键放行当前本机 IP 访问${quickMeta.portLabel}？\n规则：允许 TCP ${parsedQuickPort} ← ${sourceCidr}\n备注：${finalDescription}（后续可通过备注识别并一键更新 IP）\n${adapter.scope}`;
+      if (!(await onConfirm(confirmText))) return;
+      await adapter.create(draft, snapshot);
+      onNotice(`已放行当前 IP ${sourceCidr} 访问${quickMeta.portLabel} TCP ${parsedQuickPort}`);
+      await reload(snapshot.selected, [draft], snapshot.rules);
+    } catch (reason) {
+      const message = platformErrorMessage(reason);
+      setError(message);
+      if (isDuplicateRuleError(message)) await refreshAfterPartial();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <>
-    <SharedDialog sizeStorageKey="security-group-manager" title="安全组" eyebrow={adapter.label} className="security-group-manager" onClose={onClose} closeDisabled={busy} footer={<><span className="security-manager-total">共 {rows.length} 条{selected.length > 0 ? `，已选 ${selected.length} 条` : ""}</span><button type="button" className="secondary" onClick={onClose} disabled={busy}>关闭</button></>}>
+    <SharedDialog sizeStorageKey="security-group-manager" title={portQuickAllow ? `安全组 · ${portQuickAllow.targetName}` : "安全组"} eyebrow={adapter.label} className="security-group-manager" onClose={onClose} closeDisabled={busy} footer={<><span className="security-manager-total">共 {rows.length} 条{selected.length > 0 ? `，已选 ${selected.length} 条` : ""}</span><button type="button" className="secondary" onClick={onClose} disabled={busy}>关闭</button></>}>
       <div className="security-manager-group">
         <div className="security-manager-group-main">
           <label>安全组<select aria-label="安全组" value={snapshot.selected} disabled={busy || loading || snapshot.groups.length < 2} onChange={event => void reload(event.target.value)}>{snapshot.groups.length ? snapshot.groups.map(group => <option key={group.id} value={group.id}>{group.name}（{group.id}）</option>) : <option value="">{loading ? "正在读取安全组…" : error ? (isMissingInstanceError(error) ? "实例已不存在" : "安全组读取失败") : "暂无可用安全组"}</option>}</select></label>
@@ -674,6 +810,168 @@ export function SecurityGroupManager({
         </div>
         <EgressIpBar egressIpv4={egressIpv4} egressIpv6={egressIpv6} egressLoading={egressLoading} egressError={egressError} onRefreshEgress={() => void probeEgress()} onNotice={onNotice} />
       </div>
+      {portQuickAllow && quickPortAnalysis && (() => {
+        const currentManaged = quickPortAnalysis.managedCurrentIpRule;
+        const outdatedManaged = quickPortAnalysis.managedOutdatedRule;
+        const otherRules = quickPortAnalysis.otherCoveringRules;
+        const canEditManaged = Boolean(
+          currentManaged &&
+            adapter.update &&
+            !currentManaged.readOnly &&
+            (!adapter.canEdit || adapter.canEdit(currentManaged)),
+        );
+        const stateTone = loading
+          ? "is-loading"
+          : currentManaged
+            ? "is-ok"
+            : outdatedManaged
+              ? "is-outdated"
+              : otherRules.length > 0
+                ? "is-covered"
+                : "is-blocked";
+        return (
+          <section className={`security-baota-quickbar ${stateTone}`} aria-label={quickMeta.title}>
+            <div className="security-baota-quickbar-main">
+              <div className="security-baota-quickbar-info">
+                <div className="security-baota-quickbar-title">
+                  {currentManaged ? (
+                    <ShieldCheck size={15} className="is-ok" aria-hidden="true" />
+                  ) : outdatedManaged ? (
+                    <ShieldAlert size={15} className="is-warn" aria-hidden="true" />
+                  ) : (
+                    <Shield size={15} className="is-accent" aria-hidden="true" />
+                  )}
+                  <strong>{quickMeta.title}</strong>
+                  <span className="security-baota-pill">TCP {parsedQuickPort ?? "无效端口"}</span>
+                  <span className="security-baota-pill is-ip">
+                    {egressIpv4 ? `当前 IP：${egressIpv4}/32` : egressLoading ? "正在探测本机 IP…" : "本机 IP 未获取"}
+                  </span>
+                </div>
+                <p className="security-baota-quickbar-desc">
+                  {loading ? (
+                    "正在读取安全组规则并匹配本软件备注…"
+                  ) : !parsedQuickPort ? (
+                    `未能解析出有效${quickMeta.portLabel}，请点击右侧「端口与备注」手动指定。`
+                  ) : !egressIpv4 ? (
+                    "未检测到本机公网 IPv4，请先点击右侧「获取当前 IP」探测出口地址。"
+                  ) : currentManaged ? (
+                    <>
+                      <CheckCircle2 size={12} aria-hidden="true" />
+                      <span>
+                        当前 IP 已由本软件放行（来源 <code>{currentManaged.source}</code>，备注：<code>{currentManaged.description}</code>），支持随时修改。
+                      </span>
+                    </>
+                  ) : outdatedManaged ? (
+                    <span>
+                      已通过备注识别到本软件历史规则（旧来源 <code>{outdatedManaged.source || "—"}</code>，备注：<code>{outdatedManaged.description}</code>），当前本机 IP 已变更，可一键更新为 <code>{egressIpv4}/32</code>。
+                    </span>
+                  ) : otherRules.length > 0 ? (
+                    <span>
+                      已有其他规则放行此端口（来源 <code>{otherRules[0].source}</code>），暂未发现带 <code>{quickMeta.marker}</code> 备注的托管规则；可新增一条本机专属规则便于后续自动维护。
+                    </span>
+                  ) : (
+                    <span>
+                      当前安全组尚未放行本机 IP 访问{quickMeta.portLabel} <code>TCP {parsedQuickPort}</code>；一键开启将自动写入 <code>{quickMeta.marker}</code> 备注，后续换 IP 可直接识别更新。
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="security-baota-quickbar-actions">
+                {!egressIpv4 ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || egressLoading}
+                    onClick={() => void probeEgress()}
+                  >
+                    {egressLoading ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Globe size={13} aria-hidden="true" />}
+                    <span>{egressLoading ? "探测中…" : "获取当前 IP"}</span>
+                  </button>
+                ) : currentManaged ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || loading || !canEditManaged}
+                    title={canEditManaged ? `编辑本软件添加的这条${quickMeta.shortLabel}放行规则` : "当前云接口不支持编辑此规则"}
+                    onClick={() => { setError(""); setEditor({ initial: currentManaged, editing: true }); }}
+                  >
+                    <Pencil size={13} aria-hidden="true" />
+                    <span>修改此规则</span>
+                  </button>
+                ) : outdatedManaged ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || loading || !snapshot.selected || !parsedQuickPort || !canCreate}
+                    onClick={() => void handleQuickPortAction("update", outdatedManaged)}
+                  >
+                    {busy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
+                    <span>更新为当前 IP</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || loading || !snapshot.selected || !parsedQuickPort || !canCreate}
+                    onClick={() => void handleQuickPortAction("create")}
+                  >
+                    {busy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />}
+                    <span>{otherRules.length > 0 ? "新增本机专属放行" : "一键开启当前 IP 放行"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`secondary security-baota-tune-btn${quickCustomizeOpen ? " is-open" : ""}`}
+                  aria-expanded={quickCustomizeOpen}
+                  disabled={busy}
+                  onClick={() => setQuickCustomizeOpen(open => !open)}
+                >
+                  <SlidersHorizontal size={13} aria-hidden="true" />
+                  <span>端口与备注</span>
+                </button>
+              </div>
+            </div>
+            {quickCustomizeOpen && (
+              <div className="security-baota-quickbar-editor">
+                <label className="security-baota-field-port">
+                  <span>{quickMeta.portLabel}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={quickPortText}
+                    disabled={busy}
+                    onChange={event => setQuickPortText(event.target.value)}
+                    placeholder={String(quickMeta.fallbackPort)}
+                  />
+                </label>
+                <label className="security-baota-field-desc">
+                  <span>规则备注（保留 <code>{quickMeta.marker}</code> 便于后续识别更新）</span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={quickDescText}
+                    disabled={busy}
+                    onChange={event => { setQuickDescTouched(true); setQuickDescText(event.target.value); }}
+                    placeholder={buildManagedRuleDescription(quickScene, parsedQuickPort || quickMeta.fallbackPort, portQuickAllow.targetName)}
+                  />
+                </label>
+                {currentManaged && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || loading || !parsedQuickPort || !canCreate}
+                    title="按上述端口与备注更新这条托管规则"
+                    onClick={() => void handleQuickPortAction("update", currentManaged)}
+                  >
+                    保存修改
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
       <div className="security-direction-bar">
         <div className="security-direction-tabs" role="tablist" aria-label="规则方向">{[["ingress", "入方向规则"], ["egress", "出方向规则"]].map(([value, label]) => <button type="button" key={value} role="tab" disabled={busy} aria-selected={direction === value} onClick={() => { setDirection(value); setSelected([]); }}>{label}</button>)}</div>
         {(() => {
@@ -736,7 +1034,10 @@ export function SecurityGroupManager({
       <div className="security-manager-toolbar"><div className="security-manager-tools"><button type="button" className="primary" disabled={busy || loading || !snapshot.selected || direction !== "ingress" || !canCreate} onClick={() => { setError(""); setEditor({}); }}><Plus size={14} />添加规则</button><button type="button" className="secondary" disabled={busy || loading || !snapshot.selected || direction !== "ingress" || !canCreate} onClick={() => importInput.current?.click()}><Upload size={14} />导入</button><input ref={importInput} type="file" accept=".json,application/json" hidden onChange={event => void importRules(event.target.files?.[0])} /><button type="button" className="secondary" disabled={busy || !rows.length} onClick={exportRules}><Download size={14} />导出</button>{account && <button type="button" className="secondary" disabled={busy || loading || !snapshot.selected} title="查看当前安全组的入方向流量入口与关联主机拓扑图" onClick={() => setTopologyOpen(true)}><Network size={14} />网络拓扑图</button>}{selected.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => void remove(rows.filter(rule => selected.includes(rule.key) && canRemove(rule)))}><Trash2 size={14} />删除所选</button>}</div><div className="security-manager-filter"><select aria-label="筛选字段" value={searchField} onChange={event => setSearchField(event.target.value)}><option value="protocol">协议类型</option><option value="ports">端口范围</option><option value="source">源地址</option><option value="description">描述</option></select><label className="security-manager-search"><Search size={14} /><input aria-label="搜索安全组规则" placeholder="请输入" value={search} onChange={event => setSearch(event.target.value)} /></label><button type="button" className="security-icon-button" aria-label="刷新规则" disabled={loading || busy} onClick={() => void reload(snapshot.selected)}><RefreshCw size={15} /></button></div></div>
       {direction === "egress" && <p className="security-manager-note">当前接口尚未接入出方向写操作，仅展示接口已返回的出方向规则。</p>}
       {error && <p role="alert" className="security-manager-error">{error}</p>}
-      <div className="security-rules-table-wrap"><table className="security-rules-table"><thead><tr><th><input type="checkbox" aria-label="选择全部可删除规则" disabled={busy || !rows.some(canRemove)} checked={rows.some(canRemove) && rows.filter(canRemove).every(rule => selected.includes(rule.key))} onChange={event => setSelected(event.target.checked ? rows.filter(canRemove).map(rule => rule.key) : [])} /></th><th>优先级</th><th>策略</th><th>协议类型</th><th>端口范围</th><th>{direction === "ingress" ? "源地址" : "目的地址"}</th><th>描述</th><th>修改时间</th><th>操作</th></tr></thead><tbody>{loading ? <tr><td colSpan={9} className="security-table-empty">正在读取安全组规则…</td></tr> : rows.length ? rows.map(rule => <tr key={rule.key}><td data-label="选择"><input type="checkbox" aria-label={`选择规则 ${rule.protocol.toUpperCase()} ${displayPorts(rule.ports)} ${rule.source || rule.sourceGroup}`} disabled={busy || !canRemove(rule)} checked={selected.includes(rule.key)} onChange={event => setSelected(current => event.target.checked ? [...current, rule.key] : current.filter(key => key !== rule.key))} /></td><td data-label="优先级">{rule.raw.Priority == null ? "—" : rule.priority}</td><td data-label="策略"><span className={`security-policy ${rule.policy === "accept" ? "allow" : "deny"}`}>{rule.policy === "accept" ? "允许" : "拒绝"}</span></td><td data-label="协议类型">{rule.protocol.toUpperCase()}</td><td data-label="端口范围">{displayPorts(rule.ports)}</td><td data-label={direction === "ingress" ? "源地址" : "目的地址"} className="security-rule-source">{rule.source || rule.sourceGroup || "—"}{rule.sourceGroup && <small>{rule.sourceGroup.startsWith("pl-") ? "前缀引用" : "组引用"}</small>}</td><td data-label="描述" className={`security-rule-description${canEditRule(rule) ? " is-editable" : ""}`} title={canEditRule(rule) ? `${rule.description || "无描述"}（双击修改描述）` : rule.description} onDoubleClick={() => { if (!busy && canEditRule(rule)) setInlineDescEdit({ key: rule.key, value: rule.description || "" }); }}>{inlineDescEdit?.key === rule.key ? <input className="security-inline-desc-input" aria-label="修改规则描述" autoFocus value={inlineDescEdit.value} disabled={busy} onChange={event => setInlineDescEdit({ key: rule.key, value: event.target.value })} onBlur={() => void saveInlineDescription(rule, inlineDescEdit.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void saveInlineDescription(rule, inlineDescEdit.value); } else if (event.key === "Escape") { event.preventDefault(); setInlineDescEdit(null); } }} /> : (rule.description || "—")}</td><td data-label="修改时间">{rule.updatedAt || "—"}</td><td data-label="操作"><div className="security-rule-actions"><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !adapter.update || rule.readOnly || (adapter.canEdit && !adapter.canEdit(rule))} title={adapter.update ? "按规则 ID 修改，五元组扩展规则仍为只读" : "当前云接口尚未接入原位修改"} onClick={() => { setError(""); setEditor({ initial: rule, editing: true }); }}>修改</button><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !rule.source || rule.readOnly || (rule.policy !== "accept" && !adapter.createDeny) || !adapter.protocols.includes(rule.protocol)} title={rule.policy !== "accept" && !adapter.createDeny ? "当前新增接口无法复制拒绝规则" : rule.readOnly ? "复杂规则不能按简化表单复制" : "复制为新规则"} onClick={() => { setError(""); setEditor({ initial: rule }); }}><Copy size={12} />复制</button><button type="button" className="security-text-button" disabled={busy || !canRemove(rule)} title={rule.readOnly ? "五元组扩展规则暂为只读" : "删除规则"} onClick={() => void remove([rule])}>删除</button><button type="button" className="security-text-button" disabled={busy} title="打开本地命令行黑框执行网络连通测试" onClick={() => setLocalTestRule(rule)}><Terminal size={12} />本地测试</button></div></td></tr>) : <tr><td colSpan={9} className="security-table-empty">{error ? "规则未读取成功，请查看错误并重试" : direction === "egress" ? "接口未返回出方向规则" : search ? "没有匹配的规则" : "暂无入方向规则"}</td></tr>}</tbody></table></div>
+      <div className="security-rules-table-wrap"><table className="security-rules-table"><thead><tr><th><input type="checkbox" aria-label="选择全部可删除规则" disabled={busy || !rows.some(canRemove)} checked={rows.some(canRemove) && rows.filter(canRemove).every(rule => selected.includes(rule.key))} onChange={event => setSelected(event.target.checked ? rows.filter(canRemove).map(rule => rule.key) : [])} /></th><th>优先级</th><th>策略</th><th>协议类型</th><th>端口范围</th><th>{direction === "ingress" ? "源地址" : "目的地址"}</th><th>描述</th><th>修改时间</th><th>操作</th></tr></thead><tbody>{loading ? <tr><td colSpan={9} className="security-table-empty">正在读取安全组规则…</td></tr> : rows.length ? rows.map(rule => {
+          const managedByApp = isCloudHubManagedRule(rule);
+          return <tr key={rule.key} className={managedByApp ? "is-managed-rule" : undefined}><td data-label="选择"><input type="checkbox" aria-label={`选择规则 ${rule.protocol.toUpperCase()} ${displayPorts(rule.ports)} ${rule.source || rule.sourceGroup}`} disabled={busy || !canRemove(rule)} checked={selected.includes(rule.key)} onChange={event => setSelected(current => event.target.checked ? [...current, rule.key] : current.filter(key => key !== rule.key))} /></td><td data-label="优先级">{rule.raw.Priority == null ? "—" : rule.priority}</td><td data-label="策略"><span className={`security-policy ${rule.policy === "accept" ? "allow" : "deny"}`}>{rule.policy === "accept" ? "允许" : "拒绝"}</span></td><td data-label="协议类型">{rule.protocol.toUpperCase()}</td><td data-label="端口范围">{displayPorts(rule.ports)}</td><td data-label={direction === "ingress" ? "源地址" : "目的地址"} className="security-rule-source">{rule.source || rule.sourceGroup || "—"}{rule.sourceGroup && <small>{rule.sourceGroup.startsWith("pl-") ? "前缀引用" : "组引用"}</small>}</td><td data-label="描述" className={`security-rule-description${canEditRule(rule) ? " is-editable" : ""}`} title={canEditRule(rule) ? `${rule.description || "无描述"}（双击修改描述）` : rule.description} onDoubleClick={() => { if (!busy && canEditRule(rule)) setInlineDescEdit({ key: rule.key, value: rule.description || "" }); }}>{inlineDescEdit?.key === rule.key ? <input className="security-inline-desc-input" aria-label="修改规则描述" autoFocus value={inlineDescEdit.value} disabled={busy} onChange={event => setInlineDescEdit({ key: rule.key, value: event.target.value })} onBlur={() => void saveInlineDescription(rule, inlineDescEdit.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void saveInlineDescription(rule, inlineDescEdit.value); } else if (event.key === "Escape") { event.preventDefault(); setInlineDescEdit(null); } }} /> : <span className="security-rule-desc-wrap">{managedByApp && <em className="security-managed-badge" title="由本软件通过备注识别的快捷放行规则">本软件</em>}<span>{rule.description || "—"}</span></span>}</td><td data-label="修改时间">{rule.updatedAt || "—"}</td><td data-label="操作"><div className="security-rule-actions"><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !adapter.update || rule.readOnly || (adapter.canEdit && !adapter.canEdit(rule))} title={adapter.update ? "按规则 ID 修改，五元组扩展规则仍为只读" : "当前云接口尚未接入原位修改"} onClick={() => { setError(""); setEditor({ initial: rule, editing: true }); }}>修改</button><button type="button" className="security-text-button" disabled={busy || direction !== "ingress" || !rule.source || rule.readOnly || (rule.policy !== "accept" && !adapter.createDeny) || !adapter.protocols.includes(rule.protocol)} title={rule.policy !== "accept" && !adapter.createDeny ? "当前新增接口无法复制拒绝规则" : rule.readOnly ? "复杂规则不能按简化表单复制" : "复制为新规则"} onClick={() => { setError(""); setEditor({ initial: rule }); }}><Copy size={12} />复制</button><button type="button" className="security-text-button" disabled={busy || !canRemove(rule)} title={rule.readOnly ? "五元组扩展规则暂为只读" : "删除规则"} onClick={() => void remove([rule])}>删除</button><button type="button" className="security-text-button" disabled={busy} title="打开本地命令行黑框执行网络连通测试" onClick={() => setLocalTestRule(rule)}><Terminal size={12} />本地测试</button></div></td></tr>;
+        }) : <tr><td colSpan={9} className="security-table-empty">{error ? "规则未读取成功，请查看错误并重试" : direction === "egress" ? "接口未返回出方向规则" : search ? "没有匹配的规则" : "暂无入方向规则"}</td></tr>}</tbody></table></div>
       <details className="security-capability-details"><summary>操作范围与兼容说明</summary><p>{adapter.scope} 新增支持的策略以表单可选项为准；不支持的协议不可选择。修改时间未返回时显示“—”，{adapter.update ? "支持 CIDR 与引用来源修改；IPv6 使用替换与失败恢复。" : "原位修改尚未接入。"}复制会新建规则，删除需要再次确认。</p></details>
     </SharedDialog>
     {editor && <RuleEditor initial={editor.initial} copying={Boolean(editor.initial) && !editor.editing} editing={Boolean(editor.editing)} adapter={adapter} busy={busy} error={error} egressIpv4={egressIpv4} egressIpv6={egressIpv6} egressLoading={egressLoading} egressError={egressError} vpcCidrPresets={vpcCidrPresets} onRefreshEgress={() => void probeEgress()} onNotice={onNotice} onClose={() => setEditor(null)} onSave={editor.editing ? saveEdit : save} />}

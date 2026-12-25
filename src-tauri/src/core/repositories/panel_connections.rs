@@ -3,7 +3,7 @@ use serde_json::json;
 
 use crate::PanelConnection;
 
-pub const SELECT: &str = "SELECT id,name,panel_url,sort_order,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,api_key_ciphertext,status,summary_json,last_checked_at,last_error,remark,created_at,updated_at FROM panel_connections WHERE deleted_at IS NULL";
+pub const SELECT: &str = "SELECT id,name,panel_url,sort_order,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,api_key_ciphertext,status,summary_json,last_checked_at,last_error,remark,proxy_id,created_at,updated_at FROM panel_connections WHERE deleted_at IS NULL";
 
 fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PanelConnection> {
     let summary: String = row.get(11)?;
@@ -12,7 +12,7 @@ fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PanelConnection> {
         monitor_enabled: row.get::<_, i64>(5)? == 1,
         group_name: row.get(6)?, source_account_id: row.get(7)?, source_asset_key: row.get(8)?, api_key_saved: row.get::<_, Option<String>>(9)?.is_some(),
         status: row.get(10)?, summary: serde_json::from_str(&summary).unwrap_or_else(|_| json!({})), last_checked_at: row.get(12)?, last_error: row.get(13)?,
-        remark: row.get(14)?, created_at: row.get(15)?, updated_at: row.get(16)?,
+        remark: row.get(14)?, proxy_id: row.get(15)?, created_at: row.get(16)?, updated_at: row.get(17)?,
     })
 }
 
@@ -42,19 +42,19 @@ pub fn id_by_url(conn: &Connection, panel_url: &str) -> Result<Option<i64>, Stri
     conn.query_row("SELECT id FROM panel_connections WHERE panel_url=?1 AND deleted_at IS NULL", [panel_url], |row| row.get(0)).optional().map_err(|error| error.to_string())
 }
 
-pub fn import_update(conn: &Connection, id: i64, name: &str, ciphertext: &str, sort_order: i64, allow_insecure_tls: bool, monitor_enabled: bool, group_name: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, now: i64) -> Result<(), String> {
-    conn.execute("UPDATE panel_connections SET name=?1,api_key_ciphertext=?2,sort_order=?3,allow_insecure_tls=?4,monitor_enabled=?5,group_name=?6,source_account_id=?7,source_asset_key=?8,remark=?9,updated_at=?10 WHERE id=?11", params![name,ciphertext,sort_order,allow_insecure_tls as i64,monitor_enabled as i64,group_name,source_account_id,source_asset_key,remark,now,id]).map(|_| ()).map_err(|error| error.to_string())
+pub fn import_update(conn: &Connection, id: i64, name: &str, ciphertext: &str, sort_order: i64, allow_insecure_tls: bool, monitor_enabled: bool, group_name: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, proxy_id: Option<&str>, now: i64) -> Result<(), String> {
+    conn.execute("UPDATE panel_connections SET name=?1,api_key_ciphertext=?2,sort_order=?3,allow_insecure_tls=?4,monitor_enabled=?5,group_name=?6,source_account_id=?7,source_asset_key=?8,remark=?9,proxy_id=?10,updated_at=?11 WHERE id=?12", params![name,ciphertext,sort_order,allow_insecure_tls as i64,monitor_enabled as i64,group_name,source_account_id,source_asset_key,remark,proxy_id,now,id]).map(|_| ()).map_err(|error| error.to_string())
 }
 
-pub fn import_insert(conn: &Connection, name: &str, panel_url: &str, ciphertext: &str, sort_order: i64, allow_insecure_tls: bool, monitor_enabled: bool, group_name: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, now: i64) -> Result<(), String> {
-    conn.execute("INSERT INTO panel_connections(name,panel_url,api_key_ciphertext,sort_order,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,status,summary_json,remark,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'unknown','{}',?10,?11,?11,?12)", params![name,panel_url,ciphertext,sort_order,allow_insecure_tls as i64,monitor_enabled as i64,group_name,source_account_id,source_asset_key,remark,now,uuid::Uuid::new_v4().to_string()]).map(|_| ()).map_err(|error| error.to_string())
+pub fn import_insert(conn: &Connection, name: &str, panel_url: &str, ciphertext: &str, sort_order: i64, allow_insecure_tls: bool, monitor_enabled: bool, group_name: Option<&str>, source_account_id: Option<i64>, source_asset_key: Option<&str>, remark: Option<&str>, proxy_id: Option<&str>, now: i64) -> Result<(), String> {
+    conn.execute("INSERT INTO panel_connections(name,panel_url,api_key_ciphertext,sort_order,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,status,summary_json,remark,proxy_id,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'unknown','{}',?10,?11,?12,?12,?13)", params![name,panel_url,ciphertext,sort_order,allow_insecure_tls as i64,monitor_enabled as i64,group_name,source_account_id,source_asset_key,remark,proxy_id,now,uuid::Uuid::new_v4().to_string()]).map(|_| ()).map_err(|error| error.to_string())
 }
 
-pub struct ExportRow { pub id: i64, pub name: String, pub panel_url: String, pub sort_order: i64, pub ciphertext: String, pub allow_insecure_tls: bool, pub monitor_enabled: bool, pub group_name: Option<String>, pub source_account_id: Option<i64>, pub source_asset_key: Option<String>, pub remark: Option<String> }
+pub struct ExportRow { pub id: i64, pub name: String, pub panel_url: String, pub sort_order: i64, pub ciphertext: String, pub allow_insecure_tls: bool, pub monitor_enabled: bool, pub group_name: Option<String>, pub source_account_id: Option<i64>, pub source_asset_key: Option<String>, pub remark: Option<String>, pub proxy_id: Option<String> }
 
 pub fn export_rows(conn: &Connection) -> Result<Vec<ExportRow>, String> {
-    let mut statement = conn.prepare("SELECT id,name,panel_url,sort_order,api_key_ciphertext,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,remark FROM panel_connections ORDER BY sort_order ASC, name COLLATE NOCASE").map_err(|error| error.to_string())?;
-    let rows = statement.query_map([], |row| Ok(ExportRow { id: row.get(0)?, name: row.get(1)?, panel_url: row.get(2)?, sort_order: row.get(3)?, ciphertext: row.get(4)?, allow_insecure_tls: row.get::<_, i64>(5)? == 1, monitor_enabled: row.get::<_, i64>(6)? == 1, group_name: row.get(7)?, source_account_id: row.get(8)?, source_asset_key: row.get(9)?, remark: row.get(10)? })).map_err(|error| error.to_string())?;
+    let mut statement = conn.prepare("SELECT id,name,panel_url,sort_order,api_key_ciphertext,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,remark,proxy_id FROM panel_connections ORDER BY sort_order ASC, name COLLATE NOCASE").map_err(|error| error.to_string())?;
+    let rows = statement.query_map([], |row| Ok(ExportRow { id: row.get(0)?, name: row.get(1)?, panel_url: row.get(2)?, sort_order: row.get(3)?, ciphertext: row.get(4)?, allow_insecure_tls: row.get::<_, i64>(5)? == 1, monitor_enabled: row.get::<_, i64>(6)? == 1, group_name: row.get(7)?, source_account_id: row.get(8)?, source_asset_key: row.get(9)?, remark: row.get(10)?, proxy_id: row.get(11)? })).map_err(|error| error.to_string())?;
     rows.map(|row| row.map_err(|error| error.to_string())).collect()
 }
 
@@ -62,13 +62,14 @@ pub fn save(conn: &Connection, input: &crate::PanelConnectionInput, name: &str, 
     // 强制保存（用户确认过验证失败）的面板按未验证入库：状态落 offline 并记下原因，
     // 卡片上立刻看得出这份配置还没通过验证，不假装在线。
     let status = if unverified_error.is_some() { "offline" } else { "online" };
+    let proxy_id = input.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let id = match input.id {
         Some(id) => {
-            conn.execute("UPDATE panel_connections SET name=?1,panel_url=?2,api_key_ciphertext=?3,sort_order=?4,allow_insecure_tls=?5,monitor_enabled=?6,group_name=?7,source_account_id=?8,source_asset_key=?9,status=?10,summary_json=?11,last_checked_at=?12,last_error=?13,remark=?14,updated_at=?12 WHERE id=?15", params![name,panel_url,api_key_ciphertext,input.sort_order.max(0),input.allow_insecure_tls as i64,input.monitor_enabled as i64,input.group_name,input.source_account_id,input.source_asset_key,status,summary_json,now,unverified_error,input.remark,id]).map_err(|error| error.to_string())?;
+            conn.execute("UPDATE panel_connections SET name=?1,panel_url=?2,api_key_ciphertext=?3,sort_order=?4,allow_insecure_tls=?5,monitor_enabled=?6,group_name=?7,source_account_id=?8,source_asset_key=?9,status=?10,summary_json=?11,last_checked_at=?12,last_error=?13,remark=?14,proxy_id=?15,updated_at=?12 WHERE id=?16", params![name,panel_url,api_key_ciphertext,input.sort_order.max(0),input.allow_insecure_tls as i64,input.monitor_enabled as i64,input.group_name,input.source_account_id,input.source_asset_key,status,summary_json,now,unverified_error,input.remark,proxy_id,id]).map_err(|error| error.to_string())?;
             id
         }
         None => {
-            conn.execute("INSERT INTO panel_connections(name,panel_url,api_key_ciphertext,sort_order,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,status,summary_json,last_checked_at,last_error,remark,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?12,?12,?15)", params![name,panel_url,api_key_ciphertext,input.sort_order.max(0),input.allow_insecure_tls as i64,input.monitor_enabled as i64,input.group_name,input.source_account_id,input.source_asset_key,status,summary_json,now,unverified_error,input.remark,uuid::Uuid::new_v4().to_string()]).map_err(|error| error.to_string())?;
+            conn.execute("INSERT INTO panel_connections(name,panel_url,api_key_ciphertext,sort_order,allow_insecure_tls,monitor_enabled,group_name,source_account_id,source_asset_key,status,summary_json,last_checked_at,last_error,remark,proxy_id,created_at,updated_at,sync_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?12,?12,?16)", params![name,panel_url,api_key_ciphertext,input.sort_order.max(0),input.allow_insecure_tls as i64,input.monitor_enabled as i64,input.group_name,input.source_account_id,input.source_asset_key,status,summary_json,now,unverified_error,input.remark,proxy_id,uuid::Uuid::new_v4().to_string()]).map_err(|error| error.to_string())?;
             conn.last_insert_rowid()
         }
     };
@@ -104,13 +105,18 @@ pub fn update_remark(conn: &Connection, id: i64, remark: Option<String>, now: i6
     get(conn, id)
 }
 
+pub fn update_proxy(conn: &Connection, id: i64, proxy_id: Option<String>, now: i64) -> Result<PanelConnection, String> {
+    conn.execute("UPDATE panel_connections SET proxy_id=?1,updated_at=?2 WHERE id=?3", params![proxy_id, now, id]).map_err(|error| error.to_string())?;
+    get(conn, id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     // 只取面板自己用到的列，与 database.rs 的建表语句保持一致；sync_id 由迁移补上，
     // 这里一并建出来，save 的 INSERT 才不会因为缺列而报错。
-    const TEST_SCHEMA: &str = "CREATE TABLE panel_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, panel_url TEXT NOT NULL UNIQUE, api_key_ciphertext TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, allow_insecure_tls INTEGER NOT NULL DEFAULT 0, monitor_enabled INTEGER NOT NULL DEFAULT 1, group_name TEXT, source_account_id INTEGER, source_asset_key TEXT, status TEXT NOT NULL DEFAULT 'unknown', summary_json TEXT NOT NULL DEFAULT '{}', last_checked_at INTEGER, last_error TEXT, remark TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER, sync_id TEXT);";
+    const TEST_SCHEMA: &str = "CREATE TABLE panel_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, panel_url TEXT NOT NULL UNIQUE, api_key_ciphertext TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, allow_insecure_tls INTEGER NOT NULL DEFAULT 0, monitor_enabled INTEGER NOT NULL DEFAULT 1, group_name TEXT, source_account_id INTEGER, source_asset_key TEXT, status TEXT NOT NULL DEFAULT 'unknown', summary_json TEXT NOT NULL DEFAULT '{}', last_checked_at INTEGER, last_error TEXT, remark TEXT, proxy_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER, sync_id TEXT);";
 
     fn input(id: Option<i64>) -> crate::PanelConnectionInput {
         crate::PanelConnectionInput {
@@ -125,6 +131,7 @@ mod tests {
             source_account_id: None,
             source_asset_key: None,
             remark: None,
+            proxy_id: None,
             force: None,
         }
     }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDialogDocument } from "./DialogDocument";
 
@@ -6,6 +6,8 @@ interface MoreMenuItem {
   id: string;
   label: ReactNode;
   icon?: ReactNode;
+  hint?: ReactNode;
+  dividerBefore?: boolean;
   danger?: boolean;
   disabled?: boolean;
   title?: string;
@@ -48,33 +50,53 @@ export function MoreMenu({ items, label, trigger, triggerIcon, triggerTitle, tri
   const [openState, setOpenState] = useState(false);
   const isOpen = open ?? openState;
   const setOpen = (next: boolean) => { if (onOpenChange) onOpenChange(next); else setOpenState(next); };
-  const [position, setPosition] = useState<{ top: number; left: number; transform: string; zIndex?: number }>({ top: 0, left: 0, transform: "" });
+  const [position, setPosition] = useState<{ top: number; left: number; minWidth?: number; placement: "top" | "bottom"; transform: string; zIndex?: number } | null>(null);
+
+  const computePosition = () => {
+    const trigger = triggerRef.current;
+    if (!trigger || trigger.getClientRects().length === 0) return null;
+    const rect = trigger.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    anchorRect.current = rect;
+    const dividerCount = items.filter((item) => item.dividerBefore).length;
+    const estimatedHeight = items.length * 34 + dividerCount * 9 + (header ? 28 : 0) + 12;
+    const flip = rect.bottom + 5 + estimatedHeight > window.innerHeight - 8 && rect.top - estimatedHeight - 5 > 8;
+    const centered = align === "center";
+    const menuWidth = centered ? Math.max(Math.round(rect.width), 168) : 168;
+    const menuHalf = menuWidth / 2;
+    const rightAligned = align === "right" && rect.right >= menuWidth;
+    const centerX = Math.max(menuHalf + 8, Math.min(rect.left + rect.width / 2, window.innerWidth - menuHalf - 8));
+    const backdrop = trigger.closest(".modal-backdrop");
+    return {
+      zIndex: backdrop ? (Number.parseInt(getComputedStyle(backdrop).zIndex, 10) || 10000) + 1 : undefined,
+      top: flip ? rect.top - 5 : rect.bottom + 5,
+      left: centered ? centerX : rightAligned ? rect.right : Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)),
+      minWidth: centered ? menuWidth : undefined,
+      placement: (flip ? "top" : "bottom") as "top" | "bottom",
+      transform: `${flip ? "translateY(-100%) " : ""}${rightAligned ? "translateX(-100%)" : ""}${centered ? "translateX(-50%)" : ""}`.trim(),
+    };
+  };
 
   const toggle = () => {
     if (disabled) return;
     if (isOpen) { setOpen(false); return; }
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) {
-      anchorRect.current = rect;
-      const estimatedHeight = items.length * 34 + (header ? 26 : 0) + 12;
-      const flip = rect.bottom + 8 + estimatedHeight > window.innerHeight - 8 && rect.top - estimatedHeight - 8 > 8;
-      const menuHalf = 78;
-      const rightAligned = align === "right" && rect.right >= 170;
-      const centered = align === "center";
-      const centerX = Math.max(menuHalf + 8, Math.min(rect.left + rect.width / 2, window.innerWidth - menuHalf - 8));
-      const backdrop = triggerRef.current?.closest(".modal-backdrop");
-      setPosition({
-        zIndex: backdrop ? (Number.parseInt(getComputedStyle(backdrop).zIndex, 10) || 10000) + 1 : undefined,
-        top: flip ? rect.top - 8 : rect.bottom + 8,
-        left: centered ? centerX : rightAligned ? rect.right : Math.max(8, Math.min(rect.left, window.innerWidth - 160)),
-        transform: `${flip ? "translateY(-100%) " : ""}${rightAligned ? "translateX(-100%)" : ""}${centered ? "translateX(-50%)" : ""}`.trim(),
-      });
-    }
+    const nextPosition = computePosition();
+    if (!nextPosition) return;
+    setPosition(nextPosition);
     setOpen(true);
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      anchorRect.current = null;
+      setPosition(null);
+      return;
+    }
+    if (!position) {
+      const nextPosition = computePosition();
+      if (nextPosition) setPosition(nextPosition);
+      return;
+    }
     menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const close = () => setOpen(false);
     const onScroll = () => {
@@ -112,20 +134,31 @@ export function MoreMenu({ items, label, trigger, triggerIcon, triggerTitle, tri
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [isOpen, document, window]);
+  }, [isOpen, position, document, window]);
 
   return <span ref={wrapRef} className={`shared-more-wrap${isOpen ? " is-open" : ""}`}>
     <button ref={triggerRef} type="button" className={`shared-more-trigger${triggerClassName ? ` ${triggerClassName}` : ""}${isOpen ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={isOpen} title={triggerTitle} aria-label={triggerAriaLabel} disabled={disabled} onClick={(event) => { event.stopPropagation(); toggle(); }}>
       {trigger ?? <>{triggerIcon}{label}</>}
     </button>
-    {isOpen && createPortal(
-      <div ref={menuRef} className="shared-more-menu" role="menu" style={{ position: "fixed", top: position.top, left: position.left, zIndex: position.zIndex, transform: position.transform || undefined }} onClick={(event) => event.stopPropagation()}>
+    {isOpen && position && createPortal(
+      <div
+        ref={menuRef}
+        className="shared-more-menu"
+        role="menu"
+        data-placement={position.placement}
+        style={{ position: "fixed", top: position.top, left: position.left, minWidth: position.minWidth, zIndex: position.zIndex, transform: position.transform || undefined }}
+        onClick={(event) => event.stopPropagation()}
+      >
         {header}
         {items.map((item) => (
-          <button key={item.id} type="button" role="menuitem" className={item.danger ? "danger" : undefined} disabled={item.disabled} title={item.title} onClick={() => { setOpen(false); triggerRef.current?.focus({ preventScroll: true }); item.onSelect?.(); }}>
-            {item.icon && <span className="shared-more-icon">{item.icon}</span>}
-            <span className="shared-more-label">{item.label}</span>
-          </button>
+          <Fragment key={item.id}>
+            {item.dividerBefore && <div className="shared-more-divider" role="separator" />}
+            <button type="button" role="menuitem" className={item.danger ? "danger" : undefined} disabled={item.disabled} title={item.title} onClick={() => { setOpen(false); triggerRef.current?.focus({ preventScroll: true }); item.onSelect?.(); }}>
+              {item.icon && <span className="shared-more-icon">{item.icon}</span>}
+              <span className="shared-more-label">{item.label}</span>
+              {item.hint && <span className="shared-more-hint">{item.hint}</span>}
+            </button>
+          </Fragment>
         ))}
       </div>, document.body)}
   </span>;

@@ -46,7 +46,7 @@ pub(crate) fn export_managed_hosts_file(host_ids: Vec<i64>) -> PlatformResult<St
     let mut hosts = Vec::new();
     for row in rows.into_iter().filter(|row| host_ids.contains(&row.id)) {
         let decrypt_optional = |value: Option<String>| value.filter(|item| !item.is_empty()).map(|item| decrypt_secret(&item)).transpose();
-        hosts.push(ExportManagedHost { name: row.name, host: row.host, port: row.port, username: row.username, platform: row.platform, auth_method: row.auth_method, password: decrypt_optional(row.password_ciphertext)?, private_key: decrypt_optional(row.private_key_ciphertext)?, key_passphrase: decrypt_optional(row.key_passphrase_ciphertext)?, group_name: row.group_name, tags: row.tags, source_account_id: row.source_account_id, source_asset_key: row.source_asset_key, remark: row.remark });
+        hosts.push(ExportManagedHost { name: row.name, host: row.host, port: row.port, username: row.username, platform: row.platform, auth_method: row.auth_method, password: decrypt_optional(row.password_ciphertext)?, private_key: decrypt_optional(row.private_key_ciphertext)?, key_passphrase: decrypt_optional(row.key_passphrase_ciphertext)?, group_name: row.group_name, tags: row.tags, source_account_id: row.source_account_id, source_asset_key: row.source_asset_key, remark: row.remark, proxy_id: row.proxy_id });
     }
     if hosts.is_empty() { return Err("没有可导出的服务器".into()); }
     let base = dirs::home_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
@@ -89,10 +89,11 @@ pub(crate) fn import_managed_hosts(hosts: Vec<ImportManagedHost>) -> PlatformRes
         let password_ciphertext = if auth_method == "private_key" { String::new() } else { password.map(encrypt_secret).transpose()?.unwrap_or_default() };
         let private_key_ciphertext = if auth_method == "private_key" { private_key.map(encrypt_secret).transpose()? } else { None };
         let key_passphrase_ciphertext = if auth_method == "private_key" { host.key_passphrase.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(encrypt_secret).transpose()? } else { None };
+        let proxy_id = if platform == "windows" { None } else { host.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) };
         let existing_id = managed_host_repository::id_by_endpoint(&conn, address, port, username)?;
         match existing_id {
-            Some(id) => managed_host_repository::import_update(&conn, id, name, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), now)?,
-            None => managed_host_repository::import_insert(&conn, name, address, port, username, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), now)?,
+            Some(id) => managed_host_repository::import_update(&conn, id, name, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), proxy_id, now)?,
+            None => managed_host_repository::import_insert(&conn, name, address, port, username, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), proxy_id, now)?,
         };
         imported += 1;
     }
@@ -116,7 +117,19 @@ pub(crate) fn save_managed_host(input: ManagedHostInput) -> PlatformResult<Manag
     if platform == "linux" && auth_method == "password" && password_secret.as_deref().is_none_or(str::is_empty) { return Err("首次添加 Linux 服务器需要填写 SSH 密码".into()); }
     if platform == "linux" && auth_method == "private_key" && private_key_secret.as_deref().is_none_or(str::is_empty) { return Err("首次添加 Linux 服务器需要粘贴 SSH 私钥".into()); }
     let password_value = password_secret.unwrap_or_default();
-    Ok(managed_host_repository::save(&conn, &input, name, host, username, platform, auth_method, port, &password_value, private_key_secret.as_deref(), key_passphrase_secret.as_deref(), now)?)
+    let proxy_id = if platform == "windows" { None } else { input.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) };
+    Ok(managed_host_repository::save(&conn, &input, name, host, username, platform, auth_method, port, &password_value, private_key_secret.as_deref(), key_passphrase_secret.as_deref(), proxy_id, now)?)
+}
+
+#[tauri::command]
+pub(crate) fn update_managed_host_proxy(id: i64, proxy_id: Option<String>) -> PlatformResult<ManagedHost> {
+    let conn = open_db()?;
+    let existing = managed_host_repository::get(&conn, id)?;
+    if existing.platform == "windows" {
+        return Err("Windows RDP 服务器暂不支持出站代理，仅支持直连".into());
+    }
+    let normalized = proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    Ok(managed_host_repository::update_proxy(&conn, id, normalized, Utc::now().timestamp_millis())?)
 }
 #[tauri::command]
 pub(crate) async fn probe_managed_host(id: i64) -> PlatformResult<ManagedHost> {
@@ -133,7 +146,7 @@ pub(crate) async fn probe_managed_host(id: i64) -> PlatformResult<ManagedHost> {
     let handler = SshHostKeyHandler { expected_fingerprint: known_fingerprint, observed_fingerprint: observed_fingerprint.clone() };
     let attempt = async {
         let config = Arc::new(client::Config::default());
-        let mut session = client::connect(config, (host.as_str(), port), handler).await.map_err(|error| format!("连接 SSH 主机失败: {error}"))?;
+        let mut session = crate::commands::ssh::connect_ssh_session(config, host.as_str(), port, saved.proxy_id.as_deref(), handler).await.map_err(|error| format!("连接 SSH 主机失败: {error}"))?;
         let fingerprint = observed_fingerprint.lock().map_err(|_| "SSH 主机密钥状态不可用".to_string())?.clone().ok_or("无法读取 SSH 主机密钥")?;
         authenticate_ssh(&mut session, &username, &credentials, "探测").await?;
         let mut channel = session.channel_open_session().await.map_err(|error| format!("打开 SSH 会话失败: {error}"))?;

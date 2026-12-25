@@ -7,11 +7,12 @@ import { AiImageEditor } from "./AiImageEditor";
 import { runningInTauri } from "../../platform/api";
 import "./ai.css";
 
-type Props={task:AiTask;title?:string;text?:string|(()=>string);current?:AiFields;onApply?:(draft:AiDraft)=>void|Promise<void>;onApplyItems?:(items:AiFields[])=>void|Promise<void>;disabled?:boolean};
+type Props={task:AiTask;title?:string;text?:string|(()=>string);current?:AiFields;onApply?:(draft:AiDraft)=>void|Promise<void>;onApplyItems?:(items:AiFields[])=>void|Promise<void>;disabled?:boolean;iconOnly?:boolean;className?:string};
 const labels:Record<string,string>={name:"名称",host:"主机 / IP",port:"端口",platform:"操作系统",username:"用户名",group_name:"分组",tags:"标签",remark:"备注",type:"类型",rr:"主机记录",value:"记录值",ttl:"TTL",priority:"优先级",line:"线路",panel_url:"面板地址",url:"网址",expires_at:"到期日期",command:"命令",description:"说明",query:"搜索内容",group:"分组",resource_type:"资源类型",expires_within_days:"到期天数",kind:"协议类型",local_ip:"本地 IP / 域名",local_port:"本地端口",remote_port:"服务端远端端口",custom_domain:"访问域名"};
 export function AiAssistButton(props:Props){
   const [open,setOpen]=useState(false),[text,setText]=useState("");const opener=useRef<HTMLButtonElement>(null);
-  return <><button ref={opener} type="button" className="ai-assist-button" disabled={props.disabled} onClick={()=>{setText(typeof props.text==="function"?props.text():props.text||"");setOpen(true);}}><Bot size={15} aria-hidden="true" />{props.title||"AI 辅助"}</button>{open&&<Workbench {...props} initialText={text} onClose={()=>{setOpen(false);requestAnimationFrame(()=>{const dialogs=document.querySelectorAll('[role="dialog"][aria-modal="true"]');const active=dialogs[dialogs.length-1];if(!active|| (opener.current&&active.contains(opener.current)))opener.current?.focus();});}}/>}</>;
+  const label = props.title || "AI 辅助";
+  return <><button ref={opener} type="button" className={`ai-assist-button${props.iconOnly ? " is-icon-only" : ""}${props.className ? ` ${props.className}` : ""}`} title={props.iconOnly ? label : undefined} aria-label={props.iconOnly ? label : undefined} disabled={props.disabled} onClick={()=>{setText(typeof props.text==="function"?props.text():props.text||"");setOpen(true);}}><Bot size={props.iconOnly ? 13 : 15} aria-hidden="true" />{!props.iconOnly && label}</button>{open&&<Workbench {...props} initialText={text} onClose={()=>{setOpen(false);requestAnimationFrame(()=>{const dialogs=document.querySelectorAll('[role="dialog"][aria-modal="true"]');const active=dialogs[dialogs.length-1];if(!active|| (opener.current&&active.contains(opener.current)))opener.current?.focus();});}}/>}</>;
 }
 function Workbench({task,title="AI 辅助",current,onApply,onApplyItems,initialText,onClose}:Props&{initialText:string;onClose:()=>void}){
   const composerId = useId();

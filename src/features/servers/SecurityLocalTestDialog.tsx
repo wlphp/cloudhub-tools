@@ -279,7 +279,44 @@ export function SecurityLocalTestDialog({
 
       try {
         if (runningOnPhone) {
-          throw new Error("本机命令行测试仅支持桌面客户端，手机端暂未提供系统命令行探测。");
+          const tcpMatch =
+            trimmed.match(/^(?:tcping|nc(?:\s+-[vz]+)?)\s+(\S+)\s+(\d+)(?:\s+-n\s+(\d+))?$/i) ||
+            trimmed.match(/^Test-NetConnection\s+(\S+)\s+-Port\s+(\d+)$/i);
+          if (!tcpMatch) {
+            throw new Error("手机端原生支持 TCP 端口探测（tcping / nc / Test-NetConnection），ping / tracert / curl 等系统命令需在桌面客户端执行。");
+          }
+          const probeHost = tcpMatch[1];
+          const probePort = Number(tcpMatch[2]);
+          const count = Math.min(Math.max(Number(tcpMatch[3] || 3), 1), 10);
+          if (!Number.isInteger(probePort) || probePort < 1 || probePort > 65535) {
+            throw new Error(`无效端口号：${tcpMatch[2]}`);
+          }
+          const lines: string[] = [`正在对 ${probeHost}:${probePort} 执行 ${count} 次原生 TCP 连通测试…`];
+          let okCount = 0;
+          const startedAt = Date.now();
+          for (let i = 1; i <= count; i++) {
+            const probe = await serversClient.probeTcpPort(probeHost, probePort, 2500);
+            if (probe.reachable) {
+              okCount++;
+              lines.push(`#${i} 连接成功 → ${probe.resolvedIp || probeHost}:${probePort} · 耗时 ${probe.latencyMs ?? 0} ms`);
+            } else {
+              lines.push(`#${i} 连接失败 → ${probe.resolvedIp || probeHost}:${probePort} · ${probe.error || "连接超时或被拒绝"}`);
+            }
+          }
+          const durationMs = Date.now() - startedAt;
+          lines.push(`完成：成功 ${okCount}/${count} 次`);
+          setEntries((current) => [
+            ...current,
+            {
+              id: nextIdRef.current++,
+              kind: "command",
+              command: trimmed,
+              stdout: lines.join("\n"),
+              exitCode: okCount > 0 ? 0 : 1,
+              durationMs,
+            },
+          ]);
+          return;
         }
         const result = await serversClient.runSecurityLocalTest(trimmed);
         setEntries((current) => [

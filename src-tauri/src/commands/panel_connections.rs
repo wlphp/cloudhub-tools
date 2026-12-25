@@ -33,6 +33,16 @@ pub(crate) fn update_panel_connection_remark(id: i64, remark: Option<String>) ->
     Ok(panel_repository::update_remark(&open_db()?, id, remark, chrono::Utc::now().timestamp_millis())?)
 }
 
+#[tauri::command]
+pub(crate) fn update_panel_connection_proxy(id: i64, proxy_id: Option<String>) -> PlatformResult<PanelConnection> {
+    if id <= 0 { return Err("无效的面板标识".into()); }
+    let proxy_id = proxy_id.and_then(|value| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    });
+    Ok(panel_repository::update_proxy(&open_db()?, id, proxy_id, chrono::Utc::now().timestamp_millis())?)
+}
+
 fn normalize_panel_url(value: &str) -> Result<String, String> {
     let url = value.trim().trim_end_matches('/');
     if !(url.starts_with("http://") || url.starts_with("https://")) { return Err("面板 URL 必须以 http:// 或 https:// 开头".into()); }
@@ -58,6 +68,7 @@ async fn panel_api_post(
     path: &str,
     extra_params: &[(&str, &str)],
     allow_insecure_tls: bool,
+    proxy_id: Option<&str>,
     timeout_secs: u64,
 ) -> Result<Value, String> {
     let (request_time, request_token) = panel_sign(api_key);
@@ -67,10 +78,10 @@ async fn panel_api_post(
     for (key, value) in extra_params {
         data.insert(*key, (*value).to_string());
     }
-    let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(allow_insecure_tls)
-        .build()
-        .map_err(|error| format!("创建面板客户端失败: {error}"))?;
+    let client = crate::core::network::http_client_for_proxy_id_with(proxy_id, |builder| {
+        builder.danger_accept_invalid_certs(allow_insecure_tls)
+    })
+    .map_err(|error| format!("创建面板客户端失败: {error}"))?;
     let response = client
         .post(format!("{panel_url}{path}"))
         .form(&data)
@@ -104,8 +115,8 @@ async fn panel_api_post(
     Ok(data)
 }
 
-async fn panel_api_request(panel_url: &str, api_key: &str, path: &str, allow_insecure_tls: bool) -> Result<Value, String> {
-    panel_api_post(panel_url, api_key, path, &[], allow_insecure_tls, 12).await
+async fn panel_api_request(panel_url: &str, api_key: &str, path: &str, allow_insecure_tls: bool, proxy_id: Option<&str>) -> Result<Value, String> {
+    panel_api_post(panel_url, api_key, path, &[], allow_insecure_tls, proxy_id, 12).await
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,7 +184,7 @@ async fn query_bt_panel_ov(server_id: &str) -> Option<i64> {
     parse_ov_value(body.get("data").and_then(|map| map.get(trimmed)))
 }
 
-async fn detect_panel_edition(panel_url: &str, api_key: &str, allow_insecure_tls: bool) -> Option<PanelEditionInfo> {
+async fn detect_panel_edition(panel_url: &str, api_key: &str, allow_insecure_tls: bool, proxy_id: Option<&str>) -> Option<PanelEditionInfo> {
     // 参考 aaPanel/bt-client：通过 get_soft_list 读取 serverid 与本地授权字段，再向 dj.bt.cn 查询官方 ov（0 免费 / 1 专业 / 2 企业）。
     let soft_list = panel_api_post(
         panel_url,
@@ -181,6 +192,7 @@ async fn detect_panel_edition(panel_url: &str, api_key: &str, allow_insecure_tls
         "/plugin?action=get_soft_list",
         &[("p", "1"), ("type", "8"), ("force", "0"), ("query", ""), ("row", "1")],
         allow_insecure_tls,
+        proxy_id,
         6,
     )
     .await
@@ -352,8 +364,13 @@ pub(crate) async fn monitor_panel(id: i64) -> Result<(Value, Option<Vec<(String,
     let (panel, api_key) = load_panel_connection(id).map_err(|_| ())?;
     let api_key = zeroize::Zeroizing::new(api_key);
     normalize_panel_url(&panel.panel_url).map_err(|_|())?;
-    let client=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(12))
-        .danger_accept_invalid_certs(panel.allow_insecure_tls).build().map_err(|_|())?;
+    let client = crate::core::network::http_client_for_proxy_id_with(panel.proxy_id.as_deref(), |builder| {
+        builder
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(12))
+            .danger_accept_invalid_certs(panel.allow_insecure_tls)
+    })
+    .map_err(|_| ())?;
     let metrics = monitor_request(&client,&panel,&api_key,"GetNetWork").await?;
     if !["cpu","mem","memory","disk"].iter().any(|key|metrics.get(*key).is_some()) { return Err(()); }
     let services = monitor_request(&client,&panel,&api_key,"GetConcifInfo").await.ok().map(|data| {
@@ -377,9 +394,9 @@ pub(crate) async fn save_panel_connection(input: PanelConnectionInput) -> Platfo
     let now = Utc::now().timestamp_millis();
     // 保存前实时调一次面板 API 验证连通性。失败不再直接拦死：原因交回界面让用户决定，
     // 确认「仍要保存」后带 force 重新提交，面板照常入库，只是标记为未验证。
-    let (summary, unverified) = match panel_api_request(&panel_url, &api_key, "/system?action=GetNetWork", input.allow_insecure_tls).await {
+    let (summary, unverified) = match panel_api_request(&panel_url, &api_key, "/system?action=GetNetWork", input.allow_insecure_tls, input.proxy_id.as_deref()).await {
         Ok(data) => {
-            let detected = detect_panel_edition(&panel_url, &api_key, input.allow_insecure_tls).await;
+            let detected = detect_panel_edition(&panel_url, &api_key, input.allow_insecure_tls, input.proxy_id.as_deref()).await;
             (panel_summary_with_edition(&data, detected.as_ref(), previous_summary.as_ref(), now), None)
         }
         Err(reason) if input.force == Some(true) => (previous_summary.unwrap_or_else(|| json!({})), Some(reason)),
@@ -393,11 +410,11 @@ pub(crate) async fn save_panel_connection(input: PanelConnectionInput) -> Platfo
 pub(crate) async fn refresh_panel_connection(id: i64) -> PlatformResult<PanelConnection> {
     let (panel, api_key) = load_panel_connection(id)?;
     let now = Utc::now().timestamp_millis();
-    let result = panel_api_request(&panel.panel_url, &api_key, "/system?action=GetNetWork", panel.allow_insecure_tls).await;
+    let result = panel_api_request(&panel.panel_url, &api_key, "/system?action=GetNetWork", panel.allow_insecure_tls, panel.proxy_id.as_deref()).await;
     match result {
         Ok(data) => {
             let detected = if should_refresh_panel_edition(&panel.summary, now) {
-                detect_panel_edition(&panel.panel_url, &api_key, panel.allow_insecure_tls).await
+                detect_panel_edition(&panel.panel_url, &api_key, panel.allow_insecure_tls, panel.proxy_id.as_deref()).await
             } else {
                 None
             };
@@ -416,7 +433,7 @@ pub(crate) async fn refresh_panel_connection(id: i64) -> PlatformResult<PanelCon
 
 #[tauri::command]
 pub(crate) async fn panel_temporary_login(id: i64) -> PlatformResult<String> {
-    let (panel, api_key) = load_panel_connection(id)?; let data = panel_api_request(&panel.panel_url, &api_key, "/config?action=get_tmp_token", panel.allow_insecure_tls).await?;
+    let (panel, api_key) = load_panel_connection(id)?; let data = panel_api_request(&panel.panel_url, &api_key, "/config?action=get_tmp_token", panel.allow_insecure_tls, panel.proxy_id.as_deref()).await?;
     let token = data.get("msg").or_else(|| data.get("token")).and_then(Value::as_str).filter(|value| !value.is_empty()).ok_or("面板未返回临时登录令牌")?;
     Ok(format!("{}/login?tmp_token={}", panel.panel_url, token))
 }
@@ -441,7 +458,7 @@ pub(crate) fn export_panel_connections_file(panel_ids: Option<Vec<i64>>) -> Plat
     let mut panels = Vec::new();
     for row in rows {
         if selected_ids.as_ref().is_some_and(|ids| !ids.contains(&row.id)) { continue; }
-        panels.push(ExportPanelConnection { name: row.name, panel_url: row.panel_url, sort_order: row.sort_order, api_key: decrypt_secret(&row.ciphertext)?, allow_insecure_tls: row.allow_insecure_tls, monitor_enabled: row.monitor_enabled, group_name: row.group_name, source_account_id: row.source_account_id, source_asset_key: row.source_asset_key, remark: row.remark });
+        panels.push(ExportPanelConnection { name: row.name, panel_url: row.panel_url, sort_order: row.sort_order, api_key: decrypt_secret(&row.ciphertext)?, allow_insecure_tls: row.allow_insecure_tls, monitor_enabled: row.monitor_enabled, group_name: row.group_name, source_account_id: row.source_account_id, source_asset_key: row.source_asset_key, remark: row.remark, proxy_id: row.proxy_id });
     }
     if panels.is_empty() { return Err("未找到选择的面板".into()); }
     let base = dirs::home_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
@@ -476,8 +493,8 @@ pub(crate) fn import_panel_connections(panels: Vec<ImportPanelConnection>) -> Pl
         let monitor_enabled = panel.monitor_enabled.unwrap_or(true);
         let existing_id = panel_repository::id_by_url(&conn, &panel_url)?;
         match existing_id {
-            Some(id) => panel_repository::import_update(&conn, id, name, &ciphertext, panel.sort_order.unwrap_or(0).max(0), panel.allow_insecure_tls.unwrap_or(false), monitor_enabled, panel.group_name.as_deref(), panel.source_account_id, panel.source_asset_key.as_deref(), panel.remark.as_deref(), now)?,
-            None => panel_repository::import_insert(&conn, name, &panel_url, &ciphertext, panel.sort_order.unwrap_or(0).max(0), panel.allow_insecure_tls.unwrap_or(false), monitor_enabled, panel.group_name.as_deref(), panel.source_account_id, panel.source_asset_key.as_deref(), panel.remark.as_deref(), now)?,
+            Some(id) => panel_repository::import_update(&conn, id, name, &ciphertext, panel.sort_order.unwrap_or(0).max(0), panel.allow_insecure_tls.unwrap_or(false), monitor_enabled, panel.group_name.as_deref(), panel.source_account_id, panel.source_asset_key.as_deref(), panel.remark.as_deref(), panel.proxy_id.as_deref(), now)?,
+            None => panel_repository::import_insert(&conn, name, &panel_url, &ciphertext, panel.sort_order.unwrap_or(0).max(0), panel.allow_insecure_tls.unwrap_or(false), monitor_enabled, panel.group_name.as_deref(), panel.source_account_id, panel.source_asset_key.as_deref(), panel.remark.as_deref(), panel.proxy_id.as_deref(), now)?,
         };
         imported += 1;
     }

@@ -32,6 +32,7 @@ export const emptyManagedHostDraft: ManagedHostDraft = {
   group_name: "",
   tags: "",
   remark: "",
+  proxy_id: "",
 };
 
 export const emptyPanelConnectionDraft: PanelConnectionDraft = {
@@ -43,6 +44,7 @@ export const emptyPanelConnectionDraft: PanelConnectionDraft = {
   monitor_enabled: true,
   group_name: "",
   remark: "",
+  proxy_id: "",
   ssh_port: 22,
   ssh_username: "root",
   ssh_auth_method: "password",

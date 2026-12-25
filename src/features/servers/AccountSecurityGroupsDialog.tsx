@@ -393,6 +393,25 @@ export function AccountSecurityGroupsDialog({
     setError("");
     try {
       const hasNetwork = account.cloud_type === "ctyun" || account.cloud_type === "volcengine";
+      if (!runningInTauri && !manualRefresh) {
+        const [localRows, networkRows] = await Promise.all([
+          resourcesClient.listLocal({ accountId: account.id, resourceType: "security_group" }),
+          hasNetwork && cachedNetworkAssets === undefined
+            ? resourcesClient.listLocal({ accountId: account.id, resourceType: "network" })
+            : Promise.resolve(null),
+        ]);
+        if (networkRows) setLocalNetworkAssets(networkRows);
+        const { list, fetchedAt } = groupsFromLocalAssets(localRows, account.cloud_type);
+        setGroups(list);
+        if (fetchedAt !== null) {
+          setCachedAt(fetchedAt);
+          markAccountSecurityGroupSynced(account.id, fetchedAt);
+        }
+        setDataSource("cache");
+        onCountChange?.(list.length);
+        return;
+      }
+
       if (runningInTauri || account.cloud_type === "volcengine") {
         const syncTypes = hasNetwork ? ["security_group", "network"] : ["security_group"];
         const syncResult = await resourcesClient.sync(account.id, syncTypes);

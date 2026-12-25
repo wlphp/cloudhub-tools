@@ -330,23 +330,58 @@ export function FlowPanel({ mobile = false }: { mobile?: boolean }) {
     finally { setBusy(""); }
   }
 
+  const pipelineDisplayCount = localRecentView ? visiblePipelines.length : recentView ? recentPipelines.length : pipelines.length;
   return <section className={`flow-page${mobile ? " mobile-flow-page" : ""}`}>
-    <header className="flow-page-header"><div><span className="eyebrow">YUNXIAO FLOW</span><h1>云效流水线</h1><p>浏览组织流水线、手动运行并跟踪阶段与任务日志。</p></div><div className="flow-toolbar-actions">
-      <select aria-label="选择云效连接" value={connectionId ?? "all"} onChange={(event) => setConnectionId(event.target.value === "all" ? "all" : Number(event.target.value))}><option value="all">全部连接</option>{connections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-      {currentConnection && <button className="secondary" disabled={busy !== ""} onClick={() => void verifyConnection()}><Activity size={15} />验证连接</button>}
-      <button className="primary" onClick={() => { setDraft(emptyDraft); setShowConnection(true); }}><Plus size={15} />添加连接</button>
-      {currentConnection && <button className="icon-button" aria-label="编辑连接" title="编辑连接" onClick={() => editConnection(currentConnection)}><Settings2 size={16} /></button>}
-    </div></header>
+    <header className="flow-page-header">
+      <div className="flow-header-title">
+        {!mobile && <span className="flow-header-badge" aria-hidden="true"><Workflow size={18} /></span>}
+        <div className="flow-header-copy">
+          {mobile && <span className="eyebrow">YUNXIAO FLOW</span>}
+          <h1>
+            <span>云效流水线</span>
+            {!mobile && connections.length > 0 && <em className="flow-header-count" aria-label={`共 ${pipelineDisplayCount} 条流水线`}>{pipelineDisplayCount}</em>}
+          </h1>
+          <p>{!mobile && connections.length > 0 ? (cacheUpdatedAt ? `更新于 ${new Date(cacheUpdatedAt).toLocaleString()} · 手动触发与阶段日志追踪` : "首次拉取后自动缓存 · 手动触发与阶段日志追踪") : "浏览组织流水线、手动运行并跟踪阶段与任务日志。"}</p>
+        </div>
+      </div>
+      <div className="flow-toolbar-actions">
+        <select aria-label="选择云效连接" value={connectionId ?? "all"} onChange={(event) => setConnectionId(event.target.value === "all" ? "all" : Number(event.target.value))}><option value="all">全部连接</option>{connections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        {currentConnection && <button className="secondary" disabled={busy !== ""} onClick={() => void verifyConnection()}><Activity size={14} />验证连接</button>}
+        <button className="primary" onClick={() => { setDraft(emptyDraft); setShowConnection(true); }}><Plus size={14} />添加连接</button>
+        {currentConnection && <button className="icon-button" aria-label="编辑连接" title="编辑连接" onClick={() => editConnection(currentConnection)}><Settings2 size={15} /></button>}
+      </div>
+    </header>
     <ToastNotice message={message} onDismiss={() => setMessage("")} />
     <ToastNotice message={error} tone="error" onDismiss={() => setError("")} />
     {!connections.length ? <div className="flow-empty"><Activity size={34} /><h2>先连接云效组织</h2><p>使用云效个人访问令牌（PAT）连接中心版或 Region 版组织。令牌仅用于云效连接，并加密保存。</p><button onClick={() => { setDraft(emptyDraft); setShowConnection(true); }}><Plus size={15} />配置连接</button></div> : !allConnections && !currentConnection ? <div className="flow-empty">请选择云效连接。</div> : <div className="flow-workspace">
-      <section className="panel flow-pipeline-panel"><div className="flow-panel-title"><div><h2>流水线 <span className="flow-count">{recentView ? recentPipelines.length : pipelines.length}</span></h2><span>{cacheUpdatedAt ? `更新于 ${new Date(cacheUpdatedAt).toLocaleString()}` : "首次拉取后自动保存"}</span></div><div className="flow-list-toolbar"><form className="flow-search" onSubmit={(event) => { event.preventDefault(); void loadPipelines(1); }}><Search size={15} /><input aria-label="搜索流水线" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索流水线名称" /><button type="submit">搜索</button></form></div><button className="icon-button flow-refresh-button" aria-label="刷新流水线" title="刷新流水线" disabled={busy === "pipelines"} onClick={() => void loadPipelines(page, keyword, false)}>{busy === "pipelines" ? <LoaderCircle className="flow-spin" size={16} /> : <RefreshCw size={16} />}{mobile && <span>刷新</span>}</button></div>
-        <div className="flow-group-tabs" role="tablist" aria-label="流水线分组">
-          <button type="button" role="tab" title="仅显示在本机通过本应用成功触发过的流水线，按本地触发时间倒序排列；运行状态仍从云效接口读取" aria-selected={localRecentView} className={localRecentView ? "active" : ""} onClick={() => { setRecentView(false); setActiveGroupId(null); setLocalRecentView(true); }}>本地最近运行</button>
-          <button type="button" role="tab" title="显示当前云效连接下的全部流水线" aria-selected={!historyView && activeGroupId === null} className={!historyView && activeGroupId === null ? "active" : ""} onClick={() => { setRecentView(false); setLocalRecentView(false); setActiveGroupId(null); }}>全部</button>
-          {!allConnections && groups.map((group) => <button type="button" role="tab" title={`显示云效分组「${group.groupName}」中的流水线`} aria-selected={!historyView && activeGroupId === group.groupId} className={!historyView && activeGroupId === group.groupId ? "active" : ""} key={group.groupId} onClick={() => { setRecentView(false); setLocalRecentView(false); setActiveGroupId(group.groupId); }}>{group.groupName}</button>)}
-          <button type="button" role="tab" title="从云效接口读取各流水线的最新运行记录，按云端运行开始时间倒序排列，包含其他设备和自动触发的运行" aria-selected={recentView} className={recentView ? "active" : ""} onClick={() => { setLocalRecentView(false); setActiveGroupId(null); setRecentView(true); }}>云端最近运行</button>
-        </div>
+      <section className="panel flow-pipeline-panel">
+        {mobile ? <>
+          <div className="flow-panel-title"><div><h2>流水线 <span className="flow-count">{recentView ? recentPipelines.length : pipelines.length}</span></h2><span>{cacheUpdatedAt ? `更新于 ${new Date(cacheUpdatedAt).toLocaleString()}` : "首次拉取后自动保存"}</span></div><div className="flow-list-toolbar"><form className="flow-search" onSubmit={(event) => { event.preventDefault(); void loadPipelines(1); }}><Search size={15} /><input aria-label="搜索流水线" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索流水线名称" /><button type="submit">搜索</button></form></div><button className="icon-button flow-refresh-button" aria-label="刷新流水线" title="刷新流水线" disabled={busy === "pipelines"} onClick={() => void loadPipelines(page, keyword, false)}>{busy === "pipelines" ? <LoaderCircle className="flow-spin" size={16} /> : <RefreshCw size={16} />}<span>刷新</span></button></div>
+          <div className="flow-group-tabs" role="tablist" aria-label="流水线分组">
+            <button type="button" role="tab" title="仅显示在本机通过本应用成功触发过的流水线，按本地触发时间倒序排列；运行状态仍从云效接口读取" aria-selected={localRecentView} className={localRecentView ? "active" : ""} onClick={() => { setRecentView(false); setActiveGroupId(null); setLocalRecentView(true); }}>本地最近运行</button>
+            <button type="button" role="tab" title="显示当前云效连接下的全部流水线" aria-selected={!historyView && activeGroupId === null} className={!historyView && activeGroupId === null ? "active" : ""} onClick={() => { setRecentView(false); setLocalRecentView(false); setActiveGroupId(null); }}>全部</button>
+            {!allConnections && groups.map((group) => <button type="button" role="tab" title={`显示云效分组「${group.groupName}」中的流水线`} aria-selected={!historyView && activeGroupId === group.groupId} className={!historyView && activeGroupId === group.groupId ? "active" : ""} key={group.groupId} onClick={() => { setRecentView(false); setLocalRecentView(false); setActiveGroupId(group.groupId); }}>{group.groupName}</button>)}
+            <button type="button" role="tab" title="从云效接口读取各流水线的最新运行记录，按云端运行开始时间倒序排列，包含其他设备和自动触发的运行" aria-selected={recentView} className={recentView ? "active" : ""} onClick={() => { setLocalRecentView(false); setActiveGroupId(null); setRecentView(true); }}>云端最近运行</button>
+          </div>
+        </> : <div className="flow-desktop-bar">
+          <div className="flow-group-tabs" role="tablist" aria-label="流水线分组">
+            <button type="button" role="tab" title="仅显示在本机通过本应用成功触发过的流水线，按本地触发时间倒序排列；运行状态仍从云效接口读取" aria-selected={localRecentView} className={localRecentView ? "active" : ""} onClick={() => { setRecentView(false); setActiveGroupId(null); setLocalRecentView(true); }}>本地最近运行</button>
+            <button type="button" role="tab" title="显示当前云效连接下的全部流水线" aria-selected={!historyView && activeGroupId === null} className={!historyView && activeGroupId === null ? "active" : ""} onClick={() => { setRecentView(false); setLocalRecentView(false); setActiveGroupId(null); }}>全部</button>
+            {!allConnections && groups.map((group) => <button type="button" role="tab" title={`显示云效分组「${group.groupName}」中的流水线`} aria-selected={!historyView && activeGroupId === group.groupId} className={!historyView && activeGroupId === group.groupId ? "active" : ""} key={group.groupId} onClick={() => { setRecentView(false); setLocalRecentView(false); setActiveGroupId(group.groupId); }}>{group.groupName}</button>)}
+            <button type="button" role="tab" title="从云效接口读取各流水线的最新运行记录，按云端运行开始时间倒序排列，包含其他设备和自动触发的运行" aria-selected={recentView} className={recentView ? "active" : ""} onClick={() => { setLocalRecentView(false); setActiveGroupId(null); setRecentView(true); }}>云端最近运行</button>
+          </div>
+          <div className="flow-desktop-bar-tools">
+            <form className="flow-search" onSubmit={(event) => { event.preventDefault(); void loadPipelines(1); }}>
+              <Search size={14} aria-hidden="true" />
+              <input aria-label="搜索流水线" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索流水线名称，回车查询" />
+              {keyword && <button type="button" className="flow-search-clear" aria-label="清空搜索" title="清空搜索" onClick={() => { setKeyword(""); void loadPipelines(1, ""); }}><X size={13} /></button>}
+              <button type="submit" className="flow-search-submit">搜索</button>
+            </form>
+            <button type="button" className="icon-button flow-refresh-button" aria-label="刷新流水线" title="刷新流水线" disabled={busy === "pipelines"} onClick={() => void loadPipelines(page, keyword, false)}>
+              {busy === "pipelines" ? <LoaderCircle className="flow-spin" size={15} /> : <RefreshCw size={15} />}
+            </button>
+          </div>
+        </div>}
         {localRecentView && <p className="flow-recent-note" role="status">仅显示本机通过本应用触发过的流水线 · 按本地触发时间从新到旧排列</p>}
         {recentView && <p className="flow-recent-note" role="status">{summaryLoading || busy === "pipelines" ? "正在读取最近运行…" : "按最近运行开始时间从新到旧排列"} · 仅显示有运行时间的流水线</p>}
         <div className="flow-table-scroll">{mobile ? <div className="flow-mobile-cards">{visiblePipelines.map((pipeline) => {

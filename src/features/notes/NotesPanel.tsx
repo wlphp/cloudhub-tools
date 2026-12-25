@@ -6,7 +6,7 @@ import { preferencesClient } from "../../platform/clients/preferences";
 import { runningInTauri } from "../../platform/api";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellOff, Check, ChevronDown, ChevronUp, Copy, Edit3, Eye, EyeOff, FolderCog, GripVertical, KeyRound, NotebookPen, Pin, PinOff, Plus, Save, Search, StickyNote, Tag, Trash2, X } from "lucide-react";
+import { Bell, BellOff, Check, ChevronDown, ChevronUp, Copy, Edit3, Eye, EyeOff, Folder, FolderCog, GripVertical, KeyRound, Layers, NotebookPen, Pin, PinOff, Plus, Save, Search, StickyNote, Tag, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { GroupNameInput } from "../../shared/GroupNameInput";
@@ -580,36 +580,73 @@ export function NotesPanel({ mobile = false, openSignal = 0 }: NotesPanelProps) 
   return <section className={`notes-panel${mobile ? " notes-mobile" : ""}${masked ? " notes-privacy" : ""}`} aria-busy={loading}>
     <header className="notes-header">
       <div className="notes-heading">
-        <h1><NotebookPen size={19} aria-hidden="true" />备忘录</h1>
-        <p>本机存储 · {notes.length} 条笔记 · {groups.length} 个分组{notes.some(note => note.password) && " · 账号密码为明文存储"}</p>
+        {!mobile && <span className="notes-header-badge" aria-hidden="true"><NotebookPen size={18} /></span>}
+        <div className="notes-heading-copy">
+          <h1>
+            {mobile && <NotebookPen size={19} aria-hidden="true" />}
+            <span>备忘录</span>
+            {!mobile && <em className="notes-header-count" aria-label={`共 ${notes.length} 条笔记`}>{notes.length}</em>}
+          </h1>
+          <p>{mobile ? `本机存储 · ${notes.length} 条笔记 · ${groups.length} 个分组` : `本机存储 · ${groups.length} 个分组`}{notes.some(note => note.password) && " · 账号密码为明文存储"}</p>
+        </div>
       </div>
       {mobile && <button type="button" className="primary notes-create" onClick={startCreate}><Plus size={16} aria-hidden="true" />新建备忘录</button>}
       <div className="notes-header-actions">
-        <label className="notes-header-switch" title="同行卡片高度对齐；关闭后卡片按内容自适应高度">
+        {mobile && <label className="notes-header-switch" title="同行卡片高度对齐；关闭后卡片按内容自适应高度">
           <input type="checkbox" role="switch" aria-label="卡片高度一致" checked={uniform} onChange={toggleUniform} />
           <span aria-hidden="true" />
           高度一致
-        </label>
-        <button type="button" className="secondary" aria-pressed={privacy} onClick={() => setPrivacy(value => !value)} aria-label={privacy ? "显示隐私内容" : "隐藏隐私内容"}>{privacy ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}{privacy ? "显示隐私" : "隐藏隐私"}</button>
+        </label>}
+        <button type="button" className={`secondary${!privacy ? " is-active-toggle" : ""}`} aria-pressed={!privacy} onClick={() => setPrivacy(value => !value)} aria-label={privacy ? "显示隐私内容" : "隐藏隐私内容"}>{privacy ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}{privacy ? "显示隐私" : "隐藏隐私"}</button>
         <button type="button" className="secondary" onClick={() => setShowTrash(true)} aria-label={`回收站，${trashed.length} 项`}><Trash2 size={14} aria-hidden="true" />回收站{trashed.length > 0 ? ` (${trashed.length})` : ""}</button>
         <button type="button" className="secondary" onClick={() => setManaging(true)}><FolderCog size={14} aria-hidden="true" />管理分组</button>
         {!mobile && <button type="button" className="primary" onClick={startCreate}><Plus size={14} aria-hidden="true" />新建备忘录</button>}
       </div>
     </header>
-    <div className="notes-toolbar">
-      <label className="notes-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="检索备忘录" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="检索标题、正文、账号和标签" /></label>
-      <span className="notes-result-count" role="status">{visible.length} / {notes.length}</span>
-    </div>
-    <div className="notes-selection-bar"><SortSelectionControls label="备忘录" keys={visible.map(note => note.id)} selected={selection.selected} sorting={sorting} scope="当前结果" onToggleAll={() => selection.toggleAll(visible.map(note => note.id))} onSortingChange={setSorting} disabled={busy || !orderReady} />{sorting && <span className="notes-sort-hint">置顶优先，同类卡片内拖动排序。</span>}</div>
-    {(groups.length > 0 || tags.length > 0) && <div className="notes-filter-bar">
-      {groups.length > 0 && <div className="notes-filters" role="group" aria-label="按分组筛选">
-        <button type="button" className="notes-chip" aria-pressed={group === "all"} onClick={() => setGroup("all")}>全部 <small>{notes.length}</small></button>
-        {groups.map(item => <button type="button" key={item} className="notes-chip" aria-pressed={group === item} onClick={() => setGroup(item)}>{item} <small>{counts.get(item) ?? 0}</small></button>)}
+    {mobile ? <>
+      <div className="notes-toolbar">
+        <label className="notes-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="检索备忘录" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="检索标题、正文、账号和标签" /></label>
+        <span className="notes-result-count" role="status">{visible.length} / {notes.length}</span>
+      </div>
+      <div className="notes-selection-bar"><SortSelectionControls label="备忘录" keys={visible.map(note => note.id)} selected={selection.selected} sorting={sorting} scope="当前结果" onToggleAll={() => selection.toggleAll(visible.map(note => note.id))} onSortingChange={setSorting} disabled={busy || !orderReady} />{sorting && <span className="notes-sort-hint">置顶优先，同类卡片内拖动排序。</span>}</div>
+      {(groups.length > 0 || tags.length > 0) && <div className="notes-filter-bar">
+        {groups.length > 0 && <div className="notes-filters" role="group" aria-label="按分组筛选">
+          <button type="button" className="notes-chip" aria-pressed={group === "all"} onClick={() => setGroup("all")}>全部 <small>{notes.length}</small></button>
+          {groups.map(item => <button type="button" key={item} className="notes-chip" aria-pressed={group === item} onClick={() => setGroup(item)}>{item} <small>{counts.get(item) ?? 0}</small></button>)}
+        </div>}
+        {tags.length > 0 && <div className="notes-filters notes-tag-filters" aria-label="按标签筛选">
+          <span className="notes-filter-label"><Tag size={12} aria-hidden="true" />标签</span>
+          {tags.map(tag => <button type="button" key={tag} className="notes-chip" aria-pressed={keyword === tag} onClick={() => setKeyword(current => current === tag ? "" : tag)}>{tag}</button>)}
+        </div>}
       </div>}
-      {tags.length > 0 && <div className="notes-filters notes-tag-filters" aria-label="按标签筛选">
-        <span className="notes-filter-label"><Tag size={12} aria-hidden="true" />标签</span>
-        {tags.map(tag => <button type="button" key={tag} className="notes-chip" aria-pressed={keyword === tag} onClick={() => setKeyword(current => current === tag ? "" : tag)}>{tag}</button>)}
+    </> : <div className="notes-desktop-shell">
+      <div className="notes-toolbar">
+        <div className="notes-search">
+          <Search size={15} aria-hidden="true" />
+          <input type="text" aria-label="检索备忘录" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="检索标题、正文、账号和标签" />
+          {keyword && <button type="button" className="notes-search-clear" aria-label="清空检索" title="清空检索" onClick={() => setKeyword("")}><X size={13} /></button>}
+        </div>
+        <span className="notes-result-count" role="status" title="当前显示 / 总笔记数">{visible.length} / {notes.length}</span>
+        <span className="notes-toolbar-divider" aria-hidden="true" />
+        <label className="notes-toolbar-switch" title="同行卡片高度对齐；关闭后卡片按内容自适应高度">
+          <input type="checkbox" role="switch" aria-label="卡片高度一致" checked={uniform} onChange={toggleUniform} />
+          <span aria-hidden="true" />
+          高度一致
+        </label>
+        <span className="notes-toolbar-divider" aria-hidden="true" />
+        <SortSelectionControls label="备忘录" keys={visible.map(note => note.id)} selected={selection.selected} sorting={sorting} scope="当前结果" onToggleAll={() => selection.toggleAll(visible.map(note => note.id))} onSortingChange={setSorting} disabled={busy || !orderReady} />
+      </div>
+      {(groups.length > 0 || tags.length > 0) && <div className="notes-filter-bar">
+        {groups.length > 0 && <div className="notes-filters" role="group" aria-label="按分组筛选">
+          <button type="button" className="notes-chip" aria-pressed={group === "all"} onClick={() => setGroup("all")}><Layers size={12.5} aria-hidden="true" /><span>全部</span><small>{notes.length}</small></button>
+          {groups.map(item => <button type="button" key={item} className="notes-chip" aria-pressed={group === item} onClick={() => setGroup(item)}><Folder size={12.5} aria-hidden="true" /><span>{item}</span><small>{counts.get(item) ?? 0}</small></button>)}
+        </div>}
+        {tags.length > 0 && <div className="notes-filters notes-tag-filters" aria-label="按标签筛选">
+          <span className="notes-filter-label"><Tag size={12} aria-hidden="true" />标签</span>
+          {tags.map(tag => <button type="button" key={tag} className="notes-chip is-tag" aria-pressed={keyword === tag} onClick={() => setKeyword(current => current === tag ? "" : tag)}><span>{tag}</span></button>)}
+        </div>}
       </div>}
+      {sorting && <div className="notes-sort-banner">拖动卡片左上角手柄调整顺序 · 置顶优先，同类卡片内拖动排序</div>}
     </div>}
     <ToastNotice message={error || message} tone={error ? "error" : undefined} onDismiss={() => { setError(""); setMessage(""); }} />
     {loading && notes.length === 0 ? <div className="notes-empty">

@@ -34,6 +34,7 @@ export function UnifiedMigrationPanel({ mode, mobilePage = false, mobileSection,
   const [sessionId, setSessionId] = useState("");
   const [importTables, setImportTables] = useState<string[]>([]);
   const [backup, setBackup] = useState<DatabaseImportPreview | null>(null);
+  const [manualPairingUrl, setManualPairingUrl] = useState("");
   const [password, setPassword] = useState("");
   const [cameraDenied, setCameraDenied] = useState(false);
   const backupInput = useRef<HTMLInputElement>(null);
@@ -137,10 +138,16 @@ export function UnifiedMigrationPanel({ mode, mobilePage = false, mobileSection,
         <p>下载时先选择机器和时间对应的版本，再选择模块。默认追加并保留已有记录；替换仅作用于所选模块，会删除其中备份未包含的本地记录，必须确认后执行。恢复前自动保存本机备份。</p>
       </details>
       {(!mobileSection || mobileSection === "receive") && <section className="mobile-import-card" aria-labelledby="mobile-import-scan-title">
-      <div className="mobile-import-heading"><span className="mobile-provider-avatar"><ScanLine size={20} aria-hidden="true" /></span><div><h2 id="mobile-import-scan-title">扫码接收</h2><p>从电脑迁移配置，已有记录保留</p></div>{!runningInTauri && <span className="mobile-import-app-badge">App 专属</span>}</div>
-      {runningInTauri && <button type="button" className="primary" disabled={busy} onClick={() => void receive()}><ScanLine size={18} aria-hidden="true" />{busy ? "正在处理…" : "扫码接收电脑配置"}</button>}
+      <div className="mobile-import-heading"><span className="mobile-provider-avatar"><ScanLine size={20} aria-hidden="true" /></span><div><h2 id="mobile-import-scan-title">扫码接收</h2><p>从电脑迁移配置，已有记录保留</p></div></div>
+      {runningInTauri ? (
+        <button type="button" className="primary" disabled={busy} onClick={() => void receive()}><ScanLine size={18} aria-hidden="true" />{busy ? "正在处理…" : "扫码接收电脑配置"}</button>
+      ) : (
+        <>
+          <label className="sync-transfer-backup-password">迁移二维码链接（浏览器调试输入）<input type="text" autoComplete="off" placeholder="粘贴电脑端生成的迁移二维码内容" value={manualPairingUrl} onChange={event => setManualPairingUrl(event.target.value)} disabled={busy} /></label>
+          <button type="button" className="primary" disabled={busy || !manualPairingUrl.trim()} onClick={() => void receive(manualPairingUrl.trim())}><ScanLine size={18} aria-hidden="true" />{busy ? "正在处理…" : "解析迁移链接"}</button>
+        </>
+      )}
       {cameraDenied && <button type="button" className="secondary" onClick={() => void openAppSettings().catch(cause => setError(message(cause)))}>打开相机权限设置</button>}
-      {!runningInTauri && <p className="mobile-import-hint" role="status">请在手机 App 内扫码。当前可通过本地文件或云端备份恢复。</p>}
       {receiving && notice && <ToastNotice message={notice} />}
       {preview && <section className="sync-transfer-preview"><h3>确认导入配置</h3><DataTransferScope categories={preview.categories ?? []} tables={importTables} onChange={setImportTables} disabled={busy} /><p>默认合并并保留已有记录。桌面专属配置保存至手机，手机不执行桌面功能。</p><button className="primary" type="button" disabled={busy || !importTables.length} onClick={() => void importQr()}>确认导入所选配置</button><button type="button" className="secondary" disabled={busy} onClick={() => { void accountsClient.cancelQrSyncImport(sessionId); setPreview(null); setSessionId(""); }}>取消迁移</button></section>}
       </section>}

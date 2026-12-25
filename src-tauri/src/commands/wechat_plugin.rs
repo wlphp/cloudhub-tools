@@ -36,6 +36,7 @@ pub(crate) struct LaunchResult {
     requested: u8,
     started: usize,
     failed: usize,
+    auto_clicked: usize,
 }
 
 #[cfg(windows)]
@@ -167,7 +168,7 @@ pub(super) mod windows {
         })
     }
 
-    pub(super) fn launch(path: String, count: u8) -> PlatformResult<LaunchResult> {
+    pub(super) fn launch(path: String, count: u8, auto_click_login: bool) -> PlatformResult<LaunchResult> {
         validate_count(count)?;
         let _guard = LAUNCH_LOCK
             .try_lock()
@@ -200,11 +201,19 @@ pub(super) mod windows {
                 .filter(|started| *started)
                 .count()
         });
+        let auto_clicked = if auto_click_login && started > 0 {
+            crate::commands::wechat_sessions::windows::auto_click_login_windows(None, started, 8000)
+                .map(|res| res.clicked)
+                .unwrap_or(0)
+        } else {
+            0
+        };
         // 这里只统计系统接受的启动请求；客户端可能自行合并窗口。
         Ok(LaunchResult {
             requested: count,
             started,
             failed: count as usize - started,
+            auto_clicked,
         })
     }
 }
@@ -268,17 +277,23 @@ pub(crate) async fn wechat_plugin_select(app: tauri::AppHandle) -> PlatformResul
 }
 
 #[tauri::command]
-pub(crate) async fn wechat_plugin_launch(path: String, count: u8) -> PlatformResult<LaunchResult> {
+pub(crate) async fn wechat_plugin_launch(
+    path: String,
+    count: u8,
+    auto_click_login: Option<bool>,
+) -> PlatformResult<LaunchResult> {
     validate_count(count)?;
     #[cfg(windows)]
     {
-        return tauri::async_runtime::spawn_blocking(move || windows::launch(path, count))
-            .await
-            .map_err(|_| plugin_error("启动微信任务失败，请重试"))?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            windows::launch(path, count, auto_click_login.unwrap_or(false))
+        })
+        .await
+        .map_err(|_| plugin_error("启动微信任务失败，请重试"))?;
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
+        let _ = (path, auto_click_login);
         Err(plugin_error("微信多开插件仅支持 Windows 桌面端"))
     }
 }
@@ -291,7 +306,7 @@ mod tests {
     #[ignore = "需要已安装微信并会打开两个客户端，仅手动运行"]
     fn launch_installed_client_manually() {
         let path = windows::detect().expect("未检测到微信客户端");
-        let result = windows::launch(path, 2).expect("请先手动退出所有微信");
+        let result = windows::launch(path, 2, false).expect("请先手动退出所有微信");
         assert_eq!(result.started, 2);
         assert_eq!(result.failed, 0);
         println!("已提交两个启动请求，请检查实际微信登录窗口数量");
@@ -314,7 +329,7 @@ mod tests {
     #[test]
     fn rejects_busy_launch_without_starting_a_process() {
         let _guard = windows::LAUNCH_LOCK.lock().unwrap();
-        let error = windows::launch(String::new(), 2).err().unwrap();
+        let error = windows::launch(String::new(), 2, false).err().unwrap();
         assert_eq!(error.message, "微信启动任务正在执行，请稍后重试");
     }
     #[cfg(windows)]

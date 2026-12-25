@@ -3,7 +3,8 @@ import { MonitorScopeGroups } from "./MonitorScopeGroups";
 import { ToastNotice } from "../../shared/ToastNotice";
 import { MultiSelectFilter } from "../../shared/MultiSelectFilter";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, BellRing, CheckCircle2, ChevronDown, ChevronUp, Cloud, Database, HardDrive, RefreshCw, ShieldAlert, Clock3, Layers3, Trash2, Search, Settings2, Star, ChartColumn } from "lucide-react";
+import { Activity, AlertOctagon, AlertTriangle, BellOff, BellRing, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Cloud, Database, ExternalLink, FolderOpen, HardDrive, Info, Layers, List, RefreshCw, ShieldAlert, Clock3, Layers3, Trash2, Search, Settings2, Star, ChartColumn, X } from "lucide-react";
+import "./desktop-monitor-alerts.css";
 import type { Account, LocalAsset } from "../../shared/types";
 import { platformErrorMessage, runningInTauri } from "../../platform/api";
 import { desktopPetClient, defaultPetSettings, petSeverityLabel, sortPetAlerts, type PetAlert, type PetSettings, type PetSnapshot } from "../../platform/clients/desktopPet";
@@ -99,11 +100,44 @@ const assetStrategyEnabled = (settings: PetSettings, resourceType: string) => {
 const assetAlertKey = (asset: LocalAsset) => `asset:${asset.account_id}:${asset.resource_type}:${asset.asset_key}`;
 const assetDisplayName = (asset: LocalAsset) => ["InstanceName", "Name", "name", "DomainName", "BucketName"].map(key => asset.payload[key]).find(value => typeof value === "string" && value.trim()) as string | undefined ?? asset.asset_key;
 
+type AlertViewMode = "list" | "by-product" | "by-severity";
+type AlertSeverityFilterKey = "emergency" | "critical" | "warning" | "ignored";
+
+function formatAlertDateTime(timestamp: number): string {
+  if (!timestamp || !Number.isFinite(timestamp)) return "尚无记录";
+  const date = new Date(timestamp * 1000);
+  if (Number.isNaN(date.getTime())) return "尚无记录";
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function alertSeverityFilterKey(alert: PetAlert): AlertSeverityFilterKey {
+  if (alert.active && alert.ignored) return "ignored";
+  return alert.severity;
+}
+
+function alertGroupTone(alert: PetAlert): "emergency" | "critical" | "warning" | "ignored" | "recovered" {
+  if (!alert.active) return "recovered";
+  if (alert.ignored) return "ignored";
+  return alert.severity;
+}
+
 export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate: (section: AlertProductSection) => void; accounts: Account[] }) {
   const [snapshot, setSnapshot] = useState<PetSnapshot>(emptySnapshot);
   const [status, setStatus] = useState<"active" | "recovered">("active");
   const [range, setRange] = useState<"today" | "yesterday" | "7days" | "all">("7days");
   const [productFilter, setProductFilter] = useState("all");
+  const [severityFilters, setSeverityFilters] = useState<string[]>([]);
+  const [keyword, setKeyword] = useState("");
+  const [viewMode, setViewMode] = useState<AlertViewMode>("list");
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [busyKey, setBusyKey] = useState("");
@@ -123,6 +157,7 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
   const [strategyAssets, setStrategyAssets] = useState<LocalAsset[]>([]);
   const { confirm, confirmationDialog } = useConfirmDialog();
   const selectAllRef = useRef<HTMLInputElement>(null);
+
   const clearSelectedAlerts = async () => {
     const keys = [...selectedKeys];
     if (!keys.length || clearing) return;
@@ -133,6 +168,20 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
     catch (reason) { setError(platformErrorMessage(reason, "清理预警失败，请稍后重试。")); }
     finally { setClearing(false); }
   };
+
+  const batchIgnoreAlerts = async (keys: string[], ignored: boolean) => {
+    if (!keys.length || busyKey || clearing) return;
+    setBusyKey(keys.length === 1 ? keys[0] : "__batch__"); setError("");
+    try {
+      setSnapshot(await desktopPetClient.ignore(keys, ignored));
+      if (keys.length > 1) setSelectedKeys(new Set());
+    } catch (reason) {
+      setError(platformErrorMessage(reason, "更新预警静音状态失败。"));
+    } finally {
+      setBusyKey("");
+    }
+  };
+
   const openStrategies = async () => {
     setStrategiesOpen(true); setStrategyLoading(true); setStrategyError(""); setStrategyQuery(""); setStrategyTypes([]);
     if (!runningInTauri) { setStrategyError("预警策略仅支持桌面客户端。"); setStrategyLoading(false); return; }
@@ -175,9 +224,14 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
     finally { setChecking(false); }
   };
   useEffect(() => { void refresh(); }, []);
-  const activeCount = snapshot.alerts.filter(alert => alert.active).length;
-  const ignoredCount = snapshot.alerts.filter(alert => alert.active && alert.ignored).length;
+
+  const activeAlertsAll = useMemo(() => snapshot.alerts.filter(alert => alert.active), [snapshot.alerts]);
+  const activeCount = activeAlertsAll.length;
+  const emergencyCount = activeAlertsAll.filter(alert => !alert.ignored && alert.severity === "emergency").length;
+  const criticalWarningCount = activeAlertsAll.filter(alert => !alert.ignored && (alert.severity === "critical" || alert.severity === "warning")).length;
+  const ignoredCount = activeAlertsAll.filter(alert => alert.ignored).length;
   const recoveredCount = snapshot.alerts.filter(alert => !alert.active).length;
+
   const rangeAlerts = useMemo(() => {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
@@ -186,10 +240,79 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
     const end = range === "yesterday" ? today : range === "today" ? tomorrow : Infinity;
     return snapshot.alerts.filter(alert => alert.updatedAt >= start && alert.updatedAt < end);
   }, [snapshot.alerts, range]);
-  const alerts = useMemo(() => sortPetAlerts(rangeAlerts.filter(alert => status === "active" ? alert.active : !alert.active)), [rangeAlerts, status]);
-  const productCounts = [...new Set(alerts.map(monitorAlertProductLabel))].map(label => ({ label, count: alerts.filter(alert => monitorAlertProductLabel(alert) === label).length }));
-  const filteredAlerts = productFilter === "all" ? alerts : alerts.filter(alert => monitorAlertProductLabel(alert) === productFilter);
-  const selectedCount = filteredAlerts.filter(alert => selectedKeys.has(alert.key)).length;
+
+  const statusAlerts = useMemo(() => sortPetAlerts(rangeAlerts.filter(alert => status === "active" ? alert.active : !alert.active)), [rangeAlerts, status]);
+  const productCounts = useMemo(
+    () => [...new Set(statusAlerts.map(monitorAlertProductLabel))].map(label => ({ label, count: statusAlerts.filter(alert => monitorAlertProductLabel(alert) === label).length })),
+    [statusAlerts],
+  );
+  const severityFilterOptions = useMemo(() => {
+    const defs: { value: AlertSeverityFilterKey; label: string }[] = status === "active"
+      ? [
+          { value: "emergency", label: "超级严重" },
+          { value: "critical", label: "紧急" },
+          { value: "warning", label: "提醒" },
+          { value: "ignored", label: "已静音" },
+        ]
+      : [
+          { value: "emergency", label: "超级严重" },
+          { value: "critical", label: "紧急" },
+          { value: "warning", label: "提醒" },
+        ];
+    return defs.map(item => ({
+      ...item,
+      count: statusAlerts.filter(alert => alertSeverityFilterKey(alert) === item.value).length,
+    }));
+  }, [statusAlerts, status]);
+
+  const filteredAlerts = useMemo(() => {
+    const query = keyword.trim().toLowerCase();
+    return statusAlerts.filter(alert => {
+      if (productFilter !== "all" && monitorAlertProductLabel(alert) !== productFilter) return false;
+      if (severityFilters.length > 0 && !severityFilters.includes(alertSeverityFilterKey(alert))) return false;
+      if (query) {
+        const hay = `${alert.title} ${alert.detail} ${monitorAlertProductLabel(alert)} ${petSeverityLabel(alert.severity)}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [statusAlerts, productFilter, severityFilters, keyword]);
+
+  const groupedAlerts = useMemo(() => {
+    if (viewMode === "list") return [];
+    const map = new Map<string, { id: string; label: string; tone?: string; alerts: PetAlert[] }>();
+    if (viewMode === "by-severity") {
+      const order: { id: string; label: string; tone: string }[] = status === "active"
+        ? [
+            { id: "emergency", label: "超级严重", tone: "emergency" },
+            { id: "critical", label: "紧急", tone: "critical" },
+            { id: "warning", label: "提醒", tone: "warning" },
+            { id: "ignored", label: "已静音", tone: "ignored" },
+          ]
+        : [
+            { id: "emergency", label: "原级别 · 超级严重", tone: "recovered" },
+            { id: "critical", label: "原级别 · 紧急", tone: "recovered" },
+            { id: "warning", label: "原级别 · 提醒", tone: "recovered" },
+          ];
+      for (const item of order) map.set(item.id, { ...item, alerts: [] });
+      for (const alert of filteredAlerts) {
+        const bucketKey = status === "active" ? alertSeverityFilterKey(alert) : alert.severity;
+        map.get(bucketKey)?.alerts.push(alert);
+      }
+      return [...map.values()].filter(group => group.alerts.length > 0);
+    }
+    for (const alert of filteredAlerts) {
+      const label = monitorAlertProductLabel(alert);
+      const existing = map.get(label);
+      if (existing) existing.alerts.push(alert);
+      else map.set(label, { id: label, label, alerts: [alert] });
+    }
+    return [...map.values()];
+  }, [filteredAlerts, viewMode, status]);
+
+  const activeFilterCount = (productFilter !== "all" ? 1 : 0) + (severityFilters.length > 0 ? 1 : 0) + (keyword.trim() ? 1 : 0);
+  const selectedFilteredAlerts = filteredAlerts.filter(alert => selectedKeys.has(alert.key));
+  const selectedCount = selectedFilteredAlerts.length;
   const allSelected = filteredAlerts.length > 0 && selectedCount === filteredAlerts.length;
   const someSelected = selectedCount > 0 && !allSelected;
   useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected; }, [someSelected]);
@@ -197,7 +320,7 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
   const safePage = Math.min(page, pageCount);
   const pageAlerts = filteredAlerts.slice((safePage - 1) * pageSize, safePage * pageSize);
   useEffect(() => { setSelectedKeys(current => new Set([...current].filter(key => snapshot.alerts.some(alert => alert.key === key)))); }, [snapshot.alerts]);
-  const checkedLabel = snapshot.checkedAt ? new Date(snapshot.checkedAt * 1000).toLocaleString() : "尚无检查记录";
+  const checkedLabel = formatAlertDateTime(snapshot.checkedAt);
   const assetTypes = [...new Set(strategyAssets.map(asset => asset.resource_type))].sort((a, b) => (assetTypeLabels[a] ?? a).localeCompare(assetTypeLabels[b] ?? b, "zh-CN"));
   const strategyTypeOptions = assetTypes.map(type => ({ value: type, label: assetTypeLabels[type] ?? type, count: strategyAssets.filter(asset => asset.resource_type === type).length }));
   const visibleStrategyAssets = strategyAssets.filter(asset => (strategyTypes.length === 0 || strategyTypes.includes(asset.resource_type)) && `${assetDisplayName(asset)} ${asset.asset_key} ${assetTypeLabels[asset.resource_type] ?? asset.resource_type} ${accounts.find(account => account.id === asset.account_id)?.account_name ?? ""}`.toLowerCase().includes(strategyQuery.trim().toLowerCase()));
@@ -214,27 +337,426 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
     catch (reason) { setStrategyError(platformErrorMessage(reason, "保存资产预警策略失败。")); }
     finally { setStrategySaving(""); }
   };
-  return <section className="desktop-overview-page desktop-monitor-alerts-page">
-    <header className="desktop-overview-header"><div><span className="eyebrow">LOCAL OPERATIONS</span><h1><BellRing size={23} />监控预警</h1><p>来自本机桌面运维监控的状态与历史事件</p></div><div className="desktop-alert-page-actions"><button className="secondary" type="button" onClick={() => void openStrategies()}><Settings2 size={15} aria-hidden="true" />预警策略</button><button className="secondary desktop-alert-inspect" type="button" disabled={checking || loading} onClick={() => void runInspection()}><Activity size={15} className={checking ? "desktop-overview-spin" : undefined} aria-hidden="true" />{checking ? "巡检中…" : "立即巡检"}</button><button className="secondary" type="button" disabled={loading || checking} onClick={() => void refresh()}><RefreshCw size={15} className={loading ? "desktop-overview-spin" : undefined} />{loading ? "读取中…" : "刷新"}</button></div></header>
-    {error && <ToastNotice message={error} tone="error" />}{snapshot.lastError && !error && <p className="desktop-overview-message" role="status">{snapshot.lastError}</p>}
-    <div className="desktop-overview-grid desktop-alert-grid">
-      <article className="desktop-overview-card"><div className="desktop-overview-card-heading"><div><h2>{status === "active" ? "未解除预警" : "已解除预警"}</h2><p>最近检查：{checkedLabel} · {filteredAlerts.length} 条记录 · {status === "active" ? ignoredCount + " 条已静音" : "保留历史记录"}</p></div><div className="desktop-alert-heading-actions">{loading && <span role="status">更新中</span>}<div className="desktop-alert-product-filters" role="group" aria-label="按预警产品筛选"><button type="button" aria-pressed={productFilter === "all"} onClick={() => { setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}>全部 <strong>{alerts.length}</strong></button>{productCounts.map(item => <button type="button" key={item.label} aria-pressed={productFilter === item.label} onClick={() => { setProductFilter(item.label); setPage(1); setSelectedKeys(new Set()); }}>{item.label} <strong>{item.count}</strong></button>)}</div></div></div>
-        <div className="desktop-alert-filters">
-          <div className="desktop-alert-range" role="group" aria-label="预警状态筛选">{([['active','未解除',activeCount],['recovered','已解除',recoveredCount]] as const).map(([value,label,count]) => <button type="button" key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}>{label} <strong>{count}</strong></button>)}</div>
-          <div className="desktop-alert-range" role="group" aria-label="预警时间范围">{([['today','今日'],['yesterday','昨天'],['7days','7天'],['all','全部']] as const).map(([value,label]) => <button type="button" key={value} aria-pressed={range === value} onClick={() => { setRange(value); setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}>{label}</button>)}</div>
+
+  const toggleGroupSelection = (keys: string[]) => {
+    setSelectedKeys(current => {
+      const next = new Set(current);
+      const all = keys.length > 0 && keys.every(key => next.has(key));
+      for (const key of keys) { if (all) next.delete(key); else next.add(key); }
+      return next;
+    });
+  };
+
+  const renderSeverityIcon = (tone: ReturnType<typeof alertGroupTone>) => {
+    if (tone === "recovered") return <CheckCircle2 size={15} aria-hidden="true" />;
+    if (tone === "ignored") return <BellOff size={15} aria-hidden="true" />;
+    if (tone === "emergency") return <AlertOctagon size={15} aria-hidden="true" />;
+    if (tone === "critical") return <AlertTriangle size={15} aria-hidden="true" />;
+    return <Info size={15} aria-hidden="true" />;
+  };
+
+  const renderAlertRow = (alert: PetAlert) => {
+    const expanded = expandedKeys.has(alert.key);
+    const tone = alertGroupTone(alert);
+    const isChecked = selectedKeys.has(alert.key);
+    const productLabel = monitorAlertProductLabel(alert);
+    const severityLabel = !alert.active ? "已解除" : alert.ignored ? "已静音" : petSeverityLabel(alert.severity);
+    const updatedText = formatAlertDateTime(alert.updatedAt);
+    return (
+      <article key={alert.key} className={`monitor-alert-row tone-${tone}${isChecked ? " is-selected" : ""}${expanded ? " is-expanded" : ""}`}>
+        <div className="monitor-alert-row-main">
+          <input
+            type="checkbox"
+            className="monitor-alert-checkbox"
+            aria-label={`选择预警：${alert.title}`}
+            checked={isChecked}
+            disabled={clearing || !!busyKey}
+            onChange={event => setSelectedKeys(current => {
+              const next = new Set(current);
+              if (event.target.checked) next.add(alert.key);
+              else next.delete(alert.key);
+              return next;
+            })}
+          />
+          <button
+            type="button"
+            className="monitor-alert-content-trigger"
+            aria-expanded={expanded}
+            onClick={() => setExpandedKeys(current => {
+              const next = new Set(current);
+              if (next.has(alert.key)) next.delete(alert.key);
+              else next.add(alert.key);
+              return next;
+            })}
+          >
+            <span className={`monitor-alert-icon tone-${tone}`}>{renderSeverityIcon(tone)}</span>
+            <div className="monitor-alert-copy">
+              <div className="monitor-alert-title-line">
+                <strong title={alert.title}>{alert.title}</strong>
+                <span className="monitor-alert-product-badge">{productLabel}</span>
+                <span className={`monitor-alert-severity-badge tone-${tone}`}>{severityLabel}</span>
+                {alert.occurrences > 1 && <span className="monitor-alert-count-badge" title={`累计触发 ${alert.occurrences} 次`}>×{alert.occurrences}</span>}
+              </div>
+              {alert.detail && !expanded && <p className="monitor-alert-preview" title={alert.detail}>{alert.detail}</p>}
+            </div>
+          </button>
+          <div className="monitor-alert-row-right">
+            <time className="monitor-alert-time" dateTime={new Date(alert.updatedAt * 1000).toISOString()}>{updatedText}</time>
+            <div className="monitor-alert-quick-actions">
+              <button
+                type="button"
+                className="monitor-alert-quick-btn is-link"
+                title={`前往${alertProductLabels[alert.section]}处理`}
+                aria-label={`查看${alertProductLabels[alert.section]}：${alert.title}`}
+                onClick={() => onNavigate(alert.section)}
+              >
+                <span>查看{alertProductLabels[alert.section]}</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </button>
+              {alert.active && (
+                <button
+                  type="button"
+                  className={`monitor-alert-quick-btn${alert.ignored ? " is-active" : ""}`}
+                  title={alert.ignored ? "取消静音提醒" : "静音此条提醒"}
+                  aria-label={alert.ignored ? `取消静音：${alert.title}` : `静音提醒：${alert.title}`}
+                  disabled={!!busyKey || clearing}
+                  onClick={() => void batchIgnoreAlerts([alert.key], !alert.ignored)}
+                >
+                  {alert.ignored ? <BellRing size={13} aria-hidden="true" /> : <BellOff size={13} aria-hidden="true" />}
+                  <span>{busyKey === alert.key ? "处理中…" : alert.ignored ? "恢复提醒" : "静音"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="monitor-alert-expand-btn"
+                aria-expanded={expanded}
+                aria-label={expanded ? "收起详情" : "展开详情"}
+                title={expanded ? "收起详情" : "展开详情"}
+                onClick={() => setExpandedKeys(current => {
+                  const next = new Set(current);
+                  if (next.has(alert.key)) next.delete(alert.key);
+                  else next.add(alert.key);
+                  return next;
+                })}
+              >
+                {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="desktop-alert-selection"><label><input ref={selectAllRef} type="checkbox" checked={allSelected} disabled={!filteredAlerts.length || clearing} aria-label="全选当前筛选结果" onChange={event => setSelectedKeys(current => { const next = new Set(current); for (const alert of filteredAlerts) event.target.checked ? next.add(alert.key) : next.delete(alert.key); return next; })} /><span>全选当前结果（{filteredAlerts.length}）</span></label><button type="button" className="secondary desktop-alert-clear" disabled={selectedCount === 0 || clearing || !!busyKey} onClick={() => void clearSelectedAlerts()}><Trash2 size={14} aria-hidden="true" />{clearing ? "清理中…" : `清理所选${selectedCount ? `（${selectedCount}）` : ""}`}</button></div>
-        {filteredAlerts.length === 0 ? <div className="desktop-alert-empty"><CheckCircle2 size={25} /><strong>{productFilter !== "all" ? `暂无${productFilter}预警` : status === "active" ? "暂无未解除预警" : "暂无已解除预警"}</strong><span>未获取到数据的资源不会被视为正常。</span></div> : <div className="desktop-alert-list">{pageAlerts.map((alert: PetAlert) => {
-          const expanded = expandedKeys.has(alert.key);
-          return <article key={alert.key} className={`desktop-alert-row is-${alert.active ? alert.severity : "recovered"}${expanded ? " is-expanded" : ""}`}><div className="desktop-alert-row-summary"><input type="checkbox" aria-label={`选择预警：${alert.title}`} checked={selectedKeys.has(alert.key)} disabled={clearing || !!busyKey} onChange={event => setSelectedKeys(current => { const next = new Set(current); event.target.checked ? next.add(alert.key) : next.delete(alert.key); return next; })} /><button type="button" className="desktop-alert-disclosure" aria-expanded={expanded} onClick={() => setExpandedKeys(current => { const next = new Set(current); next.has(alert.key) ? next.delete(alert.key) : next.add(alert.key); return next; })}><span className="desktop-alert-row-title"><ShieldAlert size={16} aria-hidden="true" /><strong>{alert.title}</strong><small className="desktop-alert-product-tag">{monitorAlertProductLabel(alert)}</small><span className="desktop-alert-severity-tag">{!alert.active ? "已解除" : alert.ignored ? "已静音" : petSeverityLabel(alert.severity)}</span></span>{expanded ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}</button><time dateTime={new Date(alert.updatedAt * 1000).toISOString()}>{new Date(alert.updatedAt * 1000).toLocaleString()}</time></div>{expanded && <div className="desktop-alert-expanded">{alert.active && alert.ignored && <p className="desktop-alert-muted-note">预警仍在监控，系统已停止重复通知。</p>}<p>{alert.detail}</p><footer><span>{alert.occurrences > 1 ? `发生 ${alert.occurrences} 次` : "监控预警"}</span><div className="desktop-alert-row-actions"><button className="secondary desktop-alert-view" type="button" onClick={() => onNavigate(alert.section)} aria-label={`查看${alertProductLabels[alert.section]}：${alert.title}`}>查看{alertProductLabels[alert.section]}</button>{alert.active && <button className="secondary desktop-alert-action" type="button" disabled={!!busyKey || clearing} onClick={() => { setBusyKey(alert.key); void desktopPetClient.ignore([alert.key], !alert.ignored).then(setSnapshot).catch(reason => setError(platformErrorMessage(reason, "更新预警状态失败。"))).finally(() => setBusyKey("")); }}>{busyKey === alert.key ? "处理中…" : alert.ignored ? "取消静音" : "静音提醒"}</button>}</div></footer></div>}</article>;
-        })}</div>}
-        {filteredAlerts.length > 0 && <PaginationBar className="desktop-alert-pagination" page={safePage} pageSize={pageSize} total={filteredAlerts.length} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />}
+        {expanded && (
+          <div className="monitor-alert-expanded">
+            {alert.active && alert.ignored && (
+              <div className="monitor-alert-muted-banner">
+                <BellOff size={13} aria-hidden="true" />
+                <span>该预警仍在持续监控中，但已静音，不再重复弹窗或气泡提醒。</span>
+              </div>
+            )}
+            <p className="monitor-alert-detail-text">{alert.detail || "暂无详细描述"}</p>
+            <div className="monitor-alert-meta-row">
+              <span>首次发现：<strong>{formatAlertDateTime(alert.firstSeen)}</strong></span>
+              <span>最近更新：<strong>{updatedText}</strong></span>
+              <span>触发次数：<strong>{alert.occurrences} 次</strong></span>
+            </div>
+          </div>
+        )}
       </article>
+    );
+  };
+
+  return <section className="desktop-overview-page desktop-monitor-alerts-page">
+    <header className="monitor-page-header">
+      <div className="monitor-header-copy">
+        <div className="monitor-header-title-row">
+          <h1><BellRing size={19} aria-hidden="true" />监控预警</h1>
+          <span className="monitor-header-checked"><Clock3 size={12} aria-hidden="true" />最近巡检：{checkedLabel}</span>
+          {loading && <span className="monitor-header-syncing" role="status">同步中…</span>}
+        </div>
+        <p>实时汇总本机运维巡检、宝塔面板与云资源到期告警事件。</p>
+      </div>
+      <div className="monitor-page-actions">
+        <button className="monitor-action-btn is-primary" type="button" disabled={checking || loading} onClick={() => void runInspection()}>
+          <Activity size={14} className={checking ? "desktop-overview-spin" : undefined} aria-hidden="true" />
+          <span>{checking ? "巡检中…" : "立即巡检"}</span>
+        </button>
+        <button className="monitor-action-btn" type="button" onClick={() => void openStrategies()}>
+          <Settings2 size={14} aria-hidden="true" />
+          <span>预警策略</span>
+        </button>
+        <button className="monitor-action-btn" type="button" disabled={loading || checking} onClick={() => void refresh()}>
+          <RefreshCw size={14} className={loading ? "desktop-overview-spin" : undefined} aria-hidden="true" />
+          <span>{loading ? "读取中…" : "刷新"}</span>
+        </button>
+      </div>
+    </header>
+
+    {error && <ToastNotice message={error} tone="error" />}
+    {snapshot.lastError && !error && <p className="monitor-last-error" role="status">{snapshot.lastError}</p>}
+
+    <div className="monitor-kpi-strip" role="group" aria-label="告警态势概览">
+      <button
+        type="button"
+        className={`monitor-kpi-card${status === "active" && severityFilters.length === 0 ? " is-active" : ""}`}
+        aria-pressed={status === "active" && severityFilters.length === 0}
+        onClick={() => { setStatus("active"); setSeverityFilters([]); setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}
+      >
+        <div className="monitor-kpi-label"><ShieldAlert size={14} aria-hidden="true" /><span>未解除预警</span></div>
+        <div className="monitor-kpi-value-row"><strong>{activeCount}</strong><small>{ignoredCount > 0 ? `含 ${ignoredCount} 条已静音` : "全部激活中"}</small></div>
+      </button>
+      <button
+        type="button"
+        className={`monitor-kpi-card tone-emergency${status === "active" && severityFilters.length === 1 && severityFilters[0] === "emergency" ? " is-active" : ""}`}
+        aria-pressed={status === "active" && severityFilters.length === 1 && severityFilters[0] === "emergency"}
+        onClick={() => { setStatus("active"); setSeverityFilters(current => current.length === 1 && current[0] === "emergency" ? [] : ["emergency"]); setPage(1); setSelectedKeys(new Set()); }}
+      >
+        <div className="monitor-kpi-label"><AlertOctagon size={14} aria-hidden="true" /><span>超级严重</span></div>
+        <div className="monitor-kpi-value-row"><strong>{emergencyCount}</strong><small>需立即处理</small></div>
+      </button>
+      <button
+        type="button"
+        className={`monitor-kpi-card tone-critical${status === "active" && severityFilters.length === 2 && severityFilters.includes("critical") && severityFilters.includes("warning") ? " is-active" : ""}`}
+        aria-pressed={status === "active" && severityFilters.length === 2 && severityFilters.includes("critical") && severityFilters.includes("warning")}
+        onClick={() => {
+          setStatus("active");
+          setSeverityFilters(current => current.length === 2 && current.includes("critical") && current.includes("warning") ? [] : ["critical", "warning"]);
+          setPage(1);
+          setSelectedKeys(new Set());
+        }}
+      >
+        <div className="monitor-kpi-label"><AlertTriangle size={14} aria-hidden="true" /><span>紧急 / 提醒</span></div>
+        <div className="monitor-kpi-value-row"><strong>{criticalWarningCount}</strong><small>到期与阈值预警</small></div>
+      </button>
+      <button
+        type="button"
+        className={`monitor-kpi-card tone-recovered${status === "recovered" ? " is-active" : ""}`}
+        aria-pressed={status === "recovered"}
+        onClick={() => { setStatus("recovered"); setSeverityFilters([]); setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}
+      >
+        <div className="monitor-kpi-label"><CheckCircle2 size={14} aria-hidden="true" /><span>已解除历史</span></div>
+        <div className="monitor-kpi-value-row"><strong>{recoveredCount}</strong><small>自动恢复记录</small></div>
+      </button>
     </div>
+
+    <section className="monitor-main-panel">
+      <div className="monitor-top-bar">
+        <div className="monitor-top-left">
+          <div className="monitor-segmented" role="group" aria-label="预警状态切换">
+            {([["active", "未解除", activeCount], ["recovered", "已解除", recoveredCount]] as const).map(([value, label, count]) => (
+              <button
+                type="button"
+                key={value}
+                className={status === value ? "is-active" : undefined}
+                aria-pressed={status === value}
+                onClick={() => { setStatus(value); setProductFilter("all"); setSeverityFilters([]); setPage(1); setSelectedKeys(new Set()); }}
+              >
+                <span>{label}</span>
+                <em>{count}</em>
+              </button>
+            ))}
+          </div>
+          <div className="monitor-product-tabs" role="group" aria-label="按预警产品筛选">
+            <button
+              type="button"
+              className={productFilter === "all" ? "is-active" : undefined}
+              aria-pressed={productFilter === "all"}
+              onClick={() => { setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}
+            >
+              <span>全部</span>
+              <em>{statusAlerts.length}</em>
+            </button>
+            {productCounts.map(item => (
+              <button
+                type="button"
+                key={item.label}
+                className={productFilter === item.label ? "is-active" : undefined}
+                aria-pressed={productFilter === item.label}
+                onClick={() => { setProductFilter(current => current === item.label ? "all" : item.label); setPage(1); setSelectedKeys(new Set()); }}
+              >
+                <span>{item.label}</span>
+                <em>{item.count}</em>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="monitor-top-right">
+          <div className="monitor-segmented" role="group" aria-label="预警时间范围">
+            {([["today", "今日"], ["yesterday", "昨天"], ["7days", "7天"], ["all", "全部"]] as const).map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                className={range === value ? "is-active" : undefined}
+                aria-pressed={range === value}
+                onClick={() => { setRange(value); setProductFilter("all"); setPage(1); setSelectedKeys(new Set()); }}
+              >
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="monitor-segmented" role="group" aria-label="告警展示模式">
+            <button type="button" className={viewMode === "list" ? "is-active" : undefined} aria-pressed={viewMode === "list"} title="平铺列表展示" onClick={() => setViewMode("list")}>
+              <List size={12} aria-hidden="true" />
+              <span>列表</span>
+            </button>
+            <button type="button" className={viewMode === "by-product" ? "is-active" : undefined} aria-pressed={viewMode === "by-product"} title="按产品类型分组展示" onClick={() => setViewMode("by-product")}>
+              <FolderOpen size={12} aria-hidden="true" />
+              <span>按产品</span>
+            </button>
+            <button type="button" className={viewMode === "by-severity" ? "is-active" : undefined} aria-pressed={viewMode === "by-severity"} title="按严重级别分组展示" onClick={() => setViewMode("by-severity")}>
+              <Layers size={12} aria-hidden="true" />
+              <span>按级别</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="monitor-filter-bar">
+        <div className="monitor-search-box">
+          <Search size={14} aria-hidden="true" />
+          <input
+            aria-label="搜索监控预警"
+            value={keyword}
+            onChange={event => { setKeyword(event.target.value); setPage(1); }}
+            placeholder="搜索告警标题、详情或产品名称"
+          />
+          {keyword && (
+            <button type="button" className="monitor-search-clear" title="清空搜索" aria-label="清空搜索" onClick={() => { setKeyword(""); setPage(1); }}>
+              <X size={13} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <MultiSelectFilter
+          className="monitor-severity-filter"
+          label="级别"
+          ariaLabel="按严重级别筛选预警"
+          allLabel="全部级别"
+          total={statusAlerts.length}
+          options={severityFilterOptions}
+          selected={severityFilters}
+          onChange={next => { setSeverityFilters(next); setPage(1); setSelectedKeys(new Set()); }}
+        />
+        <div className="monitor-filter-end">
+          <label className="monitor-select-all">
+            <input
+              ref={selectAllRef}
+              type="checkbox"
+              checked={allSelected}
+              disabled={!filteredAlerts.length || clearing}
+              aria-label="全选当前筛选结果"
+              onChange={event => setSelectedKeys(current => {
+                const next = new Set(current);
+                for (const alert of filteredAlerts) {
+                  if (event.target.checked) next.add(alert.key);
+                  else next.delete(alert.key);
+                }
+                return next;
+              })}
+            />
+            <span>全选结果（{filteredAlerts.length}）</span>
+          </label>
+          <button
+            type="button"
+            className="monitor-filter-clear"
+            disabled={activeFilterCount === 0}
+            onClick={() => { setProductFilter("all"); setSeverityFilters([]); setKeyword(""); setPage(1); }}
+          >
+            清除筛选
+          </button>
+        </div>
+      </div>
+
+      {selectedCount > 0 && (
+        <div className="monitor-batch-bar" role="region" aria-label="预警批量操作">
+          <span className="monitor-batch-summary">已选择 <strong>{selectedCount}</strong> 条预警</span>
+          <div className="monitor-batch-actions">
+            {status === "active" && (
+              <>
+                <button
+                  type="button"
+                  disabled={!!busyKey || clearing}
+                  onClick={() => void batchIgnoreAlerts(selectedFilteredAlerts.map(a => a.key), true)}
+                >
+                  <BellOff size={13} aria-hidden="true" />
+                  <span>批量静音</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busyKey || clearing}
+                  onClick={() => void batchIgnoreAlerts(selectedFilteredAlerts.map(a => a.key), false)}
+                >
+                  <BellRing size={13} aria-hidden="true" />
+                  <span>取消静音</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="is-danger"
+              disabled={clearing || !!busyKey}
+              onClick={() => void clearSelectedAlerts()}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>{clearing ? "清理中…" : "清理所选"}</span>
+            </button>
+            <button type="button" onClick={() => setSelectedKeys(new Set())}>
+              <span>取消选择</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {filteredAlerts.length === 0 ? (
+        <div className="monitor-alert-empty">
+          <CheckCircle2 size={28} aria-hidden="true" />
+          <strong>{activeFilterCount > 0 ? "没有符合筛选条件的预警" : status === "active" ? "当前没有未解除预警" : "暂无已解除历史记录"}</strong>
+          <span>{activeFilterCount > 0 ? "可以尝试切换时间范围或清除筛选条件。" : "未获取到数据的资源不会被视为正常。"}</span>
+        </div>
+      ) : viewMode === "list" ? (
+        <div className="monitor-alert-list">{pageAlerts.map(renderAlertRow)}</div>
+      ) : (
+        <div className="monitor-alert-groups">
+          {groupedAlerts.map(group => {
+            const collapsed = collapsedGroups.has(`${viewMode}:${group.id}`);
+            const groupKeys = group.alerts.map(a => a.key);
+            const allGroupSelected = groupKeys.length > 0 && groupKeys.every(k => selectedKeys.has(k));
+            return (
+              <section className="monitor-alert-group" key={`${viewMode}:${group.id}`}>
+                <div className={`monitor-alert-group-head${group.tone ? ` tone-${group.tone}` : ""}`}>
+                  <button
+                    type="button"
+                    className="monitor-alert-group-toggle"
+                    aria-expanded={!collapsed}
+                    onClick={() => setCollapsedGroups(current => {
+                      const next = new Set(current);
+                      const id = `${viewMode}:${group.id}`;
+                      if (next.has(id)) next.delete(id);
+                      else next.add(id);
+                      return next;
+                    })}
+                  >
+                    {collapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                    <span>{group.label}</span>
+                    <em className="monitor-alert-group-count">{group.alerts.length} 条</em>
+                  </button>
+                  <button type="button" className="monitor-alert-group-select" onClick={() => toggleGroupSelection(groupKeys)}>
+                    {allGroupSelected ? "取消本组" : "全选本组"}
+                  </button>
+                </div>
+                {!collapsed && <div className="monitor-alert-list">{group.alerts.map(renderAlertRow)}</div>}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {viewMode === "list" && filteredAlerts.length > 0 && (
+        <PaginationBar className="monitor-alert-pagination" page={safePage} pageSize={pageSize} total={filteredAlerts.length} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
+      )}
+    </section>
+
     {confirmationDialog}
-    {strategiesOpen && <SharedDialog sizeStorageKey="features/overview/desktop-overview-pages/desktop-monitor-alerts-page" title="预警策略" subtitle="查看所有本地资产的监控参与状态与当前规则。调整仅影响后续巡检，不会删除历史预警。" icon={<Settings2 size={20} aria-hidden="true" />} className="desktop-alert-strategy-dialog" closeLabel="关闭预警策略" onClose={() => setStrategiesOpen(false)} footer={<button type="button" className="secondary" onClick={() => setStrategiesOpen(false)}>完成</button>}>
+    {strategiesOpen && <SharedDialog sizeStorageKey="features/overview/desktop-overview-pages/desktop-monitor-alerts-page" title="预警策略" subtitle="查看所有本地资产的监控参与状态与当前规则。调整仅影响后续巡检，不会删除历史预警。" icon={<Settings2 size={19} aria-hidden="true" />} className="desktop-alert-strategy-dialog" closeLabel="关闭预警策略" onClose={() => setStrategiesOpen(false)} footer={<button type="button" className="primary" onClick={() => setStrategiesOpen(false)}>完成</button>}>
       {strategyError && <p className="desktop-overview-message" role="alert">{strategyError}</p>}
-      <div className="desktop-alert-strategy-global"><strong>全局策略</strong><span>运维预警：{strategySettings.monitoring ? "已开启" : "已关闭"}</span><span>到期提醒：提前 {strategySettings.expiryDays} 天</span><span>宝塔面板：CPU {strategySettings.panels ? `${strategySettings.cpuThreshold}%` : "关闭"} · 磁盘 {strategySettings.panelDisk ? `${strategySettings.diskThreshold}%` : "关闭"} · 服务 {strategySettings.panelServices ? "开启" : "关闭"} · 访问异常 {strategySettings.panelAccess ? "开启" : "关闭"}</span></div>
+      <div className="desktop-alert-strategy-global"><strong>当前策略摘要</strong><span>运维预警：{strategySettings.monitoring ? "已开启" : "已关闭"}</span><span>到期提醒：提前 {strategySettings.expiryDays} 天</span><span>宝塔面板：CPU {strategySettings.panels ? `${strategySettings.cpuThreshold}%` : "关闭"} · 磁盘 {strategySettings.panelDisk ? `${strategySettings.diskThreshold}%` : "关闭"} · 服务 {strategySettings.panelServices ? "开启" : "关闭"} · 访问异常 {strategySettings.panelAccess ? "开启" : "关闭"}</span></div>
       <section className="desktop-alert-strategy-config" aria-label="巡检范围与提醒规则">
         <div className="desktop-alert-strategy-config-heading"><strong>巡检范围与提醒规则</strong><label><span>启用运维预警</span><input type="checkbox" aria-label="启用运维预警" checked={strategySettings.monitoring} disabled={!!strategySaving} onChange={event => void updateStrategySettings({ monitoring: event.target.checked })} /></label></div>
         <MonitorScopeGroups settings={strategySettings} disabled={!strategySettings.monitoring || !!strategySaving} onChange={patch => void updateStrategySettings(patch)} />

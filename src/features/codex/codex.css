@@ -278,7 +278,17 @@
 .codex-pool-notice{margin:0;padding:8px 10px;border-left:2px solid var(--jb-accent);border-radius:0 6px 6px 0;background:color-mix(in srgb,var(--jb-accent) 6%,transparent);color:var(--jb-muted);font-size:11.5px;line-height:1.5}
 .codex-pool-picker .selection-card-aside .codex-test-account-summary{max-width:100%;margin-left:0}
 .codex-pool-picker .codex-plan-filter .account-provider-filter-toggle{height:30px;min-height:30px;padding:0 10px;font-size:12px}
-.codex-pool-warning{color:var(--jb-danger);font-size:11px;line-height:1.35}
+.codex-pool-toolbar-refresh{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
+.codex-dialog.codex-pool-dialog .codex-pool-toolbar-refresh > button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;min-height:30px;margin:0;padding:0 10px;border:1px solid var(--jb-border);border-radius:7px;background:var(--jb-surface);color:var(--jb-text);font-size:12px;font-weight:500;white-space:nowrap}
+.codex-dialog.codex-pool-dialog .codex-pool-toolbar-refresh > button:hover:not(:disabled){border-color:color-mix(in srgb,var(--jb-accent) 48%,var(--jb-border));color:var(--jb-accent-strong,var(--jb-accent))}
+.codex-pool-refresh-progress{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:7px 11px;border:1px solid color-mix(in srgb,var(--jb-accent) 30%,var(--jb-border));border-radius:7px;background:color-mix(in srgb,var(--jb-accent) 7%,var(--jb-surface));color:var(--jb-text);font-size:12px}
+.codex-pool-refresh-progress > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.codex-pool-refresh-progress > progress{flex:0 1 150px;height:5px;accent-color:var(--jb-accent)}
+.codex-dialog.codex-pool-dialog .codex-pool-refresh-progress > button{margin-left:auto;height:26px;min-height:26px;padding:0 9px;border-radius:6px;font-size:11.5px}
+.codex-pool-card-head-right{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
+.codex-dialog.codex-pool-dialog .codex-pool-card-refresh{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;min-width:22px;min-height:22px;margin:0;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--jb-muted);cursor:pointer;transition:background-color 120ms ease,color 120ms ease,border-color 120ms ease}
+.codex-dialog.codex-pool-dialog .codex-pool-card-refresh:hover:not(:disabled){border-color:color-mix(in srgb,var(--jb-accent) 40%,var(--jb-border));background:color-mix(in srgb,var(--jb-accent) 10%,var(--jb-surface));color:var(--jb-accent-strong,var(--jb-accent))}
+.codex-pool-warning{display:block;color:var(--jb-danger);font-size:11px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .codex-pool-dialog>.modal-actions{gap:8px}
 .codex-pool-dialog>.modal-actions>.codex-pool-wake{display:inline-flex;align-items:center;gap:5px;margin-right:auto}
 .codex-pool-dialog>.modal-actions>.codex-pool-wake:not(:disabled){border-color:color-mix(in srgb,var(--jb-danger) 52%,var(--jb-border));background:color-mix(in srgb,var(--jb-danger) 7%,var(--jb-bg));color:var(--jb-danger)}
@@ -1522,4 +1532,1063 @@ body:has(.mobile-shell) .codex-page .codex-summary-action-rail button { flex: 1 
   .codex-list-view .codex-card > :is(.codex-list-identity, .codex-list-quota, .codex-list-actions) {
     display: contents;
   }
+}
+
+/* ============================================================================
+ * 移动端适配：页头内嵌主导航后的响应式兼容（不影响手机端原有 2 列网格）
+ * ========================================================================== */
+body:has(.mobile-shell) .codex-page > .codex-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+body:has(.mobile-shell) .codex-page .codex-heading-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+body:has(.mobile-shell) .codex-page .codex-heading-badge {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--mobile-accent, var(--jb-accent)) 12%, var(--mobile-surface, var(--jb-surface)));
+  color: var(--mobile-accent, var(--jb-accent));
+}
+body:has(.mobile-shell) .codex-page .codex-heading-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+body:has(.mobile-shell) .codex-page .codex-heading-count {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mobile-raised, var(--jb-surface-2));
+  color: var(--mobile-muted, var(--jb-muted));
+}
+body:has(.mobile-shell) .codex-page .codex-heading > .codex-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .codex-page .codex-heading > .codex-tabs > button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  gap: 6px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--mobile-muted);
+  background: transparent;
+  font-size: 13px;
+}
+body:has(.mobile-shell) .codex-page .codex-heading > .codex-tabs > button[aria-selected=true] {
+  background: var(--mobile-surface);
+  color: var(--mobile-accent-strong);
+  box-shadow: 0 1px 3px #0000000a;
+}
+body:has(.mobile-shell) .codex-page .codex-heading > .codex-tabs > button::after {
+  display: none;
+}
+
+/* ============================================================================
+ * 桌面端工作台视觉精修：收拢顶部层级、渐进披露批量操作、统一克制卡片质感
+ * ========================================================================== */
+body:not(:has(.mobile-shell)) .codex-overview-reference {
+  padding: 14px 20px 28px;
+}
+body:not(:has(.mobile-shell)) .plugin-page-body > .codex-overview-reference {
+  padding: 0;
+}
+body:not(:has(.mobile-shell)) .plugin-page-body > .codex-page > .codex-heading > .codex-heading-identity {
+  display: none;
+}
+
+/* 1. 紧凑单行页头 + 分段主导航（节省一整行高度） */
+body:not(:has(.mobile-shell)) .codex-overview-reference > .codex-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 10px;
+  padding: 0;
+}
+body:not(:has(.mobile-shell)) .codex-heading-identity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+body:not(:has(.mobile-shell)) .codex-heading-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 24%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 10%, var(--jb-surface));
+  color: var(--jb-accent);
+}
+body:not(:has(.mobile-shell)) .codex-heading-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+body:not(:has(.mobile-shell)) .codex-heading-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference > .codex-heading h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--jb-text);
+  letter-spacing: -0.01em;
+}
+body:not(:has(.mobile-shell)) .codex-heading-count {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference > .codex-heading p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--jb-muted);
+}
+
+/* 分段式主导航条 */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-heading > .codex-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--jb-border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--jb-surface-2) 80%, var(--jb-bg));
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-heading > .codex-tabs > button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-heading > .codex-tabs > button::after {
+  display: none;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-heading > .codex-tabs > button:hover {
+  color: var(--jb-text);
+  background: color-mix(in srgb, var(--jb-surface) 65%, transparent);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-heading > .codex-tabs > button[aria-selected=true] {
+  border-color: color-mix(in srgb, var(--jb-border) 85%, transparent);
+  background: var(--jb-surface);
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+/* 2. 极简配置状态微条（彻底修复 code 橙色串味，收拢低频操作） */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0 0 10px;
+  padding: 5px 10px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--jb-surface-2) 55%, var(--jb-surface));
+  font-size: 12px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-source {
+  display: flex;
+  align-items: center;
+  flex: 1 1 360px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-source > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-label {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-source code.codex-config-path {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--jb-text);
+  font-family: var(--jb-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 11.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--jb-success, #16a34a) 28%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #16a34a) 8%, var(--jb-surface));
+  color: color-mix(in srgb, var(--jb-success, #16a34a) 82%, var(--jb-text));
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-scope.is-project {
+  border-color: color-mix(in srgb, var(--jb-accent) 32%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 9%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-bar button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-bar button:hover:not(:disabled) {
+  border-color: var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-config-bar .codex-config-icon-btn {
+  width: 26px;
+  padding: 0;
+}
+
+/* 通用下拉弹出菜单（目录与项目 / 更多工具） */
+.codex-menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.codex-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  min-width: 176px;
+  padding: 4px;
+  border: 1px solid var(--jb-border);
+  border-radius: 9px;
+  background: var(--jb-surface);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-dropdown-menu > button {
+  width: 100%;
+  justify-content: flex-start;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  gap: 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-text);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-dropdown-menu > button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-dropdown-menu > button:disabled {
+  color: var(--jb-muted);
+  opacity: 0.48;
+}
+
+/* 3. 一体化账号工具栏卡片 + 渐进披露批量条 */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-bottom: 14px;
+  padding: 0;
+  border: 1px solid var(--jb-border);
+  border-radius: 10px;
+  background: var(--jb-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 9px 12px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-filters {
+  display: flex;
+  align-items: center;
+  flex: 1 1 560px;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-search {
+  flex: 0 1 230px;
+  min-width: 170px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  gap: 6px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-input);
+  color: var(--jb-muted);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-search:focus-within {
+  border-color: var(--jb-accent);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--jb-accent) 18%, transparent);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-search input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-size: 12px;
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-search-clear:hover {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-plan-filter .account-provider-filter-toggle,
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-plan select,
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-sort-dir-btn {
+  height: 30px;
+  min-height: 30px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px !important;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-size: 12px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-plan-filter .account-provider-filter-toggle:hover,
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-plan select:hover,
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-sort-dir-btn:hover {
+  border-color: color-mix(in srgb, var(--jb-accent) 45%, var(--jb-border));
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar .codex-sort-dir-btn[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--jb-accent) 48%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 9%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+
+/* 分段槽视图切换器 */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--jb-border);
+  border-radius: 7px;
+  background: var(--jb-surface-2);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-view-switch > button {
+  width: 26px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-view-switch > button:hover:not(:disabled) {
+  color: var(--jb-text);
+  background: color-mix(in srgb, var(--jb-surface) 70%, transparent);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-view-switch > button[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--jb-border) 80%, transparent);
+  background: var(--jb-surface);
+  color: var(--jb-accent-strong, var(--jb-accent));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+/* 顶部右侧操作区：主按钮突出 + 轻图标组 */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow .codex-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow .codex-actions > button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--jb-muted);
+  font-size: 12px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow .codex-actions > button:hover:not(:disabled) {
+  border-color: var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow .codex-actions > button[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 10%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow .codex-actions > button.codex-primary-add-btn {
+  width: auto;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  gap: 5px;
+  margin-right: 4px;
+  border: 1px solid var(--jb-accent);
+  border-radius: 7px;
+  background: var(--jb-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-overview-toolrow .codex-actions > button.codex-primary-add-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent-strong, var(--jb-accent));
+  background: var(--jb-accent-strong, var(--jb-accent));
+  color: #fff;
+}
+
+/* 第 2 行：分组胶囊 + 精简右侧工具 */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--jb-border) 72%, transparent);
+  background: color-mix(in srgb, var(--jb-surface-2) 35%, var(--jb-surface));
+  border-radius: 0 0 9px 9px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar:has(.codex-selection-bar) .codex-toolbar-actions {
+  border-radius: 0;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions > .codex-select {
+  min-height: 26px;
+  gap: 6px;
+  color: var(--jb-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs > button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs > button strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs > button:hover:not(:disabled) {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs > button[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 10%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-weight: 600;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs > button.codex-group-manage-btn {
+  border: 1px dashed var(--jb-border-strong, var(--jb-border));
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-group-tabs > button.codex-group-manage-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 48%, var(--jb-border));
+  color: var(--jb-accent-strong, var(--jb-accent));
+  background: color-mix(in srgb, var(--jb-accent) 6%, var(--jb-surface));
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-toolbar-actions .codex-hint-inline {
+  margin-right: auto;
+  min-height: 26px;
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+body:not(:has(.mobile-shell)) .codex-toolbar-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-tool-ghost-btn {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-tool-ghost-btn:hover:not(:disabled) {
+  border-color: var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-text);
+}
+
+/* 上下文批量操作条（仅勾选账号时显示） */
+body:not(:has(.mobile-shell)) .codex-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--jb-accent) 26%, var(--jb-border));
+  border-radius: 0 0 9px 9px;
+  background: color-mix(in srgb, var(--jb-accent) 7%, var(--jb-surface));
+}
+body:not(:has(.mobile-shell)) .codex-selection-count {
+  font-size: 12px;
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-weight: 500;
+  white-space: nowrap;
+}
+body:not(:has(.mobile-shell)) .codex-selection-count strong {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+body:not(:has(.mobile-shell)) .codex-selection-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-selection-bar button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 24%, var(--jb-border));
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-size: 11.5px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-selection-bar button:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-selection-bar .codex-selection-danger {
+  border-color: color-mix(in srgb, var(--jb-danger, #df4545) 36%, var(--jb-border));
+  color: var(--jb-danger, #df4545);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-selection-bar .codex-selection-danger:hover:not(:disabled) {
+  border-color: var(--jb-danger, #df4545);
+  background: color-mix(in srgb, var(--jb-danger, #df4545) 8%, var(--jb-surface));
+  color: var(--jb-danger, #df4545);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-selection-bar .codex-selection-clear {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-selection-bar .codex-selection-clear:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--jb-surface) 80%, transparent);
+  color: var(--jb-text);
+}
+
+/* 4. 统一主卡片质感（API 服务概览 + 账号卡片，0 抖动） */
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-reference-grid {
+  gap: 14px;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-reference-grid .codex-card {
+  min-height: 318px;
+  padding: 15px 16px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 12px;
+  background: var(--jb-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-reference-grid .codex-card:hover {
+  border-color: color-mix(in srgb, var(--jb-accent) 34%, var(--jb-border));
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+body:not(:has(.mobile-shell)) .codex-overview-reference .codex-reference-grid .codex-card.current {
+  border-color: color-mix(in srgb, var(--jb-accent) 52%, var(--jb-border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--jb-accent) 18%, transparent), 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+/* 4a. API 服务概览卡精修 */
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-title {
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--jb-border) 75%, transparent);
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-title > strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-reference .codex-summary-pool-button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 999px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-reference .codex-summary-pool-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 45%, var(--jb-border));
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-status-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--jb-muted);
+  opacity: 0.65;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-status-badge.is-running {
+  border-color: color-mix(in srgb, var(--jb-success, #16a34a) 35%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #16a34a) 10%, var(--jb-surface));
+  color: color-mix(in srgb, var(--jb-success, #16a34a) 82%, var(--jb-text));
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-status-badge.is-running::before {
+  background: var(--jb-success, #16a34a);
+  opacity: 1;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-field {
+  margin-bottom: 8px;
+  padding: 3px 6px 3px 8px;
+  min-height: 30px;
+  border: 1px solid color-mix(in srgb, var(--jb-border) 80%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--jb-surface-2) 55%, var(--jb-surface));
+  gap: 7px;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-reference .codex-summary-field select {
+  width: auto;
+  min-width: 58px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-field code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--jb-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 11px;
+  color: var(--jb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-field code.is-placeholder {
+  font-family: inherit;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-reference .codex-summary-field button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-reference .codex-summary-field button:hover:not(:disabled) {
+  background: var(--jb-surface);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-summary-binding {
+  margin: 4px 0 8px;
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-binding button {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 30%, var(--jb-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jb-accent) 8%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-size: 11px;
+  font-weight: 500;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-pool {
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--jb-border) 90%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--jb-surface-2) 68%, var(--jb-surface));
+  font-size: 11.5px;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-pool strong {
+  font-weight: 600;
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-pool > span {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+body:not(:has(.mobile-shell)) .codex-summary-health {
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+body:not(:has(.mobile-shell)) .codex-summary-health strong {
+  color: var(--jb-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+body:not(:has(.mobile-shell)) .codex-summary-health strong.is-ready {
+  color: color-mix(in srgb, var(--jb-success, #16a34a) 80%, var(--jb-text));
+}
+body:not(:has(.mobile-shell)) .codex-summary-health strong.has-error {
+  color: var(--jb-danger, #df4545);
+}
+body:not(:has(.mobile-shell)) .codex-summary-counters {
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+body:not(:has(.mobile-shell)) .codex-summary-reference .codex-summary-help {
+  margin: 0 0 10px;
+  font-size: 11px;
+}
+body:not(:has(.mobile-shell)) .codex-summary-action-rail {
+  gap: 3px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--jb-border) 72%, transparent);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-action-rail button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--jb-muted);
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-action-rail button:hover:not(:disabled) {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-action-rail button.codex-summary-start-btn:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 36%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 10%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-action-rail button.codex-summary-start-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #fff;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-action-rail button.codex-summary-stop-btn:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-danger, #df4545) 36%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-danger, #df4545) 8%, var(--jb-surface));
+  color: var(--jb-danger, #df4545);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-summary-action-rail button.codex-summary-stop-btn:hover:not(:disabled) {
+  border-color: var(--jb-danger, #df4545);
+  background: color-mix(in srgb, var(--jb-danger, #df4545) 14%, var(--jb-surface));
+}
+
+/* 4b. 账号卡片精修（统一柔和胶囊、清爽无框底部轻图标） */
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-title {
+  gap: 8px;
+  min-height: 24px;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-title input {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-title h2 {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-title .codex-badge {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--jb-surface-2);
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-title .codex-current-badge {
+  border-color: color-mix(in srgb, var(--jb-success, #16a34a) 35%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #16a34a) 12%, var(--jb-surface));
+  color: color-mix(in srgb, var(--jb-success, #16a34a) 85%, var(--jb-text));
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card .codex-account-controls {
+  gap: 7px;
+  margin: 8px 0 6px;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card .codex-account-kind {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-account-action-row {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-card .codex-account-action-row > button {
+  height: 23px;
+  min-height: 23px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  gap: 4px;
+  color: var(--jb-muted);
+  border: 1px solid var(--jb-border);
+  background: color-mix(in srgb, var(--jb-surface-2) 60%, var(--jb-surface));
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-card .codex-account-action-row > button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border));
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-card .codex-account-action-row > :is(.codex-reset-chip[data-available=true], .codex-pool-link[aria-pressed=true]) {
+  color: color-mix(in srgb, var(--jb-success, #16a34a) 82%, var(--jb-text));
+  border-color: color-mix(in srgb, var(--jb-success, #16a34a) 30%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #16a34a) 8%, var(--jb-surface));
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-card .codex-account-action-row > .codex-pool-link[aria-pressed=false] {
+  color: var(--jb-accent-strong, var(--jb-accent));
+  border-color: color-mix(in srgb, var(--jb-accent) 28%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 6%, var(--jb-surface));
+}
+/* 代理已设：替换刺眼的实心深棕，改为全站统一的柔和主题橙胶囊 */
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-card .codex-account-action-row > .codex-proxy-chip[data-configured=true] {
+  color: var(--jb-accent-strong, var(--jb-accent));
+  border-color: color-mix(in srgb, var(--jb-accent) 38%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 10%, var(--jb-surface));
+  font-weight: 600;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-card .codex-account-action-row > .codex-proxy-chip[data-configured=true]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 62%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 16%, var(--jb-surface));
+}
+
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card .codex-account-id {
+  margin: 6px 0 8px;
+  font-size: 11px;
+  color: var(--jb-muted);
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-quota progress {
+  height: 5px;
+  border-radius: 999px;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid progress::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--jb-muted) 14%, var(--jb-surface-2));
+  border-radius: 999px;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid progress::-webkit-progress-value {
+  border-radius: 999px;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-subscription {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--jb-border) 82%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--jb-surface-2) 55%, var(--jb-surface));
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-subscription button {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--jb-muted);
+  font-size: 11px;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid .codex-subscription button:hover:not(:disabled) {
+  background: var(--jb-surface);
+  color: var(--jb-text);
+}
+
+/* 账号卡底部：清爽透明轻图标，去掉 8 个灰方框 */
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-bottom {
+  padding-top: 8px;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid .codex-card-bottom > small {
+  padding-bottom: 7px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+body:not(:has(.mobile-shell)) .codex-reference-grid article .codex-card-actions {
+  gap: 3px;
+  margin-top: 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--jb-border) 72%, transparent);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid article .codex-card-actions button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--jb-muted);
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid article .codex-card-actions button:hover:not(:disabled) {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid article .codex-card-actions button.codex-card-action-primary:not(:disabled) {
+  color: var(--jb-text);
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid article .codex-card-actions button.codex-card-action-primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--jb-accent) 36%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 10%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+body:not(:has(.mobile-shell)) .codex-page .codex-reference-grid article .codex-card-actions button.codex-card-action-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--jb-danger, #df4545) 10%, var(--jb-surface));
+  color: var(--jb-danger, #df4545);
 }

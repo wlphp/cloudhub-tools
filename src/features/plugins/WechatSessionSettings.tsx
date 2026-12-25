@@ -6,11 +6,12 @@ interface Props {
   enabled: boolean;
   busy: boolean;
   path: string;
+  autoClickLogin: boolean;
   operate: (action: () => Promise<void>) => Promise<void>;
   notify: (message: string) => void;
 }
 
-export function WechatSessionSettings({ enabled, busy, path, operate, notify }: Props) {
+export function WechatSessionSettings({ enabled, busy, path, autoClickLogin, operate, notify }: Props) {
   const [items, setItems] = useState<WechatSession[]>([]);
   const [dataPath, setDataPath] = useState(() => {
     try { return localStorage.getItem("wechat-login-data-path") || ""; } catch { return ""; }
@@ -84,19 +85,31 @@ export function WechatSessionSettings({ enabled, busy, path, operate, notify }: 
     if (status.runningProcesses > 0) throw new Error("请先从托盘退出所有微信，再批量启动已保存配置。");
     if (batchStopped.current) return;
     let completed = 0;
+    let totalClicked = 0;
     try {
       for (const item of queue) {
         if (batchStopped.current) throw new Error(`已停止后续启动，已${resultUnit} ${completed}/${queue.length} 个${quickIntervalMs === undefined ? "窗口" : "启动请求"}。关闭设置不会关闭已打开的微信。`);
         setBatchProgress({ current: completed + 1, total: queue.length });
         notify(`正在${resultUnit} ${completed + 1}/${queue.length}：“${item.label}”。请等批量任务完成后再检查窗口并登录微信。`);
-        try { await pluginsClient.launchWechatSession(item.id, path, quickIntervalMs); }
+        try {
+          const res = await pluginsClient.launchWechatSession(item.id, path, quickIntervalMs, quickIntervalMs === undefined ? autoClickLogin : false);
+          totalClicked += res?.clicked ?? 0;
+        }
         catch (reason) {
           throw new Error(`批量启动已停止：已${resultUnit} ${completed}/${queue.length} 个${quickIntervalMs === undefined ? "窗口" : "启动请求"}，在“${item.label}”处失败。${reason instanceof Error ? reason.message : "请检查微信窗口和配置占用状态。"}`);
         }
         completed++;
       }
       if (batchStopped.current) throw new Error(`已停止后续启动，已${resultUnit} ${completed}/${queue.length} 个${quickIntervalMs === undefined ? "窗口" : "启动请求"}。关闭设置不会关闭已打开的微信。`);
-      notify(quickIntervalMs === undefined ? `已准备 ${completed}/${queue.length} 个微信窗口，请核对各自头像后分别登录；窗口出现不代表登录成功。` : `已提交 ${completed}/${queue.length} 个快速启动请求，额外间隔 ${quickIntervalMs} 毫秒。请检查实际窗口及头像；请求提交不代表多开或登录成功。`);
+      if (autoClickLogin && quickIntervalMs !== undefined && completed > 0) {
+        notify(`已提交 ${completed}/${queue.length} 个启动请求，正在等待窗口出现并自动点击「进入微信」…`);
+        const clickRes = await pluginsClient.clickWechatLoginButtons(8000, completed);
+        totalClicked += clickRes?.clicked ?? 0;
+      }
+      const clickSuffix = autoClickLogin
+        ? (totalClicked > 0 ? `，已自动点击 ${totalClicked} 个「进入微信」按钮（如手机未开免确认自动登录，请在手机端确认）` : "，未检测到可点击的「进入微信」按钮（可能已直接进入或需要扫码）")
+        : "";
+      notify(quickIntervalMs === undefined ? `已准备 ${completed}/${queue.length} 个微信窗口${clickSuffix}；请核对各自头像与登录状态。` : `已提交 ${completed}/${queue.length} 个快速启动请求（额外间隔 ${quickIntervalMs} 毫秒）${clickSuffix}。`);
     } finally {
       setBatchProgress(null);
       if (!batchStopped.current) {
@@ -147,8 +160,11 @@ export function WechatSessionSettings({ enabled, busy, path, operate, notify }: 
     {loadError ? <p>配置列表读取失败，请点击“刷新配置”重试。</p> : profiles.length === 0 ? <p className="wechat-session-help">尚未保存账号配置。</p> : <ul className="wechat-session-list">{profiles.map(item => <li key={item.id}>
       <div><strong>{item.label}</strong><small>{item.family || "版本未知，请重启客户端并刷新配置"} · {new Date(item.createdAt * 1000).toLocaleString()} · {item.dataPath}</small>{item.family && !matchesClient(item.family) && <small>与当前客户端版本不匹配，请切换对应客户端或使用当前版本重新保存配置。</small>}</div>
       <div className="wechat-session-row-actions"><button type="button" className="primary" disabled={!path || !item.family || !matchesClient(item.family)} onClick={() => void operate(async () => {
-        await pluginsClient.launchWechatSession(item.id, path);
-        notify("配置已恢复，已检测到新的微信窗口。请核对头像与账号后再启动下一个；这不代表登录成功。");
+        const res = await pluginsClient.launchWechatSession(item.id, path, undefined, autoClickLogin);
+        const clickNote = autoClickLogin
+          ? (res?.clicked ? "，已自动点击「进入微信」按钮（如手机未开免确认自动登录，请在手机端确认）" : "，未检测到「进入微信」按钮（可能已直接进入或需要扫码）")
+          : "";
+        notify(`配置已恢复，已检测到新的微信窗口${clickNote}。请核对头像与账号后再启动下一个。`);
         await reload();
       })}><Play size={14} aria-hidden="true" />恢复并启动</button>
       <button type="button" className="secondary" aria-label={`删除配置 ${item.label}`} onClick={() => {

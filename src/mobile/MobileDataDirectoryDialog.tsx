@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, File, Folder, RefreshCw } from "lucide-react";
+import { runningInTauri } from "../platform/api";
 import { appClient, type AppDataEntry } from "../platform/clients/app";
 import { SharedDialog } from "../shared/SharedDialog";
+
+const previewEntriesByDir: Record<string, AppDataEntry[]> = {
+  "": [
+    { name: "backups", directory: true, sizeBytes: 0 },
+    { name: "cloudhub-dev.sqlite3", directory: false, sizeBytes: 184320 },
+  ],
+  backups: [
+    { name: "preview-auto-backup.chdb", directory: false, sizeBytes: 98304 },
+  ],
+};
 
 function sizeText(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -18,6 +29,11 @@ export function MobileDataDirectoryDialog({ onClose }: { onClose: () => void }) 
   useEffect(() => {
     let active = true;
     setLoading(true); setError(""); setEntries([]);
+    if (!runningInTauri) {
+      setEntries(previewEntriesByDir[directory] ?? []);
+      setLoading(false);
+      return () => { active = false; };
+    }
     void appClient.listDataDirectory(directory).then(value => { if (active) setEntries(value); })
       .catch(() => { if (active) setError("读取目录失败，请刷新重试。"); })
       .finally(() => { if (active) setLoading(false); });

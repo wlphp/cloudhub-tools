@@ -98,6 +98,7 @@ export type ManagedHost = {
   last_checked_at?: number | null;
   last_error?: string | null;
   remark?: string | null;
+  proxy_id?: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -118,6 +119,7 @@ export type ManagedHostDraft = {
   source_account_id?: number | null;
   source_asset_key?: string | null;
   remark: string;
+  proxy_id?: string | null;
 };
 
 export type PanelConnection = {
@@ -137,6 +139,7 @@ export type PanelConnection = {
   last_checked_at?: number | null;
   last_error?: string | null;
   remark?: string | null;
+  proxy_id?: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -153,6 +156,7 @@ export type PanelConnectionDraft = {
   source_account_id?: number | null;
   source_asset_key?: string | null;
   remark: string;
+  proxy_id?: string | null;
   ssh_port?: number;
   ssh_username?: string;
   ssh_auth_method?: SshAuthMethod;

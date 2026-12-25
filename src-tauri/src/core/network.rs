@@ -279,6 +279,305 @@ where
     configure(builder).build().map_err(|error| format!("初始化 HTTP 客户端失败: {error}"))
 }
 
+pub fn http_client_for_proxy_id_with<F>(proxy_id: Option<&str>, configure: F) -> Result<reqwest::Client, String>
+where
+    F: FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+{
+    let pool = active().read().map_err(|_| "全局代理状态不可用".to_string())?.clone();
+    build_client_with_pool(pool.as_ref(), proxy_id, configure)
+}
+
+fn resolve_tcp_proxy_with_pool(pool: Option<&ProxyPoolConfig>, proxy_id: Option<&str>) -> Result<Option<ProxyConfig>, String> {
+    match proxy_id.map(str::trim).filter(|v| !v.is_empty()) {
+        Some("direct") => Ok(None),
+        Some(id) => {
+            let entry = pool
+                .and_then(|p| p.proxies.iter().find(|item| item.id == id))
+                .ok_or_else(|| "所选代理已不在代理池中，请在配置中重新选择".to_string())?;
+            Ok(Some(ProxyConfig {
+                enabled: true,
+                url: entry.url.clone(),
+                username: entry.username.clone(),
+                password: entry.password.clone(),
+            }))
+        }
+        None => Ok(pool
+            .filter(|p| p.enabled)
+            .and_then(selected_proxy)
+            .map(|entry| ProxyConfig {
+                enabled: true,
+                url: entry.url.clone(),
+                username: entry.username.clone(),
+                password: entry.password.clone(),
+            })),
+    }
+}
+
+fn format_authority_host_port(host: &str, port: u16) -> String {
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+async fn connect_via_http_proxy(
+    proxy_host: &str,
+    proxy_port: u16,
+    username: &str,
+    password: &str,
+    target_host: &str,
+    target_port: u16,
+) -> Result<tokio::net::TcpStream, String> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut stream = tokio::net::TcpStream::connect((proxy_host, proxy_port))
+        .await
+        .map_err(|error| format!("连接 HTTP 代理失败: {error}"))?;
+    let authority = format_authority_host_port(target_host, target_port);
+    let mut request = format!(
+        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: Keep-Alive\r\n"
+    );
+    if !username.is_empty() || !password.is_empty() {
+        let token = B64.encode(format!("{username}:{password}"));
+        request.push_str(&format!("Proxy-Authorization: Basic {token}\r\n"));
+    }
+    request.push_str("\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|error| format!("发送 HTTP 代理隧道请求失败: {error}"))?;
+    stream
+        .flush()
+        .await
+        .map_err(|error| format!("发送 HTTP 代理隧道请求失败: {error}"))?;
+
+    let mut response = Vec::with_capacity(256);
+    let mut byte = [0u8; 1];
+    while response.len() < 16_384 {
+        let n = stream
+            .read(&mut byte)
+            .await
+            .map_err(|error| format!("读取 HTTP 代理响应失败: {error}"))?;
+        if n == 0 {
+            return Err("HTTP 代理在隧道建立前关闭了连接".into());
+        }
+        response.push(byte[0]);
+        if response.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    if !response.ends_with(b"\r\n\r\n") {
+        return Err("HTTP 代理响应头异常或过长".into());
+    }
+    let header_text = String::from_utf8_lossy(&response);
+    let status_line = header_text.lines().next().unwrap_or_default().trim();
+    let code = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(0);
+    if code == 200 {
+        return Ok(stream);
+    }
+    if code == 407 {
+        return Err("代理要求身份认证（HTTP 407），请检查代理账号和密码".into());
+    }
+    Err(format!(
+        "HTTP 代理拒绝建立 SSH 隧道（状态码 {code}），请确认代理允许 CONNECT 目标端口"
+    ))
+}
+
+async fn connect_via_socks5_proxy(
+    proxy_host: &str,
+    proxy_port: u16,
+    username: &str,
+    password: &str,
+    target_host: &str,
+    target_port: u16,
+) -> Result<tokio::net::TcpStream, String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut stream = tokio::net::TcpStream::connect((proxy_host, proxy_port))
+        .await
+        .map_err(|error| format!("连接 SOCKS5 代理失败: {error}"))?;
+    let use_auth = !username.is_empty() || !password.is_empty();
+    let greeting: &[u8] = if use_auth { &[0x05, 0x02, 0x00, 0x02] } else { &[0x05, 0x01, 0x00] };
+    stream
+        .write_all(greeting)
+        .await
+        .map_err(|error| format!("SOCKS5 代理握手失败: {error}"))?;
+    let mut choice = [0u8; 2];
+    stream
+        .read_exact(&mut choice)
+        .await
+        .map_err(|error| format!("读取 SOCKS5 代理握手响应失败: {error}"))?;
+    if choice[0] != 0x05 {
+        return Err("代理未返回有效的 SOCKS5 协议响应，请检查代理协议类型".into());
+    }
+    match choice[1] {
+        0x00 => {}
+        0x02 => {
+            if !use_auth {
+                return Err("SOCKS5 代理要求用户名和密码认证，请在代理池中补充认证信息".into());
+            }
+            let u_bytes = username.as_bytes();
+            let p_bytes = password.as_bytes();
+            if u_bytes.len() > 255 || p_bytes.len() > 255 {
+                return Err("SOCKS5 代理用户名或密码长度超出协议限制".into());
+            }
+            let mut auth = Vec::with_capacity(3 + u_bytes.len() + p_bytes.len());
+            auth.push(0x01);
+            auth.push(u_bytes.len() as u8);
+            auth.extend_from_slice(u_bytes);
+            auth.push(p_bytes.len() as u8);
+            auth.extend_from_slice(p_bytes);
+            stream
+                .write_all(&auth)
+                .await
+                .map_err(|error| format!("发送 SOCKS5 认证信息失败: {error}"))?;
+            let mut auth_resp = [0u8; 2];
+            stream
+                .read_exact(&mut auth_resp)
+                .await
+                .map_err(|error| format!("读取 SOCKS5 认证结果失败: {error}"))?;
+            if auth_resp[1] != 0x00 {
+                return Err("SOCKS5 代理账号或密码认证失败".into());
+            }
+        }
+        0xFF => {
+            return Err("SOCKS5 代理拒绝当前认证方式，请检查账号和密码配置".into());
+        }
+        other => {
+            return Err(format!("SOCKS5 代理返回不支持的认证方式（0x{other:02x}）"));
+        }
+    }
+
+    let trimmed_host = target_host.trim().trim_start_matches('[').trim_end_matches(']');
+    let mut req = Vec::with_capacity(10 + trimmed_host.len());
+    req.extend_from_slice(&[0x05, 0x01, 0x00]);
+    if let Ok(ip) = trimmed_host.parse::<std::net::IpAddr>() {
+        match ip {
+            std::net::IpAddr::V4(v4) => {
+                req.push(0x01);
+                req.extend_from_slice(&v4.octets());
+            }
+            std::net::IpAddr::V6(v6) => {
+                req.push(0x04);
+                req.extend_from_slice(&v6.octets());
+            }
+        }
+    } else {
+        let domain = trimmed_host.as_bytes();
+        if domain.is_empty() || domain.len() > 255 {
+            return Err("目标 SSH 主机地址无效".into());
+        }
+        req.push(0x03);
+        req.push(domain.len() as u8);
+        req.extend_from_slice(domain);
+    }
+    req.extend_from_slice(&target_port.to_be_bytes());
+    stream
+        .write_all(&req)
+        .await
+        .map_err(|error| format!("发送 SOCKS5 连接请求失败: {error}"))?;
+
+    let mut head = [0u8; 4];
+    stream
+        .read_exact(&mut head)
+        .await
+        .map_err(|error| format!("读取 SOCKS5 连接响应失败: {error}"))?;
+    if head[0] != 0x05 {
+        return Err("SOCKS5 代理返回了无效响应".into());
+    }
+    if head[1] != 0x00 {
+        let reason = match head[1] {
+            0x01 => "代理服务器内部错误",
+            0x02 => "代理规则禁止访问该目标地址或端口",
+            0x03 => "网络不可达",
+            0x04 => "目标主机不可达",
+            0x05 => "目标端口拒绝连接",
+            0x06 => "连接超时（TTL 过期）",
+            0x07 => "代理不支持 TCP 转发命令",
+            0x08 => "代理不支持目标地址类型",
+            _ => "未知代理错误",
+        };
+        return Err(format!("SOCKS5 代理连接目标失败：{reason}（0x{:02x}）", head[1]));
+    }
+    match head[3] {
+        0x01 => {
+            let mut rest = [0u8; 6];
+            stream.read_exact(&mut rest).await.map_err(|error| format!("读取 SOCKS5 响应尾失败: {error}"))?;
+        }
+        0x04 => {
+            let mut rest = [0u8; 18];
+            stream.read_exact(&mut rest).await.map_err(|error| format!("读取 SOCKS5 响应尾失败: {error}"))?;
+        }
+        0x03 => {
+            let mut len = [0u8; 1];
+            stream.read_exact(&mut len).await.map_err(|error| format!("读取 SOCKS5 响应尾失败: {error}"))?;
+            let mut rest = vec![0u8; len[0] as usize + 2];
+            stream.read_exact(&mut rest).await.map_err(|error| format!("读取 SOCKS5 响应尾失败: {error}"))?;
+        }
+        _ => return Err("SOCKS5 代理返回了不支持的绑定地址类型".into()),
+    }
+    Ok(stream)
+}
+
+async fn connect_tcp_through_proxy(
+    proxy: &ProxyConfig,
+    target_host: &str,
+    target_port: u16,
+) -> Result<tokio::net::TcpStream, String> {
+    let normalized = normalize_url(&proxy.url)?;
+    let parsed = reqwest::Url::parse(&normalized).map_err(|_| "所选代理地址无效")?;
+    let proxy_host = parsed.host_str().ok_or("所选代理缺少主机地址")?;
+    let scheme = parsed.scheme();
+    let default_port = match scheme {
+        "http" => 80,
+        "https" => 443,
+        "socks5" | "socks5h" | "socks4" | "socks4a" => 1080,
+        _ => return Err(format!("SSH 代理暂不支持 {scheme} 协议，请使用 HTTP 或 SOCKS5 代理")),
+    };
+    let proxy_port = parsed.port().unwrap_or(default_port);
+    let fut = async {
+        match scheme {
+            "http" => {
+                connect_via_http_proxy(proxy_host, proxy_port, &proxy.username, &proxy.password, target_host, target_port).await
+            }
+            "socks5" | "socks5h" => {
+                connect_via_socks5_proxy(proxy_host, proxy_port, &proxy.username, &proxy.password, target_host, target_port).await
+            }
+            _ => Err(format!("SSH 代理暂不支持 {scheme} 协议，请选用 http:// 或 socks5:// 代理节点")),
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(15), fut)
+        .await
+        .map_err(|_| "通过代理建立 SSH 连接超时（15 秒），请检查代理节点是否可用".to_string())?
+}
+
+pub async fn connect_tcp_for_proxy_id(
+    target_host: &str,
+    target_port: u16,
+    proxy_id: Option<&str>,
+) -> Result<tokio::net::TcpStream, String> {
+    let proxy = {
+        let pool = active().read().map_err(|_| "全局代理状态不可用".to_string())?.clone();
+        resolve_tcp_proxy_with_pool(pool.as_ref(), proxy_id)?
+    };
+    match proxy {
+        Some(config) => connect_tcp_through_proxy(&config, target_host, target_port).await,
+        None => tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            tokio::net::TcpStream::connect((target_host, target_port)),
+        )
+        .await
+        .map_err(|_| "连接目标主机超时（15 秒）".to_string())?
+        .map_err(|error| format!("连接目标主机失败: {error}")),
+    }
+}
+
 pub fn http_client_for_account_with<F>(account_id: i64, configure: F) -> Result<reqwest::Client, String>
 where
     F: FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
@@ -558,5 +857,76 @@ mod tests {
         assert!(build_client_with_pool(Some(&pool), Some("node-1"), |b| b).is_ok());
         assert!(build_client_with_pool(Some(&pool), Some("node-socks5"), |b| b).is_ok());
         assert!(build_client_with_pool(Some(&pool), Some("missing-id"), |b| b).is_err());
+    }
+
+    #[tokio::test]
+    async fn tcp_http_connect_proxy_handshake_succeeds_with_auth() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            assert!(req.starts_with("CONNECT 10.0.0.8:22 HTTP/1.1\r\n"));
+            assert!(req.contains("Proxy-Authorization: Basic "));
+            sock.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await.unwrap();
+            sock.write_all(b"SSH-2.0-test\r\n").await.unwrap();
+        });
+        let config = ProxyConfig {
+            enabled: true,
+            url: format!("http://127.0.0.1:{}", addr.port()),
+            username: "u1".into(),
+            password: "p1".into(),
+        };
+        let mut stream = connect_tcp_through_proxy(&config, "10.0.0.8", 22).await.unwrap();
+        let mut banner = [0u8; 14];
+        stream.read_exact(&mut banner).await.unwrap();
+        assert_eq!(&banner, b"SSH-2.0-test\r\n");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn tcp_socks5_proxy_handshake_succeeds_with_password_auth() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut greet = [0u8; 4];
+            sock.read_exact(&mut greet).await.unwrap();
+            assert_eq!(greet, [0x05, 0x02, 0x00, 0x02]);
+            sock.write_all(&[0x05, 0x02]).await.unwrap();
+            let mut auth_head = [0u8; 2];
+            sock.read_exact(&mut auth_head).await.unwrap();
+            let mut u = vec![0u8; auth_head[1] as usize];
+            sock.read_exact(&mut u).await.unwrap();
+            let mut plen = [0u8; 1];
+            sock.read_exact(&mut plen).await.unwrap();
+            let mut p = vec![0u8; plen[0] as usize];
+            sock.read_exact(&mut p).await.unwrap();
+            assert_eq!(u, b"alice");
+            assert_eq!(p, b"secret");
+            sock.write_all(&[0x01, 0x00]).await.unwrap();
+            let mut req = [0u8; 10];
+            sock.read_exact(&mut req).await.unwrap();
+            assert_eq!(&req[..4], &[0x05, 0x01, 0x00, 0x01]);
+            assert_eq!(&req[4..8], &[10, 0, 0, 9]);
+            assert_eq!(u16::from_be_bytes([req[8], req[9]]), 2222);
+            sock.write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0]).await.unwrap();
+            sock.write_all(b"OK").await.unwrap();
+        });
+        let config = ProxyConfig {
+            enabled: true,
+            url: format!("socks5://127.0.0.1:{}", addr.port()),
+            username: "alice".into(),
+            password: "secret".into(),
+        };
+        let mut stream = connect_tcp_through_proxy(&config, "10.0.0.9", 2222).await.unwrap();
+        let mut reply = [0u8; 2];
+        stream.read_exact(&mut reply).await.unwrap();
+        assert_eq!(&reply, b"OK");
+        server.await.unwrap();
     }
 }

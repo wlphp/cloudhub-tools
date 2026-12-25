@@ -1,36 +1,75 @@
-const ACTION_BUTTON_SELECTOR =
-  "button.primary, button.secondary, button.danger, .modal-actions > button, .app-confirm-actions > button, .mobile-member-submit, .notes-card-actions > button, .mobile-server-actions > button";
-const BUSY_TEXT_RE = /(?:保存中|提交中|删除中|创建中|更新中|测试中|连接中|刷新中|检查中|执行中|处理中|发送中|上传中|导入中|导出中|同步中|加载中|读取中|恢复中|切换中|应用中|saving|loading|submitting|deleting|testing)/i;
+const INTERACTIVE_SELECTOR = 'button, [role="button"], summary';
+const EXCLUDED_SELECTOR = '[data-sort-handle], .list-sort-handle, [data-no-tap-feedback]';
+const SOLID_PRIMARY_SELECTOR =
+  "button.primary, button.mobile-primary, button.mobile-member-submit, button.mobile-identity-save, button.codex-api-start";
+const BUSY_TEXT_RE =
+  /(?:保存中|提交中|删除中|创建中|更新中|测试中|连接中|刷新中|检查中|校验中|打开中|获取中|探测中|查询中|解析中|扫描中|测速中|启动中|停止中|重启中|下载中|安装中|执行中|处理中|发送中|上传中|导入中|导出中|同步中|加载中|读取中|恢复中|切换中|应用中|saving|loading|submitting|deleting|testing)/i;
 
-const tapTimers = new WeakMap<HTMLButtonElement, number>();
-const doneTimers = new WeakMap<HTMLButtonElement, number>();
-const savingWatchers = new WeakSet<HTMLButtonElement>();
+const tapTimers = new WeakMap<HTMLElement, number>();
+const doneTimers = new WeakMap<HTMLElement, number>();
+const savingWatchers = new WeakSet<HTMLElement>();
 
 let installed = false;
+let activePressEl: HTMLElement | null = null;
+let pressStartX = 0;
+let pressStartY = 0;
 
 function isMobileContext(): boolean {
   return document.querySelector(".mobile-shell") !== null;
 }
 
-function restartAttr(button: HTMLButtonElement, attr: string, durationMs: number, timers: WeakMap<HTMLButtonElement, number>): void {
-  const previous = timers.get(button);
-  if (previous !== undefined) window.clearTimeout(previous);
-  if (button.hasAttribute(attr)) {
-    button.removeAttribute(attr);
-    // Force reflow so rapid consecutive clicks replay the CSS animation cleanly.
-    void button.offsetWidth;
-  }
-  button.setAttribute(attr, "true");
-  const next = window.setTimeout(() => {
-    button.removeAttribute(attr);
-    timers.delete(button);
-  }, durationMs);
-  timers.set(button, next);
+function isDisabledControl(el: HTMLElement): boolean {
+  if (el instanceof HTMLButtonElement && el.disabled) return true;
+  if (el.getAttribute("aria-disabled") === "true") return true;
+  if (el.classList.contains("is-disabled")) return true;
+  return false;
 }
 
-function isButtonBusy(button: HTMLButtonElement): boolean {
-  if (button.getAttribute("aria-busy") === "true") return true;
-  if (button.disabled && BUSY_TEXT_RE.test(button.textContent ?? "")) return true;
+function resolveInteractiveTarget(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const control = target.closest(INTERACTIVE_SELECTOR);
+  if (!(control instanceof HTMLElement)) return null;
+  if (control.closest(EXCLUDED_SELECTOR)) return null;
+  if (isDisabledControl(control)) return null;
+  return control;
+}
+
+function clearActivePress(): void {
+  if (!activePressEl) return;
+  activePressEl.removeAttribute("data-mobile-pressing");
+  activePressEl = null;
+}
+
+function isSurfaceControl(el: HTMLElement): boolean {
+  if (el.tagName === "SUMMARY") return true;
+  if (el.closest(".mobile-tab-bar")) return true;
+  if (el.matches(".mobile-more-feature, .mobile-settings-group > button, .mobile-profile-header-main, .mobile-account-product, .mobile-domain-resource-card, .home-stat-grid > button, .home-bars button")) {
+    return true;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width >= 260 && rect.height >= 48 && !el.matches(SOLID_PRIMARY_SELECTOR);
+}
+
+function restartAttr(el: HTMLElement, attr: string, durationMs: number, timers: WeakMap<HTMLElement, number>): void {
+  const previous = timers.get(el);
+  if (previous !== undefined) window.clearTimeout(previous);
+  if (el.hasAttribute(attr)) {
+    el.removeAttribute(attr);
+    // Force reflow so rapid consecutive clicks replay the CSS animation cleanly.
+    void el.offsetWidth;
+  }
+  el.setAttribute(attr, "true");
+  const next = window.setTimeout(() => {
+    el.removeAttribute(attr);
+    timers.delete(el);
+  }, durationMs);
+  timers.set(el, next);
+}
+
+function isButtonBusy(el: HTMLElement): boolean {
+  if (el.getAttribute("aria-busy") === "true") return true;
+  if (el instanceof HTMLButtonElement && el.disabled && BUSY_TEXT_RE.test(el.textContent ?? "")) return true;
+  if (BUSY_TEXT_RE.test(el.textContent ?? "")) return true;
   return false;
 }
 
@@ -56,7 +95,7 @@ function watchSavingButton(button: HTMLButtonElement): void {
     button.removeAttribute("data-mobile-saving");
     savingWatchers.delete(button);
     if (elapsed >= 90 && !button.disabled) {
-      restartAttr(button, "data-mobile-saved", 360, doneTimers);
+      restartAttr(button, "data-mobile-saved", 340, doneTimers);
     }
   };
 
@@ -64,31 +103,75 @@ function watchSavingButton(button: HTMLButtonElement): void {
 }
 
 /**
- * Installs lightweight global press/tap/saving animations for mobile action buttons
- * without altering gesture/viewport behavior or requiring per-component boilerplate.
+ * Installs lightweight global press/tap/saving feedback across all mobile buttons
+ * and interactive rows without altering gesture/viewport behavior.
  */
 export function installMobileButtonFeedback(): void {
   if (installed || typeof document === "undefined") return;
   installed = true;
 
   document.addEventListener(
-    "click",
+    "pointerdown",
     (event) => {
       if (!isMobileContext()) return;
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const button = target.closest(ACTION_BUTTON_SELECTOR);
-      if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+      if (event.button > 0) return;
+      const control = resolveInteractiveTarget(event.target);
+      if (!control) return;
+      clearActivePress();
+      activePressEl = control;
+      pressStartX = event.clientX;
+      pressStartY = event.clientY;
+      control.setAttribute("data-mobile-pressing", "true");
+    },
+    { capture: true, passive: true },
+  );
 
-      restartAttr(button, "data-mobile-tap", 380, tapTimers);
+  document.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!activePressEl) return;
+      if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) > 10) {
+        clearActivePress();
+      }
+    },
+    { capture: true, passive: true },
+  );
 
-      // Detect async saves that disable the button or flip its label to "*中…" right after click.
+  document.addEventListener("pointerup", clearActivePress, { capture: true, passive: true });
+  document.addEventListener("pointercancel", clearActivePress, { capture: true, passive: true });
+  window.addEventListener("scroll", clearActivePress, { capture: true, passive: true });
+  window.addEventListener("blur", clearActivePress);
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      clearActivePress();
+      if (!isMobileContext()) return;
+      const control = resolveInteractiveTarget(event.target);
+      if (!control) return;
+
+      if (isSurfaceControl(control)) {
+        restartAttr(control, "data-mobile-surface-tap", 240, tapTimers);
+      } else {
+        if (control.matches(SOLID_PRIMARY_SELECTOR)) {
+          control.setAttribute("data-mobile-tap-solid", "true");
+        } else {
+          control.removeAttribute("data-mobile-tap-solid");
+        }
+        restartAttr(control, "data-mobile-tap", 340, tapTimers);
+      }
+
+      if (!(control instanceof HTMLButtonElement)) return;
+
+      // Detect async actions that disable the button or flip its label to "*中…" right after click.
       window.setTimeout(() => {
-        if (!button.isConnected) return;
+        if (!control.isConnected) return;
         const isActionBusy =
-          isButtonBusy(button) ||
-          (button.disabled && (button.classList.contains("primary") || Boolean(button.closest(".modal-actions, .app-confirm-actions"))));
-        if (isActionBusy) watchSavingButton(button);
+          isButtonBusy(control) ||
+          (control.disabled &&
+            (control.matches(SOLID_PRIMARY_SELECTOR) ||
+              Boolean(control.closest(".modal-actions, .app-confirm-actions, .mobile-ssh-host-actions, .mobile-panel-actions"))));
+        if (isActionBusy) watchSavingButton(control);
       }, 36);
     },
     true,

@@ -55,13 +55,17 @@ export function MobileCertificateRequest({ accounts, onClose, onIssued }: { acco
   }, [accountId, assets, zone]);
 
   async function refreshZones() {
-    if (!accountId || !runningInTauri) return;
+    if (!accountId) return;
     setReading(true); setError("");
     try {
-      const result = await resourcesClient.sync(Number(accountId), ["domain"]);
-      if (!mounted.current) return;
-      setAssets(await resourcesClient.listLocal({ resourceType: "domain" }));
-      if (result.errors.length) setError("部分域名拉取失败，请检查 DNS 账号权限后重试");
+      if (runningInTauri) {
+        const result = await resourcesClient.sync(Number(accountId), ["domain"]);
+        if (!mounted.current) return;
+        setAssets(await resourcesClient.listLocal({ resourceType: "domain" }));
+        if (result.errors.length) setError("部分域名拉取失败，请检查 DNS 账号权限后重试");
+      } else {
+        setAssets(await resourcesClient.listLocal({ resourceType: "domain" }));
+      }
     } catch (reason) { if (mounted.current) setError(platformErrorMessage(reason,"拉取域名失败")); }
     finally { if (mounted.current) setReading(false); }
   }
@@ -76,12 +80,22 @@ export function MobileCertificateRequest({ accounts, onClose, onIssued }: { acco
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (operation.current || !runningInTauri || completed) return;
+    if (operation.current || completed) return;
     const names = certificateDomains(domains);
     const input: CertificateRequest = { accountId:Number(accountId), provider, dnsZone:zone, primaryDomain:names[0] ?? "", domains:names,
       eabKid:provider === "litessl" ? eabKid.trim() : undefined, eabHmacKey:provider === "litessl" ? eabHmacKey.trim() : undefined };
     const validation = validateCertificateRequest(input,zones);
     if (validation) { setError(validation); return; }
+    if (!runningInTauri) {
+      setError("");
+      setStage(1);
+      setLogs([
+        "浏览器调试模式：已完成表单与域名校验。",
+        `目标品牌：${provider === "litessl" ? "LiteSSL" : "Let's Encrypt"} · 域名数：${names.length}`,
+        "未在浏览器中发起真实 ACME 签发；完整签发请在原生客户端执行。",
+      ]);
+      return;
+    }
     const operationId = crypto.randomUUID();
     operation.current = operationId; cancelRequested.current = false; invoked.current = false;
     setBusy(true); setCancelling(false); setError(""); setStage(0); setLogs(["正在准备申请…"]);
@@ -106,14 +120,13 @@ export function MobileCertificateRequest({ accounts, onClose, onIssued }: { acco
     }
   }
 
-  return <SharedDialog title="申请证书" subtitle="自动完成 DNS 验证并加密保存证书" icon={<ShieldCheck size={22} />} size="small" className="mobile-certificate-dialog" closeLabel={busy ? "取消证书申请" : "关闭申请证书"} closeDisabled={cancelling} busy={busy} onClose={() => void cancel()} onSubmit={(event) => void submit(event)} footer={<><button className="secondary" type="button" disabled={cancelling} onClick={() => void cancel()}>{completed ? "完成" : cancelling ? "正在取消…" : busy ? "取消申请" : "取消"}</button>{!completed && <button className="primary" type="submit" disabled={busy || reading || !runningInTauri || !accountId || !zones.length}>{busy ? "正在签发…" : "开始申请"}</button>}</>}>
+  return <SharedDialog title="申请证书" subtitle="自动完成 DNS 验证并加密保存证书" icon={<ShieldCheck size={22} />} size="small" className="mobile-certificate-dialog" closeLabel={busy ? "取消证书申请" : "关闭申请证书"} closeDisabled={cancelling} busy={busy} onClose={() => void cancel()} onSubmit={(event) => void submit(event)} footer={<><button className="secondary" type="button" disabled={cancelling} onClick={() => void cancel()}>{completed ? "完成" : cancelling ? "正在取消…" : busy ? "取消申请" : "取消"}</button>{!completed && <button className="primary" type="submit" disabled={busy || reading || !accountId || !zones.length}>{busy ? "正在签发…" : "开始申请"}</button>}</>}>
 
-    {!runningInTauri && <p className="mobile-cert-request-hint">请在手机 App 中提交申请，浏览器可预览申请表单。</p>}
     <fieldset disabled={busy || reading || completed}>
       <DialogField label="证书品牌"><select aria-label="证书品牌" value={provider} onChange={(event) => { setProvider(event.target.value as typeof provider); setEabKid(""); setEabHmacKey(""); }}><option value="letsencrypt">Let's Encrypt · 免费</option><option value="litessl">LiteSSL · EAB</option></select></DialogField>
       {provider === "litessl" && <><DialogField label="EAB KID"><input aria-label="EAB KID" required autoComplete="off" maxLength={256} value={eabKid} onChange={(event) => setEabKid(event.target.value)} /></DialogField><DialogField label="EAB HMAC 密钥"><SecretField required secretLabel="EAB HMAC 密钥" autoComplete="off" maxLength={2048} value={eabHmacKey} onChange={(event) => setEabHmacKey(event.target.value)} /></DialogField><p className="mobile-cert-request-hint">EAB 凭据仅用于本次签发，不保存。</p></>}
       <DialogField label="DNS 账号"><select aria-label="DNS 账号" required value={accountId} onChange={(event) => { setAccountId(event.target.value); setZone(""); setDomains(""); setError(""); }}><option value="">选择阿里云账号</option>{dnsAccounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}</select></DialogField>
-      <DialogField label="DNS 区域" labelAction={<button type="button" disabled={!accountId || !runningInTauri} onClick={() => void refreshZones()}><RefreshCw size={13} aria-hidden="true" />拉取域名</button>}><select required aria-label="DNS 区域" value={zone} onChange={(event) => { setZone(event.target.value); setDomains(event.target.value); }}><option value="">选择已同步域名</option>{zones.map((name) => <option key={name}>{name}</option>)}</select></DialogField>
+      <DialogField label="DNS 区域" labelAction={<button type="button" disabled={!accountId || reading} onClick={() => void refreshZones()}><RefreshCw size={13} aria-hidden="true" />拉取域名</button>}><select required aria-label="DNS 区域" value={zone} onChange={(event) => { setZone(event.target.value); setDomains(event.target.value); }}><option value="">选择已同步域名</option>{zones.map((name) => <option key={name}>{name}</option>)}</select></DialogField>
 
       <DialogField label="证书域名"><textarea aria-label="证书域名" required rows={3} maxLength={25400} autoCapitalize="none" spellCheck={false} value={domains} onChange={(event) => setDomains(event.target.value)} placeholder="example.com\n*.example.com" /></DialogField>
       {zone && <div className="mobile-cert-domain-presets"><button type="button" onClick={() => setDomains(zone)}>主域名</button><button type="button" onClick={() => setDomains(`*.${zone}`)}>通配符</button><button type="button" onClick={() => setDomains(`${zone}\n*.${zone}`)}>主域名 + 通配符</button></div>}

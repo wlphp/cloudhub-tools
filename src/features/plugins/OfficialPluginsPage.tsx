@@ -5,7 +5,7 @@ import { useSortableDrag } from "../../shared/useSortableDrag";
 import { useDialogDocument } from "../../shared/DialogDocument";
 import { useEffect, useRef, useState } from "react";
 import { SharedDialog } from "../../shared/SharedDialog";
-import { ArrowLeft, ChevronDown, Cpu, Globe, MessageCircle, NotebookPen, RefreshCw, Search, Package, SquareTerminal } from "lucide-react";
+import { ArrowLeft, ChevronDown, Cpu, Globe, Grid2X2, History, MessageCircle, NotebookPen, RefreshCw, Search, Package, SquareTerminal, X } from "lucide-react";
 import { runningInTauri, runningOnPhone, runningOnWindows } from "../../platform/api";
 import { pluginsClient, type WechatPluginStatus } from "../../platform/clients/plugins";
 import { officialPlugins } from "./registry";
@@ -260,35 +260,88 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
     return <PluginPageHost title={activeDefinition.name} onClose={closePlugin}>{application}</PluginPageHost>;
   }
 
-  return <section className="utility-page official-plugins-page software-store-page">
-    <header className={mobile ? "store-mobile-heading" : undefined}><div className="store-heading"><span className="eyebrow">SOFTWARE STORE</span><div className="store-heading-line"><h1>软件商店</h1><span>官方工具免费内置 · 本地运行</span></div><p>集中管理云枢工具箱应用与插件，内置工具随客户端更新。</p></div><span className="store-total">{officialPlugins.length} 个内置应用</span></header>
-    {mobile && <button type="button" className="store-mobile-filter-toggle" aria-expanded={mobileFiltersOpen} aria-controls="store-tabs store-catalog" onClick={() => setMobileFiltersOpen(open => !open)}>{mobileFiltersOpen ? "收起筛选" : `筛选与排序 · ${source} · ${platformFilter} · ${category}${keyword.trim() ? ` · ${keyword.trim()}` : ""}`}<ChevronDown size={16} aria-hidden="true" /></button>}
-    <div id="store-tabs" className="store-tabs" role="group" aria-label="应用来源">{["官方应用", "第三方应用"].map(item => <button key={item} type="button" aria-pressed={source === item} className={source === item ? "is-active" : ""} onClick={() => setSource(item)}>{item}</button>)}</div>
-    <section id="store-catalog" className="panel store-catalog" aria-label="软件列表" aria-busy={busy}>
-      <div className="store-search-row">
-        <label htmlFor="store-search">应用搜索</label><div className="store-search-input"><Search size={15} aria-hidden="true" /><input id="store-search" type="search" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索应用名称、开发商或说明" /></div>
-        <span className="store-platform-label" id="store-platform-filter-label">适用端</span>
-        <div className="store-categories store-platform-filter" role="group" aria-labelledby="store-platform-filter-label">{([["移动端可用", "仅显示可在移动端使用的应用"], ["全部", "显示全部应用"], ["电脑端", "仅显示目前仅限电脑端使用的应用"]] as const).map(([item, tip]) => <button type="button" key={item} title={tip} aria-pressed={platformFilter === item} className={platformFilter === item ? "is-active" : ""} onClick={() => setPlatformFilter(item)}>{item}</button>)}</div>
-        <div className="store-categories" role="group" aria-label="应用分类">{["全部", "已内置", "已启用", "免费应用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}</div>
-        <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
-      </div>
-      <div className="store-filter-row">
-        <span>最近使用</span>
-        <div className="store-recent-list">
-          {recentIds.map(id => {
-            const recentApp = applicationCatalog.find(item => item.id === id);
-            if (!recentApp) return null;
-            if ((mobile || runningOnPhone) && !recentApp.mobile) return null;
-            const RecentIcon = recentApp.icon;
-            return <button key={recentApp.id} type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(recentApp.id); }}><RecentIcon size={14} aria-hidden="true" />{recentApp.name}</button>;
-          })}
-          {recentIds.filter(id => {
-            const recentApp = applicationCatalog.find(item => item.id === id);
-            return recentApp && (!(mobile || runningOnPhone) || recentApp.mobile);
-          }).length === 0 && <small>暂无使用记录</small>}
+  return <section className={`utility-page official-plugins-page software-store-page${mobile ? " is-mobile" : ""}`}>
+    {mobile ? <>
+      <header className="store-mobile-heading"><div className="store-heading"><span className="eyebrow">SOFTWARE STORE</span><div className="store-heading-line"><h1>软件商店</h1><span>官方工具免费内置 · 本地运行</span></div><p>集中管理云枢工具箱应用与插件，内置工具随客户端更新。</p></div><span className="store-total">{officialPlugins.length} 个内置应用</span></header>
+      <button type="button" className="store-mobile-filter-toggle" aria-expanded={mobileFiltersOpen} aria-controls="store-tabs store-catalog" onClick={() => setMobileFiltersOpen(open => !open)}>{mobileFiltersOpen ? "收起筛选" : `筛选与排序 · ${source} · ${platformFilter} · ${category}${keyword.trim() ? ` · ${keyword.trim()}` : ""}`}<ChevronDown size={16} aria-hidden="true" /></button>
+      <div id="store-tabs" className="store-tabs" role="group" aria-label="应用来源">{["官方应用", "第三方应用"].map(item => <button key={item} type="button" aria-pressed={source === item} className={source === item ? "is-active" : ""} onClick={() => setSource(item)}>{item}</button>)}</div>
+    </> : (
+      <header className="store-desktop-header">
+        <div className="store-desktop-title">
+          <span className="store-header-badge" aria-hidden="true"><Grid2X2 size={16} /></span>
+          <h1>软件商店</h1>
+          <em className="store-header-count" aria-label={`共 ${officialPlugins.length} 个内置应用`}>{officialPlugins.length}</em>
+          <span className="store-header-sub">官方工具免费内置 · 本地运行</span>
         </div>
-        <button type="button" className="secondary store-refresh" disabled={!runningInTauri || runningOnPhone || busy} onClick={() => void operate(() => refresh())}><RefreshCw size={14} aria-hidden="true" />{busy ? "正在刷新…" : "刷新应用状态"}</button>
-      </div>
+        <div className="store-desktop-header-actions">
+          <div id="store-tabs" className="store-source-segmented" role="group" aria-label="应用来源">
+            {["官方应用", "第三方应用"].map(item => <button key={item} type="button" aria-pressed={source === item} className={source === item ? "is-active" : ""} onClick={() => setSource(item)}>{item}</button>)}
+          </div>
+          <button type="button" className="secondary store-refresh" disabled={!runningInTauri || runningOnPhone || busy} onClick={() => void operate(() => refresh())}><RefreshCw size={13} aria-hidden="true" />{busy ? "刷新中…" : "刷新状态"}</button>
+        </div>
+      </header>
+    )}
+    <section id="store-catalog" className="panel store-catalog" aria-label="软件列表" aria-busy={busy}>
+      {mobile ? <>
+        <div className="store-search-row">
+          <label htmlFor="store-search">应用搜索</label><div className="store-search-input"><Search size={15} aria-hidden="true" /><input id="store-search" type="search" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索应用名称、开发商或说明" /></div>
+          <span className="store-platform-label" id="store-platform-filter-label">适用端</span>
+          <div className="store-categories store-platform-filter" role="group" aria-labelledby="store-platform-filter-label">{([["移动端可用", "仅显示可在移动端使用的应用"], ["全部", "显示全部应用"], ["电脑端", "仅显示目前仅限电脑端使用的应用"]] as const).map(([item, tip]) => <button type="button" key={item} title={tip} aria-pressed={platformFilter === item} className={platformFilter === item ? "is-active" : ""} onClick={() => setPlatformFilter(item)}>{item}</button>)}</div>
+          <div className="store-categories" role="group" aria-label="应用分类">{["全部", "已内置", "已启用", "免费应用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}</div>
+          <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
+        </div>
+        <div className="store-filter-row">
+          <span>最近使用</span>
+          <div className="store-recent-list">
+            {recentIds.map(id => {
+              const recentApp = applicationCatalog.find(item => item.id === id);
+              if (!recentApp) return null;
+              if ((mobile || runningOnPhone) && !recentApp.mobile) return null;
+              const RecentIcon = recentApp.icon;
+              return <button key={recentApp.id} type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(recentApp.id); }}><RecentIcon size={14} aria-hidden="true" />{recentApp.name}</button>;
+            })}
+            {recentIds.filter(id => {
+              const recentApp = applicationCatalog.find(item => item.id === id);
+              return recentApp && (!(mobile || runningOnPhone) || recentApp.mobile);
+            }).length === 0 && <small>暂无使用记录</small>}
+          </div>
+          <button type="button" className="secondary store-refresh" disabled={!runningInTauri || runningOnPhone || busy} onClick={() => void operate(() => refresh())}><RefreshCw size={14} aria-hidden="true" />{busy ? "正在刷新…" : "刷新应用状态"}</button>
+        </div>
+      </> : (
+        <div className="store-desktop-toolbar">
+          <div className="store-search-row">
+            <div className="store-search-input">
+              <Search size={14} aria-hidden="true" />
+              <input id="store-search" type="text" aria-label="搜索应用" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索应用名称、开发商或说明" />
+              {keyword && <button type="button" className="store-search-clear" aria-label="清空搜索" title="清空搜索" onClick={() => setKeyword("")}><X size={12} /></button>}
+            </div>
+            <div className="store-platform-segmented" role="group" aria-label="适用端筛选">
+              {([["全部", "全部端", "显示全部适用端的应用"], ["电脑端", "电脑端", "仅显示目前仅限电脑端使用的应用"], ["移动端可用", "移动端", "仅显示可在移动端使用的应用"]] as const).map(([value, label, tip]) => (
+                <button type="button" key={value} title={tip} aria-pressed={platformFilter === value} className={platformFilter === value ? "is-active" : ""} onClick={() => setPlatformFilter(value)}>{label}</button>
+              ))}
+            </div>
+            <span className="store-toolbar-divider" aria-hidden="true" />
+            <div className="store-categories" role="group" aria-label="应用分类">
+              {["全部", "已内置", "已启用", "免费应用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}
+            </div>
+            <div className="store-sort-wrap">
+              <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
+            </div>
+          </div>
+          <div className="store-filter-row">
+            <span className="store-recent-label"><History size={12} aria-hidden="true" />最近</span>
+            <div className="store-recent-list">
+              {recentIds.map(id => {
+                const recentApp = applicationCatalog.find(item => item.id === id);
+                if (!recentApp) return null;
+                const RecentIcon = recentApp.icon;
+                return <button key={recentApp.id} type="button" className="store-recent" onClick={() => { setSource("官方应用"); setCategory("全部"); setKeyword(""); openPlugin(recentApp.id); }}><RecentIcon size={12.5} aria-hidden="true" />{recentApp.name}</button>;
+              })}
+              {recentIds.filter(id => applicationCatalog.some(item => item.id === id)).length === 0 && <small>暂无使用记录</small>}
+            </div>
+          </div>
+        </div>
+      )}
       {!runningInTauri && <p className="store-platform-note" role="status">浏览器预览不支持启动本地软件，请在 Windows 桌面客户端使用。</p>}
       {runningInTauri && status && !status.supported && <p className="store-platform-note" role="status">微信多开插件仅支持 Windows 桌面端。</p>}
       <table className="store-table"><caption className="store-table-caption">应用列表</caption><thead><tr><th scope="col">{sorting ? "排序" : "序号"}</th><th scope="col">软件名称</th><th scope="col">开发商</th><th scope="col">说明</th><th scope="col">价格</th><th scope="col">平台</th><th scope="col">操作</th></tr></thead><tbody>

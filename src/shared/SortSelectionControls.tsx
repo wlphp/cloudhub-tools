@@ -14,7 +14,8 @@ export function useItemSelection<Key extends string | number>() {
     keys.forEach(key => { if (all) next.delete(key); else next.add(key); });
     return next;
   });
-  return { selected, toggle, toggleAll };
+  const clear = () => setSelected(new Set());
+  return { selected, toggle, toggleAll, clear };
 }
 
 export function SelectionCheckbox({ label, checked, mixed = false, disabled = false, onChange }: { label: string; checked: boolean; mixed?: boolean; disabled?: boolean; onChange: () => void }) {

@@ -107,6 +107,9 @@ export const serversClient = {
   saveManaged(input: ManagedHostDraft): Promise<ManagedHost> {
     return nativeOnly("save_managed_host", { input });
   },
+  updateManagedProxy(id: number, proxyId: string | null): Promise<ManagedHost> {
+    return nativeOnly("update_managed_host_proxy", { id, proxyId });
+  },
   renameManagedGroup(sourceGroup: string, targetGroup: string): Promise<number> {
     return nativeOnly("rename_managed_host_group", { sourceGroup, targetGroup });
   },

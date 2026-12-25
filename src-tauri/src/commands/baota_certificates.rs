@@ -136,11 +136,12 @@ impl Api {
             return Err("当前面板地址不是 HTTPS，站点管理需要 HTTPS 连接；请先在宝塔启用面板 SSL 并编辑连接地址，忽略证书校验不能解决 HTTP 地址限制".into());
         }
         let key = Zeroizing::new(decrypt_secret(&cipher)?);
-        let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(panel.allow_insecure_tls)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| "创建面板连接失败")?;
+        let client = crate::core::network::http_client_for_proxy_id_with(panel.proxy_id.as_deref(), |builder| {
+            builder
+                .danger_accept_invalid_certs(panel.allow_insecure_tls)
+                .redirect(reqwest::redirect::Policy::none())
+        })
+        .map_err(|error| format!("创建面板连接失败：{error}"))?;
         Ok(Self { panel, key, client })
     }
     async fn call(
@@ -1085,6 +1086,7 @@ mod tests {
             last_checked_at: None,
             last_error: None,
             remark: None,
+            proxy_id: None,
             created_at: 1,
             updated_at: 1,
         };
@@ -1307,6 +1309,7 @@ mod tests {
             last_checked_at: None,
             last_error: None,
             remark: None,
+            proxy_id: None,
             created_at: 1,
             updated_at: 1,
         };

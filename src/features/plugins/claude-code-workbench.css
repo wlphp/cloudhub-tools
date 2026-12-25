@@ -1,0 +1,918 @@
+/* Claude 终端页面专属视觉重构（对齐 JetBrains IDE 紧凑运维台风格） */
+
+.claude-code-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+
+/* 顶部模式切换栏增强 */
+.claude-code-workbench .claude-mode-bar {
+  padding: 8px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+}
+
+.claude-code-workbench .claude-mode-tabs {
+  padding: 2px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  gap: 2px;
+}
+
+.claude-code-workbench .claude-mode-tabs button {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 11px !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: var(--jb-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.claude-code-workbench .claude-mode-tabs button:hover {
+  color: var(--jb-text);
+}
+
+.claude-code-workbench .claude-mode-tabs button[aria-selected="true"] {
+  background: var(--jb-surface) !important;
+  color: var(--jb-accent-strong) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* 分区标签栏（对齐 Pi 编码助手） */
+.claude-code-workbench .cc-work-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 0 1px;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--jb-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.claude-code-workbench .cc-work-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  margin-bottom: -1px;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 4px 4px 0 0 !important;
+  background: transparent !important;
+  color: var(--jb-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.claude-code-workbench .cc-work-tabs button:hover {
+  color: var(--jb-text);
+  background: var(--jb-surface-2) !important;
+}
+
+.claude-code-workbench .cc-work-tabs button[aria-current="page"] {
+  color: var(--jb-accent-strong);
+  border-bottom-color: var(--jb-accent) !important;
+  background: transparent !important;
+  font-weight: 600;
+}
+
+/* 顶部统一配置与作用域概览卡 */
+.claude-code-workbench .cc-config-disclosure {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.claude-code-workbench .cc-config-card {
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  overflow: hidden;
+}
+
+.claude-code-workbench .cc-config-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+}
+
+.claude-code-workbench .cc-scope-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.claude-code-workbench .cc-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: 340px;
+  padding: 0 9px;
+  border: 1px solid var(--jb-border);
+  border-radius: 999px;
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claude-code-workbench .cc-scope-pill.is-global {
+  border-color: color-mix(in srgb, var(--jb-success, #2f9e66) 32%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 9%, var(--jb-surface));
+  color: var(--jb-success, #2f9e66);
+}
+
+.claude-code-workbench .cc-scope-pill.is-project {
+  border-color: color-mix(in srgb, var(--jb-accent) 36%, var(--jb-border));
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-code-workbench .cc-config-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.claude-code-workbench .cc-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-code-workbench .cc-tool-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-code-workbench .cc-tool-btn.is-danger {
+  border-color: color-mix(in srgb, var(--jb-danger) 42%, var(--jb-border));
+  color: var(--jb-danger);
+}
+
+.claude-code-workbench .cc-tool-btn.is-danger:hover:not(:disabled) {
+  border-color: var(--jb-danger);
+  background: color-mix(in srgb, var(--jb-danger) 10%, var(--jb-surface));
+  color: var(--jb-danger);
+}
+
+.claude-code-workbench .cc-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.claude-code-workbench .cc-config-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--jb-surface-2);
+}
+
+.claude-code-workbench .cc-config-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.claude-code-workbench .cc-config-file-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--jb-muted);
+}
+
+.claude-code-workbench .cc-config-file-badge.is-ok svg {
+  color: var(--jb-success, #2f9e66);
+}
+
+.claude-code-workbench .cc-config-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--jb-text) !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.claude-code-workbench .cc-config-status-warn {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--jb-warning, #c87918);
+}
+
+.claude-code-workbench .cc-config-tip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--jb-muted);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.claude-code-workbench .cc-desc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-accent-strong);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.claude-code-workbench .cc-desc-toggle:hover {
+  background: var(--jb-accent-soft);
+}
+
+.claude-code-workbench .cc-desc-toggle svg {
+  transition: transform 0.14s ease;
+}
+
+.claude-code-workbench .cc-desc-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+
+.claude-code-workbench .cc-config-desc-body {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+/* 供应商工具栏 */
+.claude-code-workbench .cc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface-2);
+}
+
+.claude-code-workbench .cc-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* 单层外框搜索框 */
+.claude-code-workbench .cc-search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 220px;
+  max-width: 300px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 9px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-input);
+  color: var(--jb-muted);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.claude-code-workbench .cc-search-box:focus-within {
+  border-color: var(--jb-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--jb-accent) 18%, transparent);
+}
+
+.claude-code-workbench .cc-search-box input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.claude-code-workbench .cc-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: pointer;
+}
+
+.claude-code-workbench .cc-search-clear:hover {
+  background: var(--jb-surface-3);
+  color: var(--jb-text);
+}
+
+.claude-code-workbench .cc-count-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.claude-code-workbench .cc-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--jb-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.claude-code-workbench .cc-select-all:hover {
+  color: var(--jb-text);
+}
+
+.claude-code-workbench .cc-select-all input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--jb-accent);
+  cursor: pointer;
+}
+
+.claude-code-workbench .cc-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.claude-code-workbench .cc-toolbar-right .sort-mode-button {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+}
+
+.claude-code-workbench .cc-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--jb-accent);
+  border-radius: 4px;
+  background: var(--jb-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+}
+
+.claude-code-workbench .cc-add-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+/* 条件浮现批量操作条 */
+.claude-code-workbench .cc-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 34%, var(--jb-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jb-accent) 7%, var(--jb-surface));
+}
+
+.claude-code-workbench .cc-batch-summary {
+  font-size: 12px;
+  color: var(--jb-text);
+}
+
+.claude-code-workbench .cc-batch-summary strong {
+  color: var(--jb-accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.claude-code-workbench .cc-batch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.claude-code-workbench .cc-text-btn {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.claude-code-workbench .cc-text-btn:hover {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+
+.claude-code-workbench .cc-mode-note {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* 单列供应商行（保持一行一个，覆盖旧 grid 规则） */
+.claude-code-workbench .claude-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.claude-code-workbench .claude-provider-item.cc-provider-row {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  overflow: hidden;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.claude-code-workbench .claude-provider-item.cc-provider-row:hover {
+  border-color: var(--jb-border-strong);
+  background: color-mix(in srgb, var(--jb-accent) 2%, var(--jb-surface));
+}
+
+.claude-code-workbench .claude-provider-item.cc-provider-row.is-current {
+  border-color: color-mix(in srgb, var(--jb-accent) 52%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 4%, var(--jb-surface));
+  box-shadow: inset 3px 0 0 var(--jb-accent);
+}
+
+.claude-code-workbench .claude-provider-item.cc-provider-row.is-selected {
+  border-color: color-mix(in srgb, var(--jb-accent) 60%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 6%, var(--jb-surface));
+}
+
+.claude-code-workbench .cc-provider-row-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  min-width: 0;
+}
+
+.claude-code-workbench .cc-provider-leading {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.claude-code-workbench .cc-row-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--jb-accent);
+  cursor: pointer;
+}
+
+.claude-code-workbench .cc-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: grab;
+}
+
+.claude-code-workbench .cc-drag-handle:hover {
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+}
+
+.claude-code-workbench .cc-provider-logo {
+  flex: 0 0 auto;
+}
+
+.claude-code-workbench .cc-provider-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.claude-code-workbench .cc-provider-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.claude-code-workbench .cc-provider-name-row strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--jb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-code-workbench .cc-model-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--jb-border) !important;
+  border-radius: 4px !important;
+  background: var(--jb-surface-2) !important;
+  color: var(--jb-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.claude-code-workbench .cc-model-toggle svg {
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+
+.claude-code-workbench .cc-model-toggle.is-open svg {
+  transform: rotate(0deg);
+}
+
+.claude-code-workbench .cc-model-toggle:hover,
+.claude-code-workbench .cc-model-toggle.is-open {
+  border-color: color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border)) !important;
+  background: var(--jb-accent-soft) !important;
+  color: var(--jb-accent-strong);
+}
+
+.claude-code-workbench .cc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.claude-code-workbench .cc-tag.is-current {
+  border-color: color-mix(in srgb, var(--jb-success, #2f9e66) 36%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 10%, var(--jb-surface));
+  color: var(--jb-success, #2f9e66);
+}
+
+.claude-code-workbench .cc-tag.is-configured {
+  border-color: color-mix(in srgb, var(--jb-accent) 36%, var(--jb-border));
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-code-workbench .cc-tag.is-warning {
+  border-color: color-mix(in srgb, var(--jb-warning, #c87918) 38%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 10%, var(--jb-surface));
+  color: var(--jb-warning, #c87918);
+}
+
+.claude-code-workbench .cc-provider-subline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.claude-code-workbench .cc-provider-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--jb-muted) !important;
+  background: transparent !important;
+  padding: 0 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.claude-code-workbench .cc-format-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.claude-code-workbench .cc-config-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 3px 0 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 10%, var(--jb-surface));
+  color: var(--jb-warning, #c87918);
+  font-size: 11px;
+  line-height: 1.4;
+  align-self: flex-start;
+}
+
+/* 右侧统计区 */
+.claude-code-workbench .cc-provider-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.claude-code-workbench .cc-local-usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--jb-muted);
+  white-space: nowrap;
+}
+
+/* 右侧操作区 */
+.claude-code-workbench .cc-provider-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.claude-code-workbench .cc-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 68px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border-strong));
+  border-radius: 4px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-code-workbench .cc-switch-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #fff;
+}
+
+.claude-code-workbench .cc-switch-btn.is-recover {
+  border-color: color-mix(in srgb, var(--jb-warning, #c87918) 52%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 12%, var(--jb-surface));
+  color: var(--jb-warning, #c87918);
+}
+
+.claude-code-workbench .cc-switch-btn.is-recover:hover:not(:disabled) {
+  border-color: var(--jb-warning, #c87918);
+  background: var(--jb-warning, #c87918);
+  color: #fff;
+}
+
+.claude-code-workbench .cc-switch-btn.is-active,
+.claude-code-workbench .cc-switch-btn.is-active:disabled {
+  border-color: color-mix(in srgb, var(--jb-success, #2f9e66) 38%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 10%, var(--jb-surface));
+  color: var(--jb-success, #2f9e66);
+  opacity: 1;
+  cursor: default;
+}
+
+.claude-code-workbench .cc-switch-btn:disabled:not(.is-active) {
+  border-color: var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.claude-code-workbench .cc-aggregate-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--jb-success, #2f9e66) 38%, var(--jb-border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 10%, var(--jb-surface));
+  color: var(--jb-success, #2f9e66);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.claude-code-workbench .cc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-code-workbench .cc-icon-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-code-workbench .cc-icon-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* 展开的模型映射抽屉 */
+.claude-code-workbench .cc-models-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 14px 12px 50px;
+  border-top: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+}
+
+.claude-code-workbench .cc-model-mapping-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  font-size: 11.5px;
+}
+
+.claude-code-workbench .cc-model-mapping-pill dt {
+  color: var(--jb-muted);
+  font-weight: 500;
+}
+
+.claude-code-workbench .cc-model-mapping-pill dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--jb-text);
+}
+
+/* 响应式收敛 */
+@media (max-width: 960px) {
+  .claude-code-workbench .cc-provider-row-head {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .claude-code-workbench .cc-provider-stats {
+    margin-left: 50px;
+    align-items: flex-start;
+  }
+  .claude-code-workbench .cc-provider-actions {
+    margin-left: auto;
+  }
+  .claude-code-workbench .cc-search-box {
+    max-width: none;
+  }
+  .claude-code-workbench .cc-models-drawer {
+    padding-left: 14px;
+  }
+}

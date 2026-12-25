@@ -1,0 +1,747 @@
+/* Claude Desktop 管理页专属视觉重构（对齐 JetBrains IDE 紧凑运维台风格） */
+
+.claude-desktop-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 顶部统一连接与配置概览卡 */
+.claude-desktop-workbench .cd-overview-card {
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  overflow: hidden;
+}
+
+.claude-desktop-workbench .cd-overview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+}
+
+.claude-desktop-workbench .cd-mode-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.claude-desktop-workbench .cd-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  gap: 2px;
+}
+
+.claude-desktop-workbench .cd-mode-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 11px;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: var(--jb-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-mode-tabs button:hover {
+  color: var(--jb-text);
+}
+
+.claude-desktop-workbench .cd-mode-tabs button[aria-pressed="true"] {
+  background: var(--jb-surface) !important;
+  color: var(--jb-accent-strong) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.claude-desktop-workbench .cd-applied-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--jb-border);
+  border-radius: 999px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.claude-desktop-workbench .cd-applied-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--jb-subtle);
+  flex: 0 0 auto;
+}
+
+.claude-desktop-workbench .cd-applied-pill.is-applied {
+  border-color: color-mix(in srgb, var(--jb-success, #2f9e66) 34%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 9%, var(--jb-surface));
+  color: var(--jb-text);
+}
+
+.claude-desktop-workbench .cd-applied-pill.is-applied i {
+  background: var(--jb-success, #2f9e66);
+}
+
+.claude-desktop-workbench .cd-dispatch-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.claude-desktop-workbench .cd-overview-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.claude-desktop-workbench .cd-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-tool-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-desktop-workbench .cd-tool-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.claude-desktop-workbench .cd-overview-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--jb-surface-2);
+}
+
+.claude-desktop-workbench .cd-config-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.claude-desktop-workbench .cd-config-file-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--jb-muted);
+}
+
+.claude-desktop-workbench .cd-config-file-badge.is-ok svg {
+  color: var(--jb-success, #2f9e66);
+}
+
+.claude-desktop-workbench .cd-config-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--jb-text) !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.claude-desktop-workbench .cd-config-status-warn {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--jb-warning, #c87918);
+}
+
+.claude-desktop-workbench .cd-config-tip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--jb-muted);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.claude-desktop-workbench .cd-desc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-accent-strong);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.claude-desktop-workbench .cd-desc-toggle:hover {
+  background: var(--jb-accent-soft);
+}
+
+.claude-desktop-workbench .cd-desc-toggle svg {
+  transition: transform 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-desc-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+
+.claude-desktop-workbench .cd-config-desc-body {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+/* 网关停止警告条：克制清爽语义风格 */
+.claude-desktop-workbench .cd-gateway-banner {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--jb-warning, #c87918) 32%, var(--jb-border));
+  border-left: 3px solid var(--jb-warning, #c87918);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 8%, var(--jb-surface));
+}
+
+.claude-desktop-workbench .cd-gateway-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 14%, var(--jb-surface));
+  color: var(--jb-warning, #c87918);
+}
+
+.claude-desktop-workbench .cd-gateway-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 12px !important;
+  border: 1px solid color-mix(in srgb, var(--jb-warning, #c87918) 52%, var(--jb-border)) !important;
+  border-radius: 5px !important;
+  background: var(--jb-surface) !important;
+  color: var(--jb-warning, #b86a0f) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  cursor: pointer;
+}
+
+.claude-desktop-workbench .cd-gateway-resume-btn:hover:not(:disabled) {
+  border-color: var(--jb-warning, #c87918) !important;
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 14%, var(--jb-surface)) !important;
+}
+
+.claude-desktop-workbench .cd-inline-notice {
+  margin: 0;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--jb-success, #2f9e66) 32%, var(--jb-border));
+  border-left: 3px solid var(--jb-success, #2f9e66);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 7%, var(--jb-surface));
+  color: var(--jb-text);
+  font-size: 12px;
+}
+
+/* 路由拓扑卡片：收起时精致单行、可整行点击展开 */
+.claude-desktop-workbench .claude-route-graph {
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  overflow: hidden;
+}
+
+.claude-desktop-workbench .claude-route-graph-head {
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.14s ease;
+}
+
+.claude-desktop-workbench .claude-route-graph-head:hover {
+  background: var(--jb-surface-2);
+}
+
+.claude-desktop-workbench .claude-route-graph.is-collapsed .claude-route-graph-head {
+  border-bottom: 0;
+}
+
+.claude-desktop-workbench .claude-route-graph.is-collapsed .claude-route-graph-toggle svg {
+  transform: rotate(-90deg);
+}
+
+.claude-desktop-workbench .claude-route-graph-toggle svg {
+  transition: transform 0.16s ease;
+}
+
+/* 实时请求卡片：统一圆角并收紧空态高度 */
+.claude-desktop-workbench .claude-live-feed {
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  overflow: hidden;
+}
+
+.claude-desktop-workbench .claude-live-feed-head {
+  padding: 8px 12px;
+}
+
+.claude-desktop-workbench .claude-live-feed-empty {
+  padding: 12px 14px !important;
+  min-height: 0 !important;
+  font-size: 12px;
+}
+
+/* 供应商区块 */
+.claude-desktop-workbench .cd-providers-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.claude-desktop-workbench .cd-providers-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface-2);
+}
+
+.claude-desktop-workbench .cd-providers-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.claude-desktop-workbench .cd-search-box {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 160px;
+  max-width: 320px;
+  height: 30px;
+  padding: 0 8px;
+  gap: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-input, var(--jb-surface));
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-search-box:focus-within {
+  border-color: var(--jb-accent);
+  box-shadow: 0 0 0 2px var(--jb-accent-soft);
+}
+
+.claude-desktop-workbench .cd-search-box > svg {
+  flex: 0 0 auto;
+  color: var(--jb-muted);
+  pointer-events: none;
+}
+
+.claude-desktop-workbench .cd-search-box > input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--jb-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.claude-desktop-workbench .cd-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--jb-muted);
+  cursor: pointer;
+}
+
+.claude-desktop-workbench .cd-search-clear:hover {
+  background: var(--jb-surface-3);
+  color: var(--jb-text);
+}
+
+.claude-desktop-workbench .cd-count-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.claude-desktop-workbench .cd-providers-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.claude-desktop-workbench .cd-providers-actions .sort-mode-button {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+}
+
+.claude-desktop-workbench .cd-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--jb-accent);
+  border-radius: 4px;
+  background: var(--jb-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-add-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.claude-desktop-workbench .cd-add-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 单列紧凑供应商列表（一行一个） */
+.claude-desktop-workbench .cd-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claude-desktop-workbench .cd-provider-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  min-width: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-provider-row:hover {
+  border-color: var(--jb-border-strong);
+  background: color-mix(in srgb, var(--jb-accent) 2%, var(--jb-surface));
+}
+
+.claude-desktop-workbench .cd-provider-row.is-current {
+  border-color: color-mix(in srgb, var(--jb-accent) 55%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 4%, var(--jb-surface));
+  box-shadow: inset 3px 0 0 var(--jb-accent);
+}
+
+.claude-desktop-workbench .cd-provider-logo {
+  flex: 0 0 auto;
+}
+
+.claude-desktop-workbench .cd-provider-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.claude-desktop-workbench .cd-provider-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.claude-desktop-workbench .cd-provider-name-row strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--jb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-desktop-workbench .cd-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.claude-desktop-workbench .cd-tag.is-current {
+  border-color: color-mix(in srgb, var(--jb-accent) 38%, var(--jb-border));
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-desktop-workbench .cd-tag.is-configured {
+  border-color: color-mix(in srgb, var(--jb-success, #2f9e66) 34%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 10%, var(--jb-surface));
+  color: var(--jb-success, #2f9e66);
+}
+
+.claude-desktop-workbench .cd-tag.is-warning {
+  border-color: color-mix(in srgb, var(--jb-warning, #c87918) 38%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 10%, var(--jb-surface));
+  color: var(--jb-warning, #c87918);
+}
+
+.claude-desktop-workbench .cd-provider-subline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.claude-desktop-workbench .cd-provider-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--jb-muted) !important;
+  background: transparent !important;
+  padding: 0 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.claude-desktop-workbench .cd-provider-requirement-inline {
+  font-size: 11px;
+  color: var(--jb-warning, #c87918);
+  line-height: 1.4;
+}
+
+.claude-desktop-workbench .cd-provider-meta {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.claude-desktop-workbench .cd-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.claude-desktop-workbench .cd-meta-pill.is-ok {
+  color: var(--jb-success, #2f9e66);
+  background: color-mix(in srgb, var(--jb-success, #2f9e66) 10%, var(--jb-surface));
+}
+
+.claude-desktop-workbench .cd-meta-pill.is-warn {
+  color: var(--jb-warning, #c87918);
+  background: color-mix(in srgb, var(--jb-warning, #c87918) 10%, var(--jb-surface));
+}
+
+.claude-desktop-workbench .cd-provider-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.claude-desktop-workbench .cd-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 42%, var(--jb-border-strong));
+  border-radius: 4px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-apply-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #fff;
+}
+
+.claude-desktop-workbench .cd-apply-btn.is-active {
+  border-color: var(--jb-border-strong);
+  background: var(--jb-surface);
+  color: var(--jb-text);
+}
+
+.claude-desktop-workbench .cd-apply-btn.is-active:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-desktop-workbench .cd-apply-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.claude-desktop-workbench .cd-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.claude-desktop-workbench .cd-icon-btn:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent-strong);
+}
+
+.claude-desktop-workbench .cd-icon-btn.is-danger:hover:not(:disabled) {
+  border-color: var(--jb-danger);
+  background: color-mix(in srgb, var(--jb-danger) 10%, var(--jb-surface));
+  color: var(--jb-danger);
+}
+
+.claude-desktop-workbench .cd-icon-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+@media (max-width: 920px) {
+  .claude-desktop-workbench .cd-provider-row {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .claude-desktop-workbench .cd-provider-meta {
+    margin-left: 34px;
+  }
+  .claude-desktop-workbench .cd-provider-actions {
+    margin-left: auto;
+  }
+  .claude-desktop-workbench .cd-search-box {
+    max-width: none;
+  }
+}

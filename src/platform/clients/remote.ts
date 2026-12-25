@@ -18,6 +18,7 @@ export const remoteClient = {
   deletePanel(id: number): Promise<void> { return nativeOnly("delete_panel_connection", { id }); },
   updatePanelOrder(ids: number[]): Promise<void> { return invokeOrWeb("update_panel_connection_order", { ids }, { path: "/api/panel-connection-order", init: jsonRequest("POST", { ids }) }); },
   updatePanelRemark(id: number, remark: string | null): Promise<PanelConnection> { return nativeOnly("update_panel_connection_remark", { id, remark }); },
+  updatePanelProxy(id: number, proxyId: string | null): Promise<PanelConnection> { return nativeOnly("update_panel_connection_proxy", { id, proxyId }); },
   exportPanels(panelIds?: number[]): Promise<string> { return nativeOnly("export_panel_connections_file", { panelIds }); },
   importPanels(panels: unknown[]): Promise<number> { return nativeOnly("import_panel_connections", { panels }); },
 

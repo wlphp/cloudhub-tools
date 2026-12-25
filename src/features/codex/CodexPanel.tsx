@@ -22,7 +22,7 @@ import { AccountTable } from "./AccountTable";
 import { PaginationBar } from "../../shared/PaginationBar";
 import { useGridPageSize } from "../../shared/useGridPageSize";
 import { emptyOverviewPreferences, readOverviewPreferences, saveOverviewPreferences, type OverviewPreferences } from "./overviewPreferences";
-import { Bot, Copy, ExternalLink, Eye, EyeOff, FileText, FolderOpen, History, LayoutGrid, List, Link2, Play, Plus, RefreshCw, RotateCcw, Search, Server, Settings, ShieldCheck, Square, Tag, Terminal, Trash2, Upload, Users } from "lucide-react";
+import { Bot, ChevronDown, Copy, ExternalLink, Eye, EyeOff, FileText, FolderOpen, History, LayoutGrid, List, Link2, Play, Plus, RefreshCw, RotateCcw, Search, Server, Settings, ShieldCheck, Square, Tag, Terminal, Trash2, Upload, Users, X } from "lucide-react";
 import { platformErrorMessage, runningInTauri } from "../../platform/api";
 import { codexClient, isCodexDefaultProcessBusy, type CodexAccount, type CodexExportFormat, type CodexGatewayState, type CodexInstance, type CodexState, type CodexSwitchPreview } from "../../platform/clients/codex";
 import "./codex.css";
@@ -65,6 +65,23 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
   const [privacy, setPrivacy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(event.target as Node)) setToolsMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setToolsMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [toolsMenuOpen]);
   const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [planFilters, setPlanFilters] = useState<string[]>([]);
   const [statusFilters, setStatusFilters] = useState<string[]>([]);
@@ -288,54 +305,121 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
     });
   }
 
+  const hasActiveFilters = Boolean(query) || planFilters.length > 0 || statusFilters.length > 0 || tagFilters.length > 0;
+  const errorAccountCount = visible.filter(account => account.lastError).length;
   return <section className={"codex-page codex-overview-reference" + (privacy ? " codex-privacy-view" : "")} aria-busy={!!busy}>
     {settingsOpen && <CodexSettingsDialog preferences={preferences} busy={!!busy} canOpenDefault={!!state?.canOpenDefault} onClose={() => setSettingsOpen(false)} onSave={next => void saveOverview(next)} onOpenGroups={() => { setSettingsOpen(false); setError(""); setGroupsOpen(true); }} onOpenLogs={() => { setSettingsOpen(false); setRemoteLogsOpen(true); }} onOpenApi={() => { setSettingsOpen(false); setActivePanel("api"); }} onStartCodex={() => { setSettingsOpen(false); void act("打开 Codex", async () => { await codexClient.openDefault(); if (alive.current) setNotice("已请求打开默认 Codex 客户端"); }); }} />}
     {addAccountOpen && <AddAccountDialog busy={!!busy} error={error} canOpenDefault={!!state?.canOpenDefault} onClose={() => setAddAccountOpen(false)} onOfficialLogin={() => void act("打开 Codex", async () => { await codexClient.openDefault(); if (alive.current) setNotice("请在官方 Codex 客户端完成登录，然后返回此窗口导入本机登录"); })} onOAuth={() => { setAddAccountOpen(false); void act("启动 OAuth 授权", async () => { const result = await codexClient.startLogin(); if (alive.current) { setLogin(result.token); setLoginUrl(result.authUrl); loginToken.current = result.token; } }); }} onImportLocal={() => { setAddAccountOpen(false); void act("导入本机", async () => { const next = await codexClient.importLocal(); if (alive.current) { setState(next); setNotice("已导入本机登录账号，重复身份会更新凭据"); } }); }} onImportText={async (content, force = false) => { if (operation.current) return false; operation.current = true; setBusy("导入账号"); setError(""); setNotice(""); try { const next = await codexClient.importText(content, force); if (alive.current) { setState(next); setAddAccountOpen(false); setNotice(force ? "已强制导入，凭据已加密保存；可用性请实际验证" : "账号导入完成，凭据已加密保存"); } return true; } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : "导入失败：后端未返回具体原因"); return false; } finally { operation.current = false; if (alive.current) setBusy(""); } }} onImportFile={format => { setAddAccountOpen(false); setError(""); setImportFormat(format); setImporting(true); }} />}
     <AccountTestHost open={testOpen} initialSelectedIds={testInitialIds} accounts={overviewAccounts} models={models} privacy={privacy} onOpen={() => setTestOpen(true)} onClose={() => setTestOpen(false)} onAccountUpdated={replace} />
-    <header className="codex-heading"><div><span className="codex-eyebrow">AI 工具</span><h1><Bot size={25} />Codex 管理</h1><p>本地加密账号 · 订阅额度 · 客户端切换</p></div></header>
+    <header className="codex-heading">
+      <div className="codex-heading-identity">
+        <span className="codex-heading-badge" aria-hidden="true"><Bot size={18} /></span>
+        <div className="codex-heading-copy">
+          <div className="codex-heading-title-row">
+            <span className="codex-eyebrow">AI 工具</span>
+            <h1>Codex 管理</h1>
+            {state && <span className="codex-heading-count">{overviewAccounts.length} 个账号</span>}
+          </div>
+          <p>本地加密账号 · 订阅额度 · 客户端切换</p>
+        </div>
+      </div>
+      <div className="codex-tabs" role="tablist" aria-label="Codex 管理面板">
+        {panels.map(({ id, label, icon: Icon }, index) => <button key={id} id={`codex-tab-${id}`} role="tab" aria-selected={activePanel === id} aria-controls={`codex-panel-${id}`} tabIndex={activePanel === id ? 0 : -1} onClick={() => setActivePanel(id)} onKeyDown={(event) => {
+          const next = event.key === "ArrowRight" ? (index + 1) % panels.length : event.key === "ArrowLeft" ? (index + panels.length - 1) % panels.length : event.key === "Home" ? 0 : event.key === "End" ? panels.length - 1 : null;
+          if (next !== null) { event.preventDefault(); setActivePanel(panels[next].id); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus(); }
+        }}><Icon size={15} />{label}</button>)}
+      </div>
+    </header>
     <ConfigToolbar mobile={mobile} busy={!!busy} onRestore={() => setRestoring(true)} />
     {groupsOpen && <AccountGroupsDialog groups={preferences.groups} accounts={overviewAccounts} busy={!!busy} error={error} onClose={() => setGroupsOpen(false)} onSave={groups => saveOverview({ ...preferences, groups }, () => { setGroupsOpen(false); if (!groups.some(group => group.id === groupId)) setGroupId(""); })} />}
     {recycleOpen && <CodexRecycleDialog onClose={() => setRecycleOpen(false)} onChanged={async () => { const next = await codexClient.state(); if (alive.current) setState(next); }} />}
     {deleteIds && <ConfirmDialog tone="danger" title="批量移入回收站" message={`将 ${deleteIds.length} 个账号移入回收站，之后可在回收站恢复。`} detail="关联的服务和实例必须先停止，否则对应账号会移入失败。" confirmLabel="移入回收站" busy={!!busy} confirmDisabled={!deleteIds.length} error={error || undefined} onResolve={confirmed => { if (confirmed) void batchDelete(); else setDeleteIds(null); }} />}
     {wakeIds && <WakeAccountsDialog initialSelectedIds={wakeIds} accounts={overviewAccounts} models={models} privacy={privacy} onClose={() => setWakeIds(null)} onFinished={message => setNotice(message)} />}
-    <div className="codex-tabs" role="tablist" aria-label="Codex 管理面板">
-      {panels.map(({ id, label, icon: Icon }, index) => <button key={id} id={`codex-tab-${id}`} role="tab" aria-selected={activePanel === id} aria-controls={`codex-panel-${id}`} tabIndex={activePanel === id ? 0 : -1} onClick={() => setActivePanel(id)} onKeyDown={(event) => {
-        const next = event.key === "ArrowRight" ? (index + 1) % panels.length : event.key === "ArrowLeft" ? (index + panels.length - 1) % panels.length : event.key === "Home" ? 0 : event.key === "End" ? panels.length - 1 : null;
-        if (next !== null) { event.preventDefault(); setActivePanel(panels[next].id); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus(); }
-      }}><Icon size={16} />{label}</button>)}
-    </div>
     <ToastNotice message={deleting || deleteIds ? notice : (error || notice)} tone={!deleting && !deleteIds && error ? "error" : undefined} />
     {(busy || batch) && <ToastNotice message={`${busy || "刷新账号"}中…`} tone="progress" duration={0}>{batch && <><span>{batch.done} / {batch.total} · {batch.label}</span><progress aria-label="账号刷新进度" max={batch.total} value={batch.done} /><button disabled={batch.stopping} onClick={() => { stopBatch.current = true; setBatch(current => current ? { ...current, stopping: true } : null); }}>{batch.stopping ? "等待当前账号完成" : "停止后续刷新"}</button></>}</ToastNotice>}
     {login && <div className="codex-login" role="status"><div className="codex-login-link"><span>授权地址已生成，可在本机任意浏览器或无痕窗口打开（5 分钟内有效）</span><div className="codex-login-url"><input aria-label="授权登录地址" readOnly value={loginUrl} onFocus={event => event.target.select()} /><button disabled={!!busy || !loginUrl} onClick={() => void act("复制授权地址", async () => { await codexClient.copyLoginUrl(login); if (alive.current) setNotice("授权地址已复制，可在你选择的浏览器中打开"); })}><Copy size={14} />复制地址</button><button disabled={!!busy || !loginUrl} onClick={() => void act("打开登录页面", () => codexClient.openLoginUrl(login))}><ExternalLink size={14} />打开浏览器</button></div></div><button disabled={!!busy} onClick={() => void act("取消登录", async () => { await codexClient.cancelLogin(login); if (alive.current) { setLogin(null); setLoginUrl(""); loginToken.current = null; setNotice("已取消登录"); } })}>取消登录</button></div>}
     <section className="codex-tab-panel" id="codex-panel-providers" role="tabpanel" aria-labelledby="codex-tab-providers" hidden={activePanel !== "providers"} tabIndex={0}>{activePanel === "providers" && <ModelProviders privacy={privacy} onChanged={() => { void codexClient.state().then(v => { if (alive.current) setState(v); }).catch(() => { if (alive.current) setError("刷新账号失败"); }); void codexClient.instances().then(v => { if (alive.current) setInstances(v); }).catch(() => { if (alive.current) setError("刷新实例失败"); }); }} />}</section>
     <section className="codex-tab-panel" id="codex-panel-accounts" role="tabpanel" aria-labelledby="codex-tab-accounts" hidden={activePanel !== "accounts"} tabIndex={0}>
     {state && !state.cliAvailable && <p className="codex-hint">额度刷新、模型/上下文配置和 CLI 实例需要官方 Codex CLI；Codex 桌面客户端可通过桌面应用启动。账号导入与备注仍可使用。</p>}
-    <div className="codex-toolbar"><div className="codex-overview-toolrow"><div className="codex-toolbar-filters"><label className="codex-search"><Search size={15} /><input aria-label="搜索 Codex 账号" placeholder="搜索账号、标签或备注" value={query} onChange={(e) => setQuery(e.target.value)} /></label><MultiSelectFilter className="codex-plan-filter" label="套餐" ariaLabel="筛选 Codex 套餐" allLabel="全部套餐" options={planFilterOptions} selected={planFilters} onChange={setPlanFilters} />
-      <MultiSelectFilter className="codex-plan-filter" label="额度状态" ariaLabel="筛选 Codex 额度状态" allLabel="全部额度状态" options={statusFilterOptions} selected={statusFilters} onChange={setStatusFilters} />
-      <label className="codex-plan"><select aria-label="Codex 账号排序" value={sort} onChange={event => setSort(event.target.value)}><option value="default">当前账号优先</option><option value="quota">剩余额度从高到低</option><option value="fiveHour">5 小时额度从高到低</option><option value="weekly">每周额度从高到低</option><option value="expiry">订阅到期从近到远</option><option value="name">账号名称排序</option></select></label><MultiSelectFilter className="codex-plan-filter" label="标签" ariaLabel="筛选 Codex 标签" allLabel="全部标签" options={tagFilterOptions} selected={tagFilters} onChange={setTagFilters} /><button aria-label="反转账号排序" aria-pressed={reverseSort} onClick={() => setReverseSort(!reverseSort)}>排序 {reverseSort ? "↑" : "↓"}</button><div className="codex-view-switch" role="group" aria-label="账号视图"><button type="button" aria-label="卡片视图" aria-pressed={viewMode === "grid"} disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, view: "grid" })}><LayoutGrid size={16} /></button><button type="button" aria-label="列表视图" aria-pressed={viewMode === "list"} disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, view: "list" })}><List size={16} /></button><button type="button" aria-label="表格视图" aria-pressed={viewMode === "table"} disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, view: "table" })}><Server size={16} /></button></div></div><div className="codex-actions">
-      <button aria-label="添加 Codex 账号" title="添加 Codex 账号" disabled={!!busy} onClick={() => { setError(""); setAddAccountOpen(true); }}><Plus size={15} /></button>
-      <button disabled={!!busy} title="重新读取账号列表" aria-label="重新读取账号列表" onClick={() => void act("加载", async () => { const next = await codexClient.state(); if (alive.current) setState(next); })}><RefreshCw size={15} /></button>
-      <button aria-label={privacy ? "显示账号信息" : "隐藏账号信息"} aria-pressed={privacy} title={privacy ? "显示账号信息" : "隐藏账号信息"} onClick={() => setPrivacy(!privacy)}>{privacy ? <Eye size={15} /> : <EyeOff size={15} />}</button>
-      <button aria-label="导出所选账号 JSON" title="导出所选账号 JSON" disabled={!!busy || !overviewAccounts.length} onClick={() => { setError(""); setExporting({ accountId: null, ids: overviewAccounts.filter(account => selected.has(account.id)).map(account => String(account.id)), format: "cockpit_tools" }); }}><Upload size={15} /></button>
-      <button aria-label="管理账号分组" title="管理账号分组" disabled={!!busy || !preferencesReady} onClick={() => { setError(""); setGroupsOpen(true); }}><FolderOpen size={15} /></button>
-      <button aria-label="Codex 设置" title="Codex 设置" disabled={!!busy || !preferencesReady} onClick={() => { setError(""); setSettingsOpen(true); }}><Settings size={15} /></button></div></div><div className="codex-toolbar-actions">
-      <label className="codex-select"><input type="checkbox" checked={allSelected} disabled={!visible.length || !!busy} onChange={() => setSelected((current) => { const next = new Set(current); visible.forEach((v) => allSelected ? next.delete(v.id) : next.add(v.id)); return next; })} />全选</label>
-      <div className="codex-group-tabs" role="group" aria-label="账号分组"><button aria-pressed={!groupId} onClick={() => setGroupId("")}>全部 <strong>{overviewAccounts.length}</strong></button>{preferences.groups.map(group => <button key={group.id} aria-pressed={groupId === group.id} onClick={() => setGroupId(group.id)}>{group.name} <strong>{overviewAccounts.filter(account => group.accountIds.includes(account.id)).length}</strong></button>)}<button disabled={!!busy || !preferencesReady} onClick={() => { setError(""); setGroupsOpen(true); }}><Plus size={14} />管理分组</button></div><span className="codex-hint-inline" role="status">显示 {visible.length} / {overviewAccounts.length} 个 · 已选 {selected.size} 个</span>
-    {state?.canRestore && <button title="按时间选择恢复账号或供应商备份" disabled={!!busy} onClick={() => { setError(""); setRestoring(true); }}><RotateCcw size={14} />备份历史</button>}
-      <details className="codex-batch-disclosure" open={!mobile || selected.size > 0 || undefined}><summary>批量与更多操作<span>已选 {selected.size} 个</span></summary><div className="codex-batch-actions">
-      <button disabled={!!busy || !selected.size} onClick={() => setSelected(new Set())}>清空选择</button>
-<button disabled={!!busy || !proxyTargets.length} onClick={() => { setError(""); setProxyAccounts(proxyTargets); }}><ShieldCheck size={14} />批量设置代理 ({proxyTargets.length})</button>
-<button disabled={!!busy || !selected.size || !state?.cliAvailable || !targets.length} onClick={() => void refresh(targets.map(account => account.id))}><RefreshCw size={14} />刷新所选 ({selected.size ? targets.length : 0})</button>
-<button disabled={!!busy || !selected.size || !targets.length} onClick={() => void refresh(targets.map(account => account.id), "benefits")}><RefreshCw size={14} />刷新所选订阅权益</button>
-<button disabled={!!busy || !selected.size} onClick={() => { setError(""); setDeleteIds(accounts.filter(account => selected.has(account.id)).map(account => account.id)); }}>删除所选 ({selected.size})</button>
-      <button disabled={!!busy} onClick={() => void act("读取测试模型", async () => { const available = runningInTauri && gateway?.running ? await codexClient.gatewayModels().catch(() => []) : []; if (alive.current) { setModels(available); setTestInitialIds([...selected]); setTestOpen(true); } })}><Bot size={14} />账号测智</button>
-      <button disabled={!!busy} onClick={() => setRecycleOpen(true)}><Trash2 size={14} />回收站</button>
-      <button disabled={!!busy} onClick={() => void act("读取唤醒模型", async () => { const available = runningInTauri && gateway?.running ? await codexClient.gatewayModels().catch(() => []) : []; if (alive.current) { setModels(available); setWakeIds(selected.size ? targets.map(account => account.id) : []); } })}><Play size={14} />唤醒账号{selected.size ? ` (${targets.length})` : ""}</button>
-      {selected.size > 0 && preferences.groups.length > 0 && <label className="codex-plan"><select aria-label="将所选账号加入分组" value="" disabled={!!busy || !preferencesReady} onChange={event => { const id = event.target.value; if (id) void saveOverview({ ...preferences, groups: preferences.groups.map(group => group.id === id ? { ...group, accountIds: [...new Set([...group.accountIds, ...selected])] } : group) }); }}><option value="">加入分组 ({selected.size})</option>{preferences.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
-      {selected.size > 0 && groupId && <button disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, groups: preferences.groups.map(group => group.id === groupId ? { ...group, accountIds: group.accountIds.filter(id => !selected.has(id)) } : group) })}>从当前分组移除所选</button>}
-      <button disabled={!!busy || !visible.some(account => account.lastError)} onClick={() => { setError(""); setDeleteIds(visible.filter(account => account.lastError).map(account => account.id)); }}>清理错误账号</button>
-      {(Boolean(query) || planFilters.length > 0 || statusFilters.length > 0 || tagFilters.length > 0) && <button onClick={() => { setQuery(""); setPlanFilters([]); setStatusFilters([]); setTagFilters([]); }}>清除筛选</button>}
-    </div></details></div></div>
+    <div className="codex-toolbar">
+      <div className="codex-overview-toolrow">
+        <div className="codex-toolbar-filters">
+          <label className="codex-search">
+            <Search size={14} />
+            <input aria-label="搜索 Codex 账号" placeholder="搜索账号、标签或备注" value={query} onChange={(e) => setQuery(e.target.value)} />
+            {query && <button type="button" className="codex-search-clear" aria-label="清空搜索" onClick={() => setQuery("")}><X size={13} /></button>}
+          </label>
+          <MultiSelectFilter className="codex-plan-filter" label="套餐" ariaLabel="筛选 Codex 套餐" allLabel="全部套餐" options={planFilterOptions} selected={planFilters} onChange={setPlanFilters} />
+          <MultiSelectFilter className="codex-plan-filter" label="额度状态" ariaLabel="筛选 Codex 额度状态" allLabel="全部额度状态" options={statusFilterOptions} selected={statusFilters} onChange={setStatusFilters} />
+          <label className="codex-plan"><select aria-label="Codex 账号排序" value={sort} onChange={event => setSort(event.target.value)}><option value="default">当前账号优先</option><option value="quota">剩余额度从高到低</option><option value="fiveHour">5 小时额度从高到低</option><option value="weekly">每周额度从高到低</option><option value="expiry">订阅到期从近到远</option><option value="name">账号名称排序</option></select></label>
+          <MultiSelectFilter className="codex-plan-filter" label="标签" ariaLabel="筛选 Codex 标签" allLabel="全部标签" options={tagFilterOptions} selected={tagFilters} onChange={setTagFilters} />
+          <button type="button" className="codex-sort-dir-btn" aria-label="反转账号排序" aria-pressed={reverseSort} onClick={() => setReverseSort(!reverseSort)}>排序 {reverseSort ? "↑" : "↓"}</button>
+          <div className="codex-view-switch" role="group" aria-label="账号视图">
+            <button type="button" aria-label="卡片视图" aria-pressed={viewMode === "grid"} disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, view: "grid" })}><LayoutGrid size={15} /></button>
+            <button type="button" aria-label="列表视图" aria-pressed={viewMode === "list"} disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, view: "list" })}><List size={15} /></button>
+            <button type="button" aria-label="表格视图" aria-pressed={viewMode === "table"} disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, view: "table" })}><Server size={15} /></button>
+          </div>
+        </div>
+        <div className="codex-actions">
+          <button type="button" className="codex-primary-add-btn" aria-label="添加 Codex 账号" title="添加 Codex 账号" disabled={!!busy} onClick={() => { setError(""); setAddAccountOpen(true); }}><Plus size={14} />{!mobile && <span>添加账号</span>}</button>
+          <button type="button" disabled={!!busy} title="重新读取账号列表" aria-label="重新读取账号列表" onClick={() => void act("加载", async () => { const next = await codexClient.state(); if (alive.current) setState(next); })}><RefreshCw size={15} /></button>
+          <button type="button" aria-label={privacy ? "显示账号信息" : "隐藏账号信息"} aria-pressed={privacy} title={privacy ? "显示账号信息" : "隐藏账号信息"} onClick={() => setPrivacy(!privacy)}>{privacy ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+          <button type="button" aria-label="导出所选账号 JSON" title="导出所选账号 JSON" disabled={!!busy || !overviewAccounts.length} onClick={() => { setError(""); setExporting({ accountId: null, ids: overviewAccounts.filter(account => selected.has(account.id)).map(account => String(account.id)), format: "cockpit_tools" }); }}><Upload size={15} /></button>
+          {mobile && <button type="button" aria-label="管理账号分组" title="管理账号分组" disabled={!!busy || !preferencesReady} onClick={() => { setError(""); setGroupsOpen(true); }}><FolderOpen size={15} /></button>}
+          <button type="button" aria-label="Codex 设置" title="Codex 设置" disabled={!!busy || !preferencesReady} onClick={() => { setError(""); setSettingsOpen(true); }}><Settings size={15} /></button>
+        </div>
+      </div>
+      <div className="codex-toolbar-actions">
+        <label className="codex-select"><input type="checkbox" checked={allSelected} disabled={!visible.length || !!busy} onChange={() => setSelected((current) => { const next = new Set(current); visible.forEach((v) => allSelected ? next.delete(v.id) : next.add(v.id)); return next; })} />全选</label>
+        <div className="codex-group-tabs" role="group" aria-label="账号分组">
+          <button type="button" aria-pressed={!groupId} onClick={() => setGroupId("")}>全部 <strong>{overviewAccounts.length}</strong></button>
+          {preferences.groups.map(group => <button type="button" key={group.id} aria-pressed={groupId === group.id} onClick={() => setGroupId(group.id)}>{group.name} <strong>{overviewAccounts.filter(account => group.accountIds.includes(account.id)).length}</strong></button>)}
+          <button type="button" className="codex-group-manage-btn" disabled={!!busy || !preferencesReady} onClick={() => { setError(""); setGroupsOpen(true); }}><Plus size={13} />管理分组</button>
+        </div>
+        <span className="codex-hint-inline" role="status">显示 {visible.length} / {overviewAccounts.length} 个{selected.size > 0 ? ` · 已选 ${selected.size} 个` : ""}</span>
+        {mobile ? <>
+          {state?.canRestore && <button title="按时间选择恢复账号或供应商备份" disabled={!!busy} onClick={() => { setError(""); setRestoring(true); }}><RotateCcw size={14} />备份历史</button>}
+          <details className="codex-batch-disclosure" open={selected.size > 0 || undefined}><summary>批量与更多操作<span>已选 {selected.size} 个</span></summary><div className="codex-batch-actions">
+            <button disabled={!!busy || !selected.size} onClick={() => setSelected(new Set())}>清空选择</button>
+            <button disabled={!!busy || !proxyTargets.length} onClick={() => { setError(""); setProxyAccounts(proxyTargets); }}><ShieldCheck size={14} />批量设置代理 ({proxyTargets.length})</button>
+            <button disabled={!!busy || !selected.size || !state?.cliAvailable || !targets.length} onClick={() => void refresh(targets.map(account => account.id))}><RefreshCw size={14} />刷新所选 ({selected.size ? targets.length : 0})</button>
+            <button disabled={!!busy || !selected.size || !targets.length} onClick={() => void refresh(targets.map(account => account.id), "benefits")}><RefreshCw size={14} />刷新所选订阅权益</button>
+            <button disabled={!!busy || !selected.size} onClick={() => { setError(""); setDeleteIds(accounts.filter(account => selected.has(account.id)).map(account => account.id)); }}>删除所选 ({selected.size})</button>
+            <button disabled={!!busy} onClick={() => void act("读取测试模型", async () => { const available = runningInTauri && gateway?.running ? await codexClient.gatewayModels().catch(() => []) : []; if (alive.current) { setModels(available); setTestInitialIds([...selected]); setTestOpen(true); } })}><Bot size={14} />账号测智</button>
+            <button disabled={!!busy} onClick={() => setRecycleOpen(true)}><Trash2 size={14} />回收站</button>
+            <button disabled={!!busy} onClick={() => void act("读取唤醒模型", async () => { const available = runningInTauri && gateway?.running ? await codexClient.gatewayModels().catch(() => []) : []; if (alive.current) { setModels(available); setWakeIds(selected.size ? targets.map(account => account.id) : []); } })}><Play size={14} />唤醒账号{selected.size ? ` (${targets.length})` : ""}</button>
+            {selected.size > 0 && preferences.groups.length > 0 && <label className="codex-plan"><select aria-label="将所选账号加入分组" value="" disabled={!!busy || !preferencesReady} onChange={event => { const id = event.target.value; if (id) void saveOverview({ ...preferences, groups: preferences.groups.map(group => group.id === id ? { ...group, accountIds: [...new Set([...group.accountIds, ...selected])] } : group) }); }}><option value="">加入分组 ({selected.size})</option>{preferences.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
+            {selected.size > 0 && groupId && <button disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, groups: preferences.groups.map(group => group.id === groupId ? { ...group, accountIds: group.accountIds.filter(id => !selected.has(id)) } : group) })}>从当前分组移除所选</button>}
+            <button disabled={!!busy || !errorAccountCount} onClick={() => { setError(""); setDeleteIds(visible.filter(account => account.lastError).map(account => account.id)); }}>清理错误账号</button>
+            {hasActiveFilters && <button onClick={() => { setQuery(""); setPlanFilters([]); setStatusFilters([]); setTagFilters([]); }}>清除筛选</button>}
+          </div></details>
+        </> : <div className="codex-toolbar-tools">
+          {hasActiveFilters && <button type="button" className="codex-tool-ghost-btn" onClick={() => { setQuery(""); setPlanFilters([]); setStatusFilters([]); setTagFilters([]); }}>清除筛选</button>}
+          <button type="button" className="codex-tool-ghost-btn" disabled={!!busy} onClick={() => void act("读取唤醒模型", async () => { const available = runningInTauri && gateway?.running ? await codexClient.gatewayModels().catch(() => []) : []; if (alive.current) { setModels(available); setWakeIds(selected.size ? targets.map(account => account.id) : []); } })}><Play size={13} />唤醒账号{selected.size ? ` (${targets.length})` : ""}</button>
+          <button type="button" className="codex-tool-ghost-btn" disabled={!!busy} onClick={() => void act("读取测试模型", async () => { const available = runningInTauri && gateway?.running ? await codexClient.gatewayModels().catch(() => []) : []; if (alive.current) { setModels(available); setTestInitialIds([...selected]); setTestOpen(true); } })}><Bot size={13} />账号测智</button>
+          <div className="codex-menu-anchor" ref={toolsMenuRef}>
+            <button type="button" className="codex-tool-ghost-btn" aria-haspopup="menu" aria-expanded={toolsMenuOpen} disabled={!!busy} onClick={() => setToolsMenuOpen(open => !open)}>更多工具<ChevronDown size={13} /></button>
+            {toolsMenuOpen && <div className="codex-dropdown-menu" role="menu" aria-label="更多账号工具">
+              {state?.canRestore && <button type="button" role="menuitem" disabled={!!busy} onClick={() => { setToolsMenuOpen(false); setError(""); setRestoring(true); }}><RotateCcw size={13} />备份历史</button>}
+              <button type="button" role="menuitem" disabled={!!busy || !errorAccountCount} onClick={() => { setToolsMenuOpen(false); setError(""); setDeleteIds(visible.filter(account => account.lastError).map(account => account.id)); }}><Trash2 size={13} />清理错误账号{errorAccountCount ? ` (${errorAccountCount})` : ""}</button>
+              <button type="button" role="menuitem" disabled={!!busy} onClick={() => { setToolsMenuOpen(false); setRecycleOpen(true); }}><Trash2 size={13} />回收站</button>
+            </div>}
+          </div>
+        </div>}
+      </div>
+      {!mobile && selected.size > 0 && <div className="codex-selection-bar" role="region" aria-label="已选账号批量操作">
+        <span className="codex-selection-count">已选 <strong>{selected.size}</strong> 个账号</span>
+        <div className="codex-selection-actions">
+          <button type="button" disabled={!!busy || !proxyTargets.length} onClick={() => { setError(""); setProxyAccounts(proxyTargets); }}><ShieldCheck size={13} />批量设置代理 ({proxyTargets.length})</button>
+          <button type="button" disabled={!!busy || !state?.cliAvailable || !targets.length} onClick={() => void refresh(targets.map(account => account.id))}><RefreshCw size={13} />刷新所选 ({targets.length})</button>
+          <button type="button" disabled={!!busy || !targets.length} onClick={() => void refresh(targets.map(account => account.id), "benefits")}><RefreshCw size={13} />刷新订阅权益</button>
+          {preferences.groups.length > 0 && <label className="codex-plan"><select aria-label="将所选账号加入分组" value="" disabled={!!busy || !preferencesReady} onChange={event => { const id = event.target.value; if (id) void saveOverview({ ...preferences, groups: preferences.groups.map(group => group.id === id ? { ...group, accountIds: [...new Set([...group.accountIds, ...selected])] } : group) }); }}><option value="">加入分组…</option>{preferences.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
+          {groupId && <button type="button" disabled={!!busy || !preferencesReady} onClick={() => void saveOverview({ ...preferences, groups: preferences.groups.map(group => group.id === groupId ? { ...group, accountIds: group.accountIds.filter(id => !selected.has(id)) } : group) })}>移出当前分组</button>}
+          <button type="button" className="codex-selection-danger" disabled={!!busy} onClick={() => { setError(""); setDeleteIds(accounts.filter(account => selected.has(account.id)).map(account => account.id)); }}><Trash2 size={13} />删除所选 ({selected.size})</button>
+        </div>
+        <button type="button" className="codex-selection-clear" disabled={!!busy} onClick={() => setSelected(new Set())}>取消选择</button>
+      </div>}
+    </div>
     {state && !overviewAccounts.length ? <div className="codex-empty"><Bot size={35} /><h2>添加你的第一个 Codex 账号</h2><p>导入本机登录或选择账号 JSON。账号凭据只在本机加密保存。</p></div> : !visible.length && state ? <div className="codex-empty"><Search size={28} /><h2>没有匹配的账号</h2><p>调整搜索关键词、套餐或额度状态筛选。</p></div> : viewMode === "table" ? <AccountTable accounts={paged} selected={selected} currentId={state?.currentAccountId} busy={!!busy} refreshingIds={refreshingIds} now={now} onSelect={id => setSelected(current => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next; })} onDetails={setInspecting} onSwitch={account => void act("准备切号", async () => { try { const preview = await codexClient.prepareSwitch(account.id); if (alive.current) setSwitching(preview); } catch (reason) { if (isCodexDefaultProcessBusy(reason)) { setCloseDefaultRequest({ inPreview: false, retry: async () => { const preview = await codexClient.prepareSwitch(account.id); if (alive.current) setSwitching(preview); } }); return; } throw reason; } })} onRefresh={account => void refreshOne(account.id)} onLogs={setLogsAccount} onDelete={account => { setError(""); setDeleting(account); }} /> : <div ref={gridPagination.gridRef} className={"codex-grid codex-reference-grid" + (viewMode === "list" ? " codex-list-view" : "") + (preferences.compact ? " codex-compact-view" : "")}>{preferences.showServiceEntry && <ServiceSummary accounts={overviewAccounts} state={gateway} lanUrl={summaryLanUrl} active={activePanel === "accounts"} busy={!!busy} onOpen={kind => { setActivePanel("api"); setGatewayAction(current => ({id:(current?.id ?? 0)+1,kind})); }} onInstances={() => setActivePanel("instances")} onRefresh={() => void act("刷新服务统计", async () => { const next = await codexClient.gatewayState(); if (alive.current) setGateway(next); })} />}{paged.map((account) => {
       const identity = <>
       <div className="codex-card-title"><input type="checkbox" aria-label={`选择 ${account.label}`} checked={selected.has(account.id)} disabled={!!busy} onChange={() => setSelected((current) => { const next = new Set(current); next.has(account.id) ? next.delete(account.id) : next.add(account.id); return next; })} /><h2 title={account.label}>{account.label}</h2>{account.isWebSession && <span className="codex-badge codex-web-session-badge" title="仅支持查看额度">Web Session</span>}{state?.currentAccountId === account.id && <span className="codex-badge codex-current-badge">当前</span>}{account.lastError && <span className="codex-badge codex-error-badge">刷新失败</span>}<span className={"codex-badge codex-plan-badge" + (account.plan && account.plan !== "free" ? " is-paid" : "")}>{account.authMode === "apikey" ? "API KEY" : account.plan?.toUpperCase() ?? "未知套餐"}</span></div>
@@ -352,7 +436,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
       </>;
       const note = account.note && <p className="codex-note">{account.note}</p>;
       const footer = <div className="codex-card-bottom"><small title={"额度更新：" + time(account.quota.fetchedAt)}>{time(account.quota.fetchedAt)}</small><div className="codex-card-actions">
-        <button disabled={!!busy || account.isWebSession || !state?.cliAvailable} aria-label={`启动 ${account.label} 的 Codex CLI`} title={account.isWebSession ? "Web Session 凭据不支持切换默认账号" : !state?.cliAvailable ? "需要安装并检测到官方 Codex CLI" : "启动此账号的 Codex CLI"} onClick={() => {
+        <button className="codex-card-action-primary" disabled={!!busy || account.isWebSession || !state?.cliAvailable} aria-label={`启动 ${account.label} 的 Codex CLI`} title={account.isWebSession ? "Web Session 凭据不支持切换默认账号" : !state?.cliAvailable ? "需要安装并检测到官方 Codex CLI" : "启动此账号的 Codex CLI"} onClick={() => {
           setError("");
           if (state?.currentAccountId === account.id) {
             setSwitchAndLaunchCli(false);
@@ -391,7 +475,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
         <button aria-busy={refreshingIds.has(account.id)} disabled={!!busy || refreshingIds.has(account.id) || account.authMode !== "chatgpt" || (!account.isWebSession && !state?.cliAvailable)} aria-label={`刷新 ${account.label} 额度`} title={refreshingIds.has(account.id) ? "此账号正在刷新" : busy ? `${busy}中，请稍候` : account.authMode !== "chatgpt" ? "仅 ChatGPT 登录账号支持额度刷新" : !account.isWebSession && !state?.cliAvailable ? "需要安装并检测到官方 Codex CLI" : account.isWebSession ? "仅刷新此账号的额度" : "刷新账号：额度百分比、额度重置时间、订阅有效期和剩余重置次数"} onClick={() => void refreshOne(account.id)}><RefreshCw className={refreshingIds.has(account.id) ? "codex-refresh-spinning" : undefined} size={15} /></button>
         <button disabled={!!busy} aria-label={`导出 ${account.label} JSON`} title="导出此账号已保存的登录凭据，无需停止服务或恢复供应商配置" onClick={() => { setError(""); setExporting({ accountId: account.id, ids: [String(account.id)], format: "cockpit_tools" }); }}><Upload size={15} /></button>
         <button disabled={!!busy} aria-label={`查看 ${account.label} 日志记录`} title="查看账号日志记录" onClick={() => setLogsAccount(account)}><History size={15} /></button>
-        <button disabled={!!busy} aria-label={`删除 ${account.label}`} title="从 CloudHub 删除账号" onClick={() => { setError(""); setDeleteForceConfirm(false); setDeleting(account); }}><Trash2 size={15} /></button>
+        <button className="codex-card-action-danger" disabled={!!busy} aria-label={`删除 ${account.label}`} title="从 CloudHub 删除账号" onClick={() => { setError(""); setDeleteForceConfirm(false); setDeleting(account); }}><Trash2 size={15} /></button>
       </div></div>;
       const listView = viewMode === "list";
       return <article className={`codex-card${state?.currentAccountId === account.id ? " current" : ""}`} key={account.id} aria-label={`Codex 账号 ${account.label}`}>
@@ -406,7 +490,7 @@ export function CodexPanel({ mobile = false }: { mobile?: boolean }) {
     })}</div>}
     {activePanel === "accounts" && visible.length > 0 && <PaginationBar page={safePage} pageSize={pageSize} paginationPageSize={gridPagination.pageSize} total={visible.length} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />}
     </section>
-    <section className="codex-tab-panel" id="codex-panel-api" role="tabpanel" aria-labelledby="codex-tab-api" hidden={activePanel !== "api"} tabIndex={0}><CodexGateway accounts={overviewAccounts} disabled={!!busy} onStateChange={setGateway} externalPool={externalPool} onLanUrlChange={setSummaryLanUrl} actionRequest={gatewayAction} /></section>
+    <section className="codex-tab-panel" id="codex-panel-api" role="tabpanel" aria-labelledby="codex-tab-api" hidden={activePanel !== "api"} tabIndex={0}><CodexGateway accounts={overviewAccounts} disabled={!!busy} cliAvailable={!!state?.cliAvailable} onAccountUpdated={replace} onStateChange={setGateway} externalPool={externalPool} onLanUrlChange={setSummaryLanUrl} actionRequest={gatewayAction} /></section>
     <section className="codex-tab-panel" id="codex-panel-instances" role="tabpanel" aria-labelledby="codex-tab-instances" hidden={activePanel !== "instances"} tabIndex={0}>
     <div className="codex-instances"><h2><Terminal size={18} />应用多开 <small>{instances.length}</small></h2>
       <div className="codex-instance-toolbar"><label>选择账号<select value={instanceAccount ? String(instanceAccount.id) : ""} disabled={!!busy || !accounts.length} onChange={(event) => setInstanceAccountId(event.target.value)}>{!accounts.length && <option value="">暂无账号</option>}{accounts.map((account) => <option key={account.id} value={String(account.id)}>{account.label}</option>)}</select></label><button disabled={!!busy || !instanceAccount || (!state?.cliAvailable && !state?.desktopAvailable)} onClick={() => { if (instanceAccount) { setError(""); setCreatingInstance({ accountId: instanceAccount.id, name: `${instanceAccount.label} 实例`, kind: state?.desktopAvailable ? "desktop" : "cli" }); } }}><Plus size={15} />创建独立实例</button></div>

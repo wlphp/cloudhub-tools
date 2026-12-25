@@ -2909,8 +2909,8 @@ body:has(.mobile-shell) .dev-toolbox .dev-toolbox-header {
 body:has(.mobile-shell) .dev-toolbox .dev-toolbox-tabs {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
   width: 100%;
   padding: 4px;
   border: 1px solid var(--mobile-border);
@@ -3072,6 +3072,10 @@ body:has(.mobile-shell) .dev-toolbox .dev-toolbox-empty-banner > .dev-toolbox-ac
   height: 40px;
   min-height: 40px;
   border-radius: var(--mobile-radius-sm, 8px);
+}
+
+body:has(.mobile-shell) .dev-toolbox .dev-toolbox-io-grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 body:has(.mobile-shell) .dev-toolbox .dev-toolbox-io-box textarea {

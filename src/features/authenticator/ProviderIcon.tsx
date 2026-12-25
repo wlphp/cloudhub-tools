@@ -6,7 +6,7 @@ import oracleLogo from "./assets/oracle.svg";
 import githubLogo from "./assets/github.svg";
 
 /** Bundled brand assets: never request an icon using account or issuer data. */
-export function ProviderIcon({ issuer }: { issuer: string }) {
+export function ProviderIcon({ issuer, size = 26 }: { issuer: string; size?: number }) {
   const provider = issuer.trim().toLowerCase();
   const isGithub = ["github", "github.com", "gh"].includes(provider);
   const logo = ["google", "google.com", "gmail"].includes(provider) ? googleLogo
@@ -14,7 +14,8 @@ export function ProviderIcon({ issuer }: { issuer: string }) {
     : ["microsoft", "microsoft.com", "microsoft account", "azure", "azure ad", "office365", "office 365", "outlook", "live"].includes(provider) ? microsoftLogo
     : ["oracle", "oracle.com", "oracle cloud", "oci"].includes(provider) ? oracleLogo
     : isGithub ? githubLogo : null;
-  return <span className="auth-provider-icon" aria-hidden="true">
-    {logo ? <img className={isGithub ? "is-github-logo" : undefined} src={logo} alt="" width={26} height={26} draggable={false} /> : <KeyRound size={24} />}
+  const iconSize = Math.max(12, size - 2);
+  return <span className={`auth-provider-icon${size <= 16 ? " is-compact" : ""}`} aria-hidden="true">
+    {logo ? <img className={isGithub ? "is-github-logo" : undefined} src={logo} alt="" width={size} height={size} draggable={false} /> : <KeyRound size={iconSize} />}
   </span>;
 }

@@ -43,11 +43,13 @@
 body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar {
   position: relative;
   z-index: 4;
-  display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 108px;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0;
-  padding: 0 6px;
+  height: 54px;
+  min-height: 54px;
+  padding: 0 8px !important;
   border: 0;
   border-bottom: 1px solid var(--mobile-border);
   background: color-mix(in srgb, var(--mobile-surface) 94%, transparent);
@@ -56,26 +58,39 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   touch-action: auto;
 }
 
-.mobile-pet-chat .mobile-pet-title-stack {
-  grid-column: 2;
+.mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar .mobile-pet-title-stack {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 224px);
   min-width: 0;
-  max-width: 100%;
-  gap: 2px;
+  gap: 3px;
+  text-align: center;
+  pointer-events: auto;
 }
 
 .mobile-pet-chat .pet-panel-titlebar h1 {
   display: flex;
   align-items: center;
   justify-content: center;
+  max-width: 100%;
   gap: 6px;
   margin: 0;
   font-size: var(--mobile-fs-title);
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.2;
+}
+
+.mobile-pet-chat .pet-panel-titlebar h1 > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobile-pet-chat .pet-chat-card[data-page="chat"] .pet-panel-titlebar h1 {
@@ -97,16 +112,16 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   max-width: 100%;
 }
 
-.mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-trigger {
+.mobile-pet-chat.pet-stage .pet-chat-card .pet-panel-titlebar .mobile-pet-session-slot .pet-chat-session-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   width: auto;
   max-width: 100%;
   min-height: 20px;
   height: 20px;
-  padding: 0 5px 0 9px;
+  padding: 0 7px 0 9px;
   border: 0;
   border-radius: 999px;
   background: var(--mobile-raised);
@@ -181,11 +196,12 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
 }
 
 .mobile-pet-chat .mobile-pet-header-actions {
-  grid-column: 3;
-  justify-self: end;
+  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
 }
 
 .mobile-pet-chat .mobile-pet-new-slot {
@@ -193,16 +209,16 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
 }
 
 .mobile-pet-chat .pet-panel-titlebar > button {
-  grid-column: 1;
-  justify-self: start;
+  flex: 0 0 auto;
 }
 
 .mobile-pet-chat .pet-panel-titlebar > button,
 .mobile-pet-chat .mobile-pet-header-actions button {
   display: grid;
   place-items: center;
-  width: 44px;
-  min-height: 44px;
+  width: 38px;
+  min-height: 38px;
+  height: 38px;
   padding: 0;
   border: 0;
   border-radius: 10px;
@@ -211,7 +227,7 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
 }
 
 .mobile-pet-chat .mobile-pet-header-actions button {
-  width: 36px;
+  width: 34px;
 }
 
 .mobile-pet-chat .pet-panel-titlebar > button:active,

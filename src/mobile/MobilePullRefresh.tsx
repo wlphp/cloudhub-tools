@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { RefreshCw } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 type Phase = "idle" | "pulling" | "ready" | "refreshing" | "settling";
 const triggerDistance = 64;
-const restingDistance = 48;
+const restingDistance = 52;
 const maxDistance = 104;
 
 /** Keep high-frequency gesture updates out of the resource page's render cycle. */
@@ -15,6 +14,7 @@ export function MobilePullRefresh({ containerRef, actionRef, scopeKey, disabled,
   onError: (message: string) => void;
   children: ReactNode;
 }) {
+  const gradientId = useId();
   const surfaceRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -160,10 +160,23 @@ export function MobilePullRefresh({ containerRef, actionRef, scopeKey, disabled,
   }, [scopeKey, disabled]);
 
   const visible = phase !== "idle" && phase !== "settling";
+  const label = phase === "refreshing" ? "正在更新…" : phase === "ready" ? "松开更新" : "下拉刷新";
   return <>
     <div ref={indicatorRef} className="mobile-pull-refresh" data-pull-phase="idle" aria-hidden={!visible}>
-      <span className="mobile-pull-refresh-orbit"><RefreshCw size={16} aria-hidden="true" className={phase === "refreshing" ? "mobile-spin" : ""} /></span>
-      <span className="mobile-pull-refresh-label" role="status" aria-live="polite">{phase === "refreshing" ? "正在更新" : phase === "ready" ? "松开即可更新" : "下拉刷新"}</span>
+      <span className="mobile-pull-refresh-orbit" aria-hidden="true">
+        <svg className="mobile-pull-refresh-ring" viewBox="0 0 24 24" width="22" height="22" fill="none">
+          <defs>
+            <linearGradient id={gradientId} x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="var(--mobile-accent)" />
+              <stop offset="100%" stopColor="var(--mobile-accent-strong)" />
+            </linearGradient>
+          </defs>
+          <circle className="mobile-pull-refresh-track" cx="12" cy="12" r="9.2" />
+          <circle className="mobile-pull-refresh-arc" cx="12" cy="12" r="9.2" stroke={`url(#${gradientId})`} />
+        </svg>
+        <i className="mobile-pull-refresh-dot" />
+      </span>
+      <span className="mobile-pull-refresh-label" role="status" aria-live="polite">{label}</span>
     </div>
     <div ref={surfaceRef} className="mobile-refresh-content">{children}</div>
   </>;
