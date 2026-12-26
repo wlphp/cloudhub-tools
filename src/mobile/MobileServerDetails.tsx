@@ -79,6 +79,24 @@ export function serverExpiryLabel(payload: Record<string, unknown>, cloudType?: 
   return expiry === undefined ? "" : formatAssetDate(expiry);
 }
 
+export function serverQuickSummary(server: LocalAsset, cloudType?: string): { ip: string; spec: string; expiry: string } {
+  const isLightServer = server.resource_type === "swas";
+  const isAliyunSwas = cloudType === "aliyun" && isLightServer;
+  const payload = cloudType === "baidu" && !isLightServer ? baiduServerFields(server.payload)
+    : isAliyunSwas ? aliyunSwasFields(server.payload) : server.payload;
+  const accessible = payload.InternetAccessible && typeof payload.InternetAccessible === "object" ? payload.InternetAccessible as Record<string, unknown> : {};
+  const publicAddress = firstAddress(value(payload, ["PublicIpAddress", "PublicIpAddresses", "PublicIp", "PublicAddresses", "InternetIp", "EipAddress"])
+    ?? value(accessible, ["PublicIpAddress", "PublicIp", "PublicIpAddresses"]));
+  const privateAddress = firstAddress(value(payload, ["PrivateIpAddress", "PrivateIpAddresses", "PrivateIp", "PrivateAddresses", "InnerIpAddress", "InternalIp"]));
+  const ip = hasValue(publicAddress) ? publicAddress : hasValue(privateAddress) ? privateAddress : "";
+  const cpu = positiveQuantity(value(payload, ["Cpu", "CPU", "cpu", "cpuCount", "vcpu_count"]), "核");
+  const memory = serverMemory(payload, cloudType, isLightServer);
+  const spec = [cpu, memory].filter(Boolean).join(" / ");
+  const expiryFull = serverExpiryLabel(server.payload, cloudType, server.resource_type);
+  const expiry = expiryFull ? expiryFull.replace(/\s+00:00(?::00)?$/, "") : "";
+  return { ip, spec, expiry };
+}
+
 export function MobileServerDetails({ server, cloudType }: { server: LocalAsset; cloudType?: string }) {
   const isLightServer = server.resource_type === "swas";
   const isAliyunSwas = cloudType === "aliyun" && isLightServer;

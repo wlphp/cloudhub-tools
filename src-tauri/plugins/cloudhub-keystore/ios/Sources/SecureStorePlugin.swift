@@ -2,6 +2,9 @@ import Foundation
 import LocalAuthentication
 import Security
 import Tauri
+#if canImport(UIKit)
+import UIKit
+#endif
 
 private struct StoreKeyArgs: Decodable {
   let key: String
@@ -17,11 +20,33 @@ private struct BiometricAuthArgs: Decodable {
   let allowDeviceCredentials: Bool
 }
 
+private struct HapticArgs: Decodable {
+  let kind: String?
+}
+
 class SecureStorePlugin: Plugin {
   private let service = "com.cloudhub.tools.local-database-key"
   private let account = "database-key-v1"
   private let identityService = "com.cloudhub.tools.sync-identity"
   private let identityAccount = "signing-seed-v1"
+
+  @objc public func performHaptic(_ invoke: Invoke) throws {
+    let kind = (try? invoke.parseArgs(HapticArgs.self))?.kind ?? "light"
+    #if canImport(UIKit)
+    DispatchQueue.main.async {
+      if kind == "success" {
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
+      } else {
+        let generator = UIImpactFeedbackGenerator(style: kind == "medium" ? .medium : .light)
+        generator.prepare()
+        generator.impactOccurred()
+      }
+    }
+    #endif
+    invoke.resolve([:])
+  }
 
   @objc public func excludeDataFromBackup(_ invoke: Invoke) throws {
     do {

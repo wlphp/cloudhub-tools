@@ -194,6 +194,7 @@
     "member_nickname",
     "member_send_code",
     "member_web_handoff",
+    "mobile_trigger_haptic",
     "modify_aliyun_security_group_rule",
     "modify_baidu_security_group_rule",
     "modify_ctyun_security_group_rule",

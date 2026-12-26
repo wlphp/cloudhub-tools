@@ -1,7 +1,13 @@
 package com.cloudhub.securestore
 
 import android.app.Activity
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.security.keystore.KeyGenParameterSpec
+import android.view.HapticFeedbackConstants
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
@@ -33,6 +39,11 @@ class BiometricAuthArgs {
     lateinit var title: String
     var subtitle: String? = null
     var allowDeviceCredentials: Boolean = false
+}
+
+@InvokeArg
+class HapticArgs {
+    var kind: String = "light"
 }
 
 @TauriPlugin
@@ -237,6 +248,46 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) {
             invoke.reject("无法启动系统身份验证")
         }
+    }
+
+    @Command
+    fun performHaptic(invoke: Invoke) {
+        try {
+            val kind = try { invoke.parseArgs(HapticArgs::class.java).kind } catch (_: Exception) { "light" }
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (activity.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                activity.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val effectId = when (kind) {
+                        "success" -> VibrationEffect.EFFECT_DOUBLE_CLICK
+                        "medium" -> VibrationEffect.EFFECT_HEAVY_CLICK
+                        else -> VibrationEffect.EFFECT_CLICK
+                    }
+                    vibrator.vibrate(VibrationEffect.createPredefined(effectId))
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val effect = when (kind) {
+                        "success" -> VibrationEffect.createWaveform(longArrayOf(0, 14, 30, 18), -1)
+                        "medium" -> VibrationEffect.createOneShot(22L, VibrationEffect.DEFAULT_AMPLITUDE)
+                        else -> VibrationEffect.createOneShot(14L, VibrationEffect.DEFAULT_AMPLITUDE)
+                    }
+                    vibrator.vibrate(effect)
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(if (kind == "medium") 22L else 14L)
+                }
+            } else {
+                activity.runOnUiThread {
+                    activity.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+            }
+        } catch (_: Exception) {
+            // 设备无马达或系统禁用触感时静默忽略
+        }
+        invoke.resolve(JSObject())
     }
 
     private fun getOrCreateWrappingKey(keyAlias: String): SecretKey {

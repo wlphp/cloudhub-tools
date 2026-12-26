@@ -1,3 +1,6 @@
+import { runningOnPhone } from "../platform/api";
+import { appLockClient } from "../platform/clients/app_lock";
+
 const INTERACTIVE_SELECTOR = 'button, [role="button"], summary';
 const EXCLUDED_SELECTOR = '[data-sort-handle], .list-sort-handle, [data-no-tap-feedback]';
 const SOLID_PRIMARY_SELECTOR =
@@ -39,17 +42,33 @@ export function setMobileHapticsEnabled(enabled: boolean): void {
   }
 }
 
-export function triggerMobileHaptic(kind: "light" | "medium" | "success" = "light", force = false): void {
-  if (!force && !getMobileHapticsEnabled()) return;
+export function isMobileHapticsSupported(): boolean {
+  if (runningOnPhone) return true;
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && typeof navigator.vibrate === "function";
+}
+
+function triggerWebVibrate(kind: "light" | "medium" | "success"): void {
   if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
-  const now = Date.now();
-  if (!force && now - lastHapticAt < 35) return;
-  lastHapticAt = now;
   try {
-    navigator.vibrate(kind === "success" ? [10, 24, 14] : kind === "medium" ? 16 : 10);
+    navigator.vibrate(kind === "success" ? [16, 28, 22] : kind === "medium" ? 22 : 14);
   } catch {
     // 部分环境禁用震动 API 时静默忽略
   }
+}
+
+export function triggerMobileHaptic(kind: "light" | "medium" | "success" = "light", force = false): void {
+  if (!force && !getMobileHapticsEnabled()) return;
+  const now = Date.now();
+  if (!force && now - lastHapticAt < 35) return;
+  lastHapticAt = now;
+  if (runningOnPhone) {
+    void appLockClient.triggerHaptic(kind).catch(() => {
+      triggerWebVibrate(kind);
+    });
+    return;
+  }
+  triggerWebVibrate(kind);
 }
 
 function isMobileContext(): boolean {

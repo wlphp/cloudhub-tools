@@ -106,14 +106,8 @@ pub fn endpoint(
     {
         return Err("AI服务地址不能包含账号、密码、查询参数或片段".into());
     }
-    let loopback = url.host_str().is_some_and(|h| {
-        h.eq_ignore_ascii_case("localhost")
-            || h.trim_matches(['[', ']'])
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-    });
-    if url.scheme() != "https" && !(url.scheme() == "http" && loopback && allow_http) {
-        return Err("AI服务须使用HTTPS；本地回环HTTP需明确开启".into());
+    if url.scheme() != "https" && !(url.scheme() == "http" && allow_http) {
+        return Err("AI服务默认须使用HTTPS；如需HTTP明文地址请先开启允许HTTP选项".into());
     }
     let path = url.path().trim_end_matches('/');
     let suffix = match protocol {
@@ -557,19 +551,16 @@ pub fn normalize_models(
     models: &[String],
     allow_http: bool,
 ) -> Result<Vec<String>, String> {
-    if models.len() > 20 {
-        return Err("每个服务最多配置20个模型".into());
-    }
     let mut result = vec![default.trim().to_string()];
     for model in models {
         let model = model.trim().to_string();
+        if model.is_empty() {
+            continue;
+        }
         endpoint(base, protocol, &model, allow_http)?;
         if !result.contains(&model) {
             result.push(model);
         }
-    }
-    if result.len() > 20 {
-        return Err("每个服务最多配置20个模型".into());
     }
     endpoint(base, protocol, default, allow_http)?;
     Ok(result)

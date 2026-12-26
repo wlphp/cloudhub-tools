@@ -414,6 +414,12 @@ body:has(.mobile-shell) .mobile-account-product-details dt button:is(:active, [d
   filter: none !important;
   animation: none !important;
 }
+/* 底部导航栏按钮本身透明底，施加 filter 会在 Chromium/WebView 合成层产生淡灰矩形框。 */
+body:has(.mobile-shell) .mobile-tab-bar button:is(:active, [data-mobile-pressing="true"], [data-mobile-tap="true"], [data-mobile-surface-tap="true"]) {
+  filter: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+}
 body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button:is([data-mobile-saving="true"], [aria-busy="true"]) {
   animation: mobile-btn-saving-pulse 1.15s ease-in-out infinite;
 }

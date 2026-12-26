@@ -83,3 +83,8 @@ pub fn authenticate_biometric<R: Runtime, T: Manager<R>>(
 pub fn exclude_data_from_backup<R: Runtime, T: Manager<R>>(manager: &T, path: &str) -> Result<()> {
   manager.cloudhub_keystore().exclude_data_from_backup(path)
 }
+
+#[cfg(mobile)]
+pub fn perform_haptic<R: Runtime, T: Manager<R>>(manager: &T, kind: &str) -> Result<()> {
+  manager.cloudhub_keystore().perform_haptic(kind)
+}

@@ -394,6 +394,16 @@ pub(crate) async fn app_lock_biometric_verify(
     Ok(true)
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+pub(crate) fn mobile_trigger_haptic(app: tauri::AppHandle, kind: String) {
+    let normalized = match kind.as_str() {
+        "medium" | "success" => kind.as_str(),
+        _ => "light",
+    };
+    let _ = tauri_plugin_cloudhub_keystore::perform_haptic(&app, normalized);
+}
+
 #[tauri::command]
 pub(crate) fn app_lock_set_secret(
     app: tauri::AppHandle,

@@ -905,9 +905,14 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
   async function startRecording() {
     if (voiceInputActive || session.current || busy || imageBusy) return;
     setError("");
-    if (mobile && !mobileVoice?.ready) { onPageChange("general"); return; }
+    if (mobile && !mobileVoice?.ready) {
+      onVoiceError("请先选择语音「识别渠道」并保存设置，再使用语音输入");
+      onPageChange("general");
+      return;
+    }
     if (mobile && voice.speak) mobileVoice?.preparePlayback();
     if (mobile && preview) {
+      onVoiceError("H5 调试模式：已填入示例转写（真机 App 将调用麦克风录音）");
       onVoiceTranscript("查云枢即将到期的证书");
       return;
     }
@@ -918,10 +923,10 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     let recordingStarted = false;
     try {
       // 手机 WebView 使用设备采样率，采集后的音频由 mergePcm 转为 16 kHz。
-      context = new AudioContext(mobile ? undefined : { sampleRate: RECORD_RATE });
-      void context.resume().catch(() => {});
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!mounted.current || !visibleRef.current || (mobile && document.visibilityState !== "visible")) return;
+      context = new AudioContext(mobile ? undefined : { sampleRate: RECORD_RATE });
+      if (context.state === "suspended") await context.resume().catch(() => {});
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
       const chunks: Float32Array[] = [];
@@ -961,9 +966,17 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     current.source.disconnect();
     void current.context.close().catch(() => {});
     if (cancel) return;
+    if (!current.chunks.length) {
+      if (mounted.current) setError("未采集到麦克风音频，请确认已授予录音权限后重试。");
+      return;
+    }
     setTranscribing(true);
     try {
       const pcm = mergePcm(current.chunks, current.context.sampleRate);
+      if (!pcm.length) {
+        if (mounted.current) setError("录音时间过短或未采集到声音，请重试。");
+        return;
+      }
       const transcript = await client.voiceTranscribe(pcmToBase64(pcm));
       if (!mounted.current || (mobile && !visibleRef.current)) return;
       if (transcript === null) { if (mobile) setError("没有识别到清晰语音，请重新录音。"); return; }
@@ -1227,9 +1240,9 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
           title={hasWindowsSnipping ? "Windows 截图（Win+Shift+S），截完可用 Ctrl+V 粘贴" : "粘贴剪贴板里的图片"} onClick={captureScreenshot}><ScissorsLineDashed size={15} aria-hidden="true" /></button>}
         <div className="pet-chat-compose-actions">
           {mobile && modelButton}
-          {voice.enabled && <button type="button" className="pet-chat-voice" disabled={!recording && (busy || voiceInputActive || imageBusy || (!mobile && !voiceStatus))} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={16} aria-hidden="true" /></button>}
+          {voice.enabled && <button type="button" className={`pet-chat-voice${recording ? " is-recording" : ""}`} data-recording={recording || undefined} disabled={!recording && (busy || voiceInputActive || imageBusy || (!mobile && !voiceStatus))} title={voiceTitle} aria-label={recording ? "停止录音" : "语音输入"} onClick={() => void (recording ? stopRecording(false) : startRecording())}><Mic size={mobile ? 19 : 16} aria-hidden="true" /></button>}
           {busy && <button type="button" className="pet-chat-stop" aria-label="停止生成" title="停止生成" onClick={() => void stop()}><Square size={11} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>}
-          {!busy && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!hasDraft || !historyReady || clearingHistory || imageBusy}>{mobile ? <Send size={16} aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.2} aria-hidden="true" />}</button>}
+          {!busy && !voiceInputActive && <button type="submit" className="pet-chat-send" aria-label="发送" title="Enter 发送 · Shift+Enter 换行" disabled={!hasDraft || !historyReady || clearingHistory || imageBusy}>{mobile ? <Send size={19} aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.2} aria-hidden="true" />}</button>}
         </div>
       </div>
       <input hidden ref={fileInput} type="file" accept="*/*" aria-label="选择聊天附件" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) { if (file.type.startsWith("image/")) addImage(file); else void addDocumentFile(file); } }} />

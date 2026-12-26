@@ -25,6 +25,12 @@ struct BiometricAuthRequest<'a> {
   allow_device_credentials: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HapticRequest<'a> {
+  kind: &'a str,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LoadKeyResponse { key: Option<String> }
@@ -120,6 +126,11 @@ impl<R: Runtime> CloudhubKeystore<R> {
       "authenticateBiometric",
       BiometricAuthRequest { title, subtitle, allow_device_credentials },
     )?)
+  }
+
+  pub fn perform_haptic(&self, kind: &str) -> crate::Result<()> {
+    self.0.run_mobile_plugin::<serde_json::Value>("performHaptic", HapticRequest { kind })?;
+    Ok(())
   }
 }
 

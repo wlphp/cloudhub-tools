@@ -724,6 +724,28 @@ body:has(.mobile-shell) .ai-supplier-manager.is-embedded .ai-settings-controls .
 .ai-config-form .ai-models-toolbar-message {
   min-width: 0; color: var(--jb-muted); font-size: 12px; overflow-wrap: anywhere;
 }
+.ai-config-form .ai-models-toolbar-message.is-error {
+  color: #dc2626; font-weight: 500;
+}
+.ai-config-form .ai-http-inline-warning {
+  display: flex; align-items: center; gap: 8px;
+  margin: -4px 0 2px; padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--jb-border));
+  background: color-mix(in srgb, #f59e0b 10%, var(--jb-surface));
+  color: var(--jb-text); font-size: 12px; line-height: 1.45; cursor: pointer;
+}
+.ai-config-form .ai-http-inline-warning input {
+  width: 15px; height: 15px; margin: 0; flex: 0 0 auto;
+}
+.ai-config-form .ai-config-status {
+  position: sticky; bottom: 0; z-index: 2;
+  margin-top: 6px;
+  border: 1px solid color-mix(in srgb, #ef4444 38%, var(--jb-border));
+  background: color-mix(in srgb, #ef4444 9%, var(--jb-surface));
+  color: #dc2626;
+  padding: 8px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 500;
+}
 .ai-config-form .ai-model-catalog-list {
   overflow: hidden; border: 1px solid var(--jb-border); border-radius: 5px;
   background: var(--jb-input);

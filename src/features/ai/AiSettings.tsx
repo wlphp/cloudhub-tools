@@ -228,7 +228,10 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
     } finally {
       if (alive.current) setSaving(false);
     }
-    requestAnimationFrame(() => saveFeedback.current?.focus());
+    requestAnimationFrame(() => {
+      saveFeedback.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      saveFeedback.current?.focus();
+    });
   }
   function cancelRowTest(profileId: string) {
     const active = rowTests[profileId];
@@ -306,7 +309,12 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
       setPickerModels(result);
       setModelPickerOpen(true);
     } catch (error) {
-      if (alive.current && modelQueryRequest.current === id) setMessage(platformErrorMessage(error));
+      if (alive.current && modelQueryRequest.current === id) {
+        const reason = platformErrorMessage(error);
+        setPickerMessage(`获取失败：${reason}`);
+        setMessage(reason);
+        requestAnimationFrame(() => saveFeedback.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+      }
     } finally {
       if (modelQueryRequest.current === id) modelQueryRequest.current = null;
       if (alive.current) setFetchingModels(false);
@@ -394,6 +402,12 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
         <label>配置名称<input autoFocus required maxLength={120} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="例如：我的运维模型" /></label>
         <label>接口协议<select disabled={saving || fetchingModels} value={draft.protocol} onChange={e => { const next = protocols.find(p => p.value === e.target.value)!; setPickerModels(null); setPickerMessage(""); setDraft({ ...draft, protocol: next.value, baseUrl: protocols.some(p => p.url === draft.baseUrl) ? next.url : draft.baseUrl }); }}>{protocols.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
         <label>服务地址<input disabled={saving || fetchingModels} required maxLength={512} value={draft.baseUrl} onChange={e => { setPickerModels(null); setPickerMessage(""); setDraft({ ...draft, baseUrl: e.target.value }); }} placeholder="HTTPS地址，可包含网关路径前缀" /></label>
+        {/^http:\/\//i.test(draft.baseUrl.trim()) && !draft.allowLoopbackHttp && (
+          <label className="ai-http-inline-warning">
+            <input type="checkbox" checked={draft.allowLoopbackHttp} onChange={e => { setMessage(""); setPickerMessage(""); setDraft({ ...draft, allowLoopbackHttp: e.target.checked }); }} />
+            <span>检测到非 HTTPS 地址：勾选以允许 HTTP 明文服务（本地网关或自建中转站）</span>
+          </label>
+        )}
         <div className="ai-key-field"><label htmlFor="ai-api-key">API Key</label><div className="ai-key-input"><input id="ai-api-key" disabled={saving || revealing || fetchingModels} type={keyVisible ? "text" : "password"} autoComplete="new-password" spellCheck={false} required={!draft.id || (draft.enabled && !profiles.find(p=>p.id===draft.id)?.hasKey)} maxLength={4096} value={draft.apiKey || revealedKey} onChange={e => { keyRequest.current++; setRevealedKey(""); setDraft({ ...draft, apiKey: e.target.value }); }} placeholder={draft.id ? "留空保留已保存密钥；未携带密钥的导入配置需补填" : "本地加密保存"} /><button type="button" disabled={saving || revealing} aria-label={keyVisible ? "隐藏 API Key" : "查看 API Key"} aria-pressed={keyVisible} title={revealing ? "正在读取…" : keyVisible ? "隐藏密钥" : "查看密钥"} onClick={() => void toggleKey()}>{keyVisible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></div>
         {(() => {
           const entries = draft.models?.length ? draft.models : [draft.model];
@@ -427,7 +441,7 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
                     取消获取
                   </button>
                 )}
-                {pickerMessage && <span className="ai-models-toolbar-message" role="status">{pickerMessage}</span>}
+                {pickerMessage && <span className={`ai-models-toolbar-message${pickerMessage.startsWith("获取失败") ? " is-error" : ""}`} role={pickerMessage.startsWith("获取失败") ? "alert" : "status"}>{pickerMessage}</span>}
               </div>
               <div className="ai-model-catalog-list" role="list" aria-label="可用模型列表">
                 {entries.map((model, index) => {
@@ -487,7 +501,7 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
               <button
                 type="button"
                 className="ai-model-add-btn"
-                disabled={saving || fetchingModels || entries.length >= 20}
+                disabled={saving || fetchingModels}
                 onClick={() => setDraft({ ...draft, models: [...entries, ""] })}
               >
                 <Plus size={14} aria-hidden="true" />
@@ -497,9 +511,9 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
           );
         })()}
         <div className="ai-checks"><label><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />启用此服务</label><label><input type="checkbox" checked={draft.isDefault} onChange={e => setDraft({ ...draft, isDefault: e.target.checked })} />设为默认服务</label></div>
-        <details><summary>高级设置</summary><div className="ai-form-columns"><label>请求超时（秒）<input type="number" required min={5} max={180} value={draft.timeoutSeconds} onChange={e => setDraft({ ...draft, timeoutSeconds: Number(e.target.value) })} /></label><label>最大输出 Token<input type="number" required min={128} max={8192} value={draft.maxOutputTokens} onChange={e => setDraft({ ...draft, maxOutputTokens: Number(e.target.value) })} /></label></div><label className="ai-checkbox"><input type="checkbox" checked={draft.allowLoopbackHttp} onChange={e => setDraft({ ...draft, allowLoopbackHttp: e.target.checked })} />允许本机回环 HTTP 服务（例如本地模型网关）</label></details>
+        <details><summary>高级设置</summary><div className="ai-form-columns"><label>请求超时（秒）<input type="number" required min={5} max={180} value={draft.timeoutSeconds} onChange={e => setDraft({ ...draft, timeoutSeconds: Number(e.target.value) })} /></label><label>最大输出 Token<input type="number" required min={128} max={8192} value={draft.maxOutputTokens} onChange={e => setDraft({ ...draft, maxOutputTokens: Number(e.target.value) })} /></label></div><label className="ai-checkbox"><input type="checkbox" checked={draft.allowLoopbackHttp} onChange={e => setDraft({ ...draft, allowLoopbackHttp: e.target.checked })} />允许 HTTP 明文服务（本地网关或自建中转站）</label></details>
         <p>密钥仅在点击查看时显示，30秒后自动隐藏，不写入调用日志。保存后可用固定样例测试；第三方服务可能仅支持部分协议能力。</p>
-        {message && <p className="ai-feedback ai-config-status" role="status" tabIndex={-1} ref={saveFeedback}>{message}</p>}
+        {message && <p className="ai-feedback ai-config-status" role="alert" tabIndex={-1} ref={saveFeedback}>{message}</p>}
         {modelPickerOpen && pickerModels && <AiModelPickerDialog fetched={pickerModels} configured={draft.models || [draft.model]} onApply={applyModelPickerSelection} onClose={() => { setModelPickerOpen(false); setPickerModels(null); }} />}
       </SharedDialog>}
     </>

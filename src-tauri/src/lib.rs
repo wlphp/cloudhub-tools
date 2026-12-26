@@ -25,7 +25,7 @@ use commands::member::member_save_identity_card_png;
 use commands::cloud_sync::{cloud_sync_state, cloud_sync_save, cloud_sync_test, cloud_sync_upload, cloud_sync_download, cloud_sync_reveal_secret, cloud_sync_versions, cloud_sync_channels, cloud_sync_delete, cloud_sync_delete_version};
 use commands::app_lock::{app_lock_lock_now, app_lock_note_background, app_lock_remove_secret, app_lock_set_config, app_lock_set_secret, app_lock_status, app_lock_verify};
 #[cfg(mobile)]
-use commands::app_lock::app_lock_biometric_verify;
+use commands::app_lock::{app_lock_biometric_verify, mobile_trigger_haptic};
 #[cfg(mobile)]
 use commands::lan::{lan_annotate, lan_cancel, lan_clear_ledger, lan_delete_device, lan_export, lan_interfaces, lan_ledger, lan_probe_device, lan_start, lan_status};
 #[cfg(mobile)]
@@ -1278,7 +1278,7 @@ pub fn run() {
         create_sync_account_bundle, create_sync_delta_bundle, save_sync_delta_bundle_file, save_sync_acknowledgement_file, preview_sync_delta_bundle, apply_sync_delta_bundle, complete_sync_delta_push, acknowledge_sync_delta, send_sync_delta_ack_lan, start_sync_delta_receiver, send_sync_delta_bundle_lan, take_received_sync_delta, save_sync_account_bundle, preview_sync_account_bundle, import_sync_account_bundle, start_sync_transfer, start_sync_delta_transfer, cancel_sync_transfer, approve_sync_transfer, fetch_sync_transfer, confirm_sync_transfer_import, cancel_sync_transfer_import,
         cloud_sync_state, cloud_sync_save, cloud_sync_test, cloud_sync_upload, cloud_sync_download, cloud_sync_reveal_secret, cloud_sync_versions, cloud_sync_channels, cloud_sync_delete, cloud_sync_delete_version,
         list_client_preferences, save_client_preference,
-        app_lock_status, app_lock_verify, app_lock_biometric_verify, app_lock_set_secret, app_lock_remove_secret, app_lock_set_config, app_lock_note_background, app_lock_lock_now,
+        app_lock_status, app_lock_verify, app_lock_biometric_verify, mobile_trigger_haptic, app_lock_set_secret, app_lock_remove_secret, app_lock_set_config, app_lock_note_background, app_lock_lock_now,
         database_transfer_catalog, prepare_database_import, plan_database_import, confirm_database_import, cancel_database_import,
         dev_toolbox_aes_keys_list, dev_toolbox_aes_key_reveal, dev_toolbox_aes_key_save, dev_toolbox_aes_key_delete, dev_toolbox_aes_key_set_default, dev_toolbox_aes_transform, dev_toolbox_hash_digest, dev_toolbox_port_scan, dev_toolbox_ping_in_terminal, dev_toolbox_network_tool_in_terminal, dev_toolbox_lookup_site_ownership, dev_toolbox_check_tls_cert, dev_toolbox_read_clipboard_image,
     ]);

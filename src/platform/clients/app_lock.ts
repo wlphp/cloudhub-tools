@@ -67,6 +67,14 @@ export const appLockClient = {
     return nativeOnly<boolean>("app_lock_biometric_verify", { allowDeviceCredentials: _allowDeviceCredentials });
   },
 
+  /** 触发移动端原生触觉反馈；仅移动端编译注册。 */
+  triggerHaptic(kind: "light" | "medium" | "success" = "light"): Promise<void> {
+    if (previewEnabled) {
+      return Promise.resolve();
+    }
+    return nativeOnly<void>("mobile_trigger_haptic", { kind });
+  },
+
   setSecret(method: AppLockMethod, _currentSecret: string | null, _newSecret: string): Promise<boolean> {
     if (previewEnabled) {
       if (method === "pin") previewStatus.hasPin = true; else previewStatus.hasPattern = true;

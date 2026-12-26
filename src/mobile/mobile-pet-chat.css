@@ -224,14 +224,20 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card[data-page="chat"] > .
 .mobile-pet-chat .mobile-pet-header-actions button {
   display: grid;
   place-items: center;
-  width: 38px;
-  min-height: 38px;
-  height: 38px;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: var(--mobile-text);
+}
+
+.mobile-pet-chat .pet-panel-titlebar > button svg,
+.mobile-pet-chat .mobile-pet-header-actions button svg {
+  width: 17px;
+  height: 17px;
 }
 
 .mobile-pet-chat .mobile-pet-header-actions button {
@@ -524,20 +530,43 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card[data-page="chat"] > .
   color: var(--mobile-text);
 }
 
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-voice {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border: 1px solid var(--mobile-border);
   border-radius: 12px;
-  background: var(--mobile-accent);
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-voice.is-recording {
+  border-color: #ef4444;
+  background: color-mix(in srgb, #ef4444 16%, var(--mobile-surface));
+  color: #ef4444;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #ef4444 18%, transparent);
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send {
+  width: 56px;
+  min-width: 56px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #ff7b29, var(--mobile-accent));
   color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--mobile-accent) 28%, transparent);
 }
 
 .mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send:disabled {
   background: var(--mobile-raised);
   color: var(--mobile-muted);
-  opacity: 0.7;
+  border: 1px solid var(--mobile-border);
+  box-shadow: none;
+  opacity: 0.78;
 }
 
 .mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send:hover:not(:disabled) {

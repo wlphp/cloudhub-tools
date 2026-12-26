@@ -36,8 +36,7 @@ function endpoint(base, protocol, model, allowHttp, catalog = false) {
   if (!protocols.has(protocol)) throw new Error("AI协议无效");
   const url = new URL(String(base || "").trim());
   if (url.username || url.password || url.search || url.hash) throw new Error("AI服务地址不能包含账号、密码、查询参数或片段");
-  const loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname.toLowerCase());
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback && allowHttp)) throw new Error("AI服务须使用HTTPS；本地回环HTTP需明确开启");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && allowHttp)) throw new Error("AI服务默认须使用HTTPS；如需HTTP明文地址请先开启允许HTTP选项");
   const name = String(model || "").replace(/^models\//, "");
   if (!/^[A-Za-z0-9_.:/-]{1,160}$/.test(name) || name.split("/").some(part => !part || part === "." || part === "..") || (protocol === "gemini" && name.includes("/"))) throw new Error("模型名称格式无效；Gemini只接受单个模型标识");
   let path = url.pathname.replace(/\/+$/, "");
@@ -145,9 +144,8 @@ export async function handleAiRoutes(req, res, url) {
       endpoint(baseUrl, input.protocol, model, !!input.allowLoopbackHttp);
       if (!name || name.length > 120 || baseUrl.length > 512 || !Number.isInteger(timeoutSeconds) || !Number.isInteger(maxOutputTokens) || timeoutSeconds < 5 || timeoutSeconds > 180 || maxOutputTokens < 128 || maxOutputTokens > 8192) throw new Error("AI配置字段或限额无效");
       const models = [...new Set((Array.isArray(input.models) ? input.models : [model]).map(value => String(value).trim()).filter(Boolean))];
-      if (models.length < 1 || models.length > 20 || models.some(value => !/^[A-Za-z0-9_.:/-]{1,160}$/.test(value))) throw new Error("每个服务最多配置20个模型");
+      if (models.length < 1 || models.some(value => !/^[A-Za-z0-9_.:/-]{1,160}$/.test(value))) throw new Error("模型名称只支持字母、数字、点、下划线、冒号及连字符");
       if (!models.includes(model)) models.unshift(model);
-      if (models.length > 20) throw new Error("每个服务最多配置20个模型");
       for (const name of models) endpoint(baseUrl, input.protocol, name, !!input.allowLoopbackHttp);
       const apiKey = String(input.apiKey || "").trim();
       if (apiKey.length > 4096 || /[\x00-\x1f\x7f]/.test(apiKey)) throw new Error("AI密钥格式无效");

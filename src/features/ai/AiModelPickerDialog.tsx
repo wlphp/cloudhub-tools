@@ -3,7 +3,6 @@ import { Search } from "lucide-react";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { SelectionCheckbox } from "../../shared/SortSelectionControls";
 
-const MAX_MODELS = 20;
 
 export function AiModelPickerDialog({
   fetched,
@@ -73,7 +72,7 @@ export function AiModelPickerDialog({
           <button type="button" className="secondary" onClick={onClose}>
             取消
           </button>
-          <button type="button" className="primary" disabled={selectedCount > MAX_MODELS} onClick={apply}>
+          <button type="button" className="primary" onClick={apply}>
             应用（{selectedCount}）
           </button>
         </>
@@ -125,7 +124,7 @@ export function AiModelPickerDialog({
               全选当前结果
             </label>
             <span role="status">
-              {visibleIds.length} 个结果 · 已选 {selectedCount} / {MAX_MODELS}
+              {visibleIds.length} 个结果 · 已选 {selectedCount} 个
             </span>
           </div>
 
@@ -174,11 +173,6 @@ export function AiModelPickerDialog({
           )}
         </div>
 
-        {selectedCount > MAX_MODELS && (
-          <p className="ai-catalog-error" role="alert">
-            每个服务最多配置 {MAX_MODELS} 个模型，请减少选择。
-          </p>
-        )}
       </section>
     </SharedDialog>
   );

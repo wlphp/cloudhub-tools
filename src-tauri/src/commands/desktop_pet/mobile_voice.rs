@@ -73,18 +73,23 @@ fn load_profile(id: &str) -> Result<(ai::Profile, zeroize::Zeroizing<String>), S
     Ok((profile, key))
 }
 
-fn asr_url(base: &str, path: &str) -> Result<reqwest::Url, String> {
-    let mut url = reqwest::Url::parse(base).map_err(|_| "语音服务地址无效")?;
-    if url.scheme() != "https"
+fn asr_url(base: &str, path: &str, allow_http: bool) -> Result<reqwest::Url, String> {
+    let mut url = reqwest::Url::parse(base.trim()).map_err(|_| "语音服务地址无效")?;
+    if (url.scheme() != "https" && !(url.scheme() == "http" && allow_http))
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err("语音识别服务需要有效的 HTTPS 地址".into());
+        return Err("语音识别服务需要有效的 HTTPS 地址（或开启允许 HTTP 选项）".into());
     }
     let endpoint = if path.is_empty() {
-        format!("{}/audio/transcriptions", url.path().trim_end_matches('/'))
+        let trimmed = url.path().trim_end_matches('/');
+        if trimmed.ends_with("/v1") || trimmed.ends_with("/v1beta") {
+            format!("{trimmed}/audio/transcriptions")
+        } else {
+            format!("{trimmed}/v1/audio/transcriptions")
+        }
     } else {
         path.to_owned()
     };
@@ -110,7 +115,7 @@ pub async fn pet_mobile_voice_transcribe(
         let voice = mobile_chat::settings()?.voice;
         voice.validate()?;
         let (profile, key) = load_profile(&voice.asr_profile_id)?;
-        let url = asr_url(&profile.base_url, &voice.asr_path)?;
+        let url = asr_url(&profile.base_url, &voice.asr_path, profile.allow_loopback_http)?;
         let wav = pet_speech::pcm16_wav(&pcm);
         let transcript = pet_speech::transcribe(
             url.as_str(),
