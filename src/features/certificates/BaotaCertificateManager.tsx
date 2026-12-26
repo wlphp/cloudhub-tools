@@ -2,7 +2,7 @@ import { ToastNotice } from "../../shared/ToastNotice";
 import { CertificateDomains } from "./CertificateDomains";
 import { BaotaSyncErrorsDialog, type BaotaSyncFailure } from "./BaotaSyncErrorsDialog";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDownWideNarrow, Download, RefreshCw, Server, Upload } from "lucide-react";
+import { AlertTriangle, ArrowDownWideNarrow, ChevronDown, Download, RefreshCw, Server, SlidersHorizontal, Upload } from "lucide-react";
 import { certificatesClient, type BaotaSiteCertificate } from "../../platform/clients/certificates";
 import { platformErrorMessage } from "../../platform/api";
 import { PaginationBar } from "../../shared/PaginationBar";
@@ -18,6 +18,7 @@ export function BaotaCertificateManager({ certificates, onChanged, onConfirm, on
   const [httpsFilter, setHttpsFilter] = useState("all");
   const [expiryFilter, setExpiryFilter] = useState("all");
   const [baotaSort, setBaotaSort] = useState(true);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [domainsOpen, setDomainsOpen] = useState(false);
   const [domainSites, setDomainSites] = useState<BaotaSiteCertificate[] | null>(null);
   const [domainDefaultSiteName, setDomainDefaultSiteName] = useState("");
@@ -103,16 +104,25 @@ export function BaotaCertificateManager({ certificates, onChanged, onConfirm, on
   const safePage = Math.min(page, pageCount);
   const pagedSites = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const deployable = certificates.filter(cert => cert.status === "issued" && (cert.notBefore ?? 0) <= now && (cert.notAfter ?? 0) > now);
-  return <section className="panel certificate-panel baota-certificate-manager">
-    <div className="certificate-expiry-summary" aria-label="站点排序">
-      <span><ArrowDownWideNarrow size={14} aria-hidden="true" />站点排序</span>
-      <button type="button" aria-pressed={baotaSort} title="按最近获取时宝塔接口返回的站点顺序排列" onClick={() => setBaotaSort(true)}>宝塔排序</button>
-      <button type="button" aria-pressed={!baotaSort} onClick={() => setBaotaSort(false)}>名称排序</button>
-      {baotaSort && sites.some(site => site.panelOrder == null) && <small>部分站点尚无排序记录，请重新获取站点。</small>}
+  const activeFilterSummary = [
+    panel ? (panels.find(item => String(item.id) === panel)?.name ?? "指定面板") : "全部面板",
+    httpsFilter === "yes" ? "有 HTTPS" : httpsFilter === "no" ? "无 HTTPS" : "全部证书",
+    expiryFilter === "all" ? "全部状态" : expiryFilter === "soon" ? "30 天内" : expiryFilter === "urgent" ? "7 天内" : "已过期",
+    baotaSort ? "宝塔排序" : "名称排序",
+  ].join(" · ");
+  return <section className={`panel certificate-panel baota-certificate-manager${mobileFiltersOpen ? " is-mobile-filters-open" : ""}`}>
+    <div className="baota-controls-shell">
+      <div className="certificate-expiry-summary" aria-label="站点排序">
+        <span><ArrowDownWideNarrow size={14} aria-hidden="true" />站点排序</span>
+        <button type="button" aria-pressed={baotaSort} title="按最近获取时宝塔接口返回的站点顺序排列" onClick={() => setBaotaSort(true)}>宝塔排序</button>
+        <button type="button" aria-pressed={!baotaSort} onClick={() => setBaotaSort(false)}>名称排序</button>
+        {baotaSort && sites.some(site => site.panelOrder == null) && <small>部分站点尚无排序记录，请重新获取站点。</small>}
+      </div>
+      <div className="certificate-toolbar"><Server size={16} /><select aria-label="选择宝塔面板" value={panel} onChange={event => setPanel(event.target.value)} disabled={busy}><option value="">全部面板</option>{panels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select><label className="certificate-https-filter">HTTPS 证书<select aria-label="是否有 HTTPS 证书" value={httpsFilter} onChange={event => setHttpsFilter(event.target.value)}><option value="yes">有</option><option value="no">无</option><option value="all">全部</option></select></label><input aria-label="搜索宝塔站点" placeholder="搜索面板、站点或域名" value={filter} onChange={event => setFilter(event.target.value)} /><button className="secondary" disabled={!panels.length || busy} onClick={() => void syncSites()}><RefreshCw size={14} className={busy ? "spin" : undefined} />{busy ? syncProgress || "处理中…" : "获取站点"}</button></div>
+      <button type="button" className="baota-mobile-filter-toggle" aria-expanded={mobileFiltersOpen} onClick={() => setMobileFiltersOpen(open => !open)}><SlidersHorizontal size={14} aria-hidden="true" /><span>{activeFilterSummary}</span><ChevronDown size={15} className="baota-mobile-filter-chevron" aria-hidden="true" /></button>
+      {!panels.length && <p className="certificate-source-note">请先在“宝塔面板”模块添加面板 API 连接。</p>}
+      <div className="certificate-expiry-summary" aria-label="宝塔证书到期预警"><span><AlertTriangle size={14} />到期预警</span><button type="button" aria-pressed={expiryFilter === "all"} onClick={() => setExpiryFilter("all")}>全部</button><button type="button" className="expiry-warning" aria-pressed={expiryFilter === "soon"} onClick={() => setExpiryFilter("soon")}>30 天内到期（{matchingSites.filter(site => expiresWithin(site, 30)).length}）</button><button type="button" className="expiry-danger" aria-pressed={expiryFilter === "urgent"} onClick={() => setExpiryFilter("urgent")}>7 天内到期（{matchingSites.filter(site => expiresWithin(site, 7)).length}）</button><button type="button" className="expiry-danger" aria-pressed={expiryFilter === "expired"} onClick={() => setExpiryFilter("expired")}>已过期（{matchingSites.filter(expired).length}）</button><button type="button" disabled={busy || !filtered.length} onClick={() => { setDomainSites(filtered); setDomainDefaultSiteName(filter.trim()); setDomainsOpen(true); }}>站点域名（{domainCount}）</button><small>按当前面板和搜索条件统计</small></div>
     </div>
-    <div className="certificate-toolbar"><Server size={16} /><select aria-label="选择宝塔面板" value={panel} onChange={event => setPanel(event.target.value)} disabled={busy}><option value="">全部面板</option>{panels.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select><label className="certificate-https-filter">HTTPS 证书<select aria-label="是否有 HTTPS 证书" value={httpsFilter} onChange={event => setHttpsFilter(event.target.value)}><option value="yes">有</option><option value="no">无</option><option value="all">全部</option></select></label><input aria-label="搜索宝塔站点" placeholder="搜索面板、站点或域名" value={filter} onChange={event => setFilter(event.target.value)} /><button className="secondary" disabled={!panels.length || busy} onClick={() => void syncSites()}><RefreshCw size={14} className={busy ? "spin" : undefined} />{busy ? syncProgress || "处理中…" : "获取站点"}</button></div>
-    {!panels.length && <p className="certificate-source-note">请先在“宝塔面板”模块添加面板 API 连接。</p>}
-    <div className="certificate-expiry-summary" aria-label="宝塔证书到期预警"><span><AlertTriangle size={14} />到期预警</span><button type="button" aria-pressed={expiryFilter === "all"} onClick={() => setExpiryFilter("all")}>全部</button><button type="button" className="expiry-warning" aria-pressed={expiryFilter === "soon"} onClick={() => setExpiryFilter("soon")}>30 天内到期（{matchingSites.filter(site => expiresWithin(site, 30)).length}）</button><button type="button" className="expiry-danger" aria-pressed={expiryFilter === "urgent"} onClick={() => setExpiryFilter("urgent")}>7 天内到期（{matchingSites.filter(site => expiresWithin(site, 7)).length}）</button><button type="button" className="expiry-danger" aria-pressed={expiryFilter === "expired"} onClick={() => setExpiryFilter("expired")}>已过期（{matchingSites.filter(expired).length}）</button><button type="button" disabled={busy || !filtered.length} onClick={() => { setDomainSites(filtered); setDomainDefaultSiteName(filter.trim()); setDomainsOpen(true); }}>站点域名（{domainCount}）</button><small>按当前面板和搜索条件统计</small></div>
     {domainsOpen && <Suspense fallback={<p role="status">正在打开域名列表…</p>}><BaotaSiteDomainsDialog sites={domainSites ? domainSites.map(site => sites.find(current => current.id === site.id) ?? site) : filtered} defaultSiteName={domainDefaultSiteName} onRemove={removeDomain} onClose={() => { setDomainsOpen(false); setDomainSites(null); setDomainDefaultSiteName(""); }} /></Suspense>}
     {!!syncFailures.length && <div className="form-error baota-sync-error-summary" role="alert"><span>{syncFailures.length} 个面板拉取失败，已保留未拉取到的本地记录。</span><button type="button" className="secondary" onClick={() => setSyncErrorsOpen(true)}>查看失败详情（{syncFailures.length}）</button></div>}
     {syncErrorsOpen && <BaotaSyncErrorsDialog failures={syncFailures} onClose={() => setSyncErrorsOpen(false)} />}

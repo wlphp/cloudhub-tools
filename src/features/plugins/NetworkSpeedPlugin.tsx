@@ -19,7 +19,7 @@ function SpeedChart({ run }: { run: SpeedRun | null }) {
   const path = (direction: string) => points.filter(p => p.direction === direction).map((p, i) => `${i ? "L" : "M"}${p.seconds / end * 1000},${160 - p.mbps / max * 160}`).join(" ");
   if (!points.length) return <div className="speed-chart-idle" role="img" aria-label="速度曲线，开始测速后显示">开始测速后显示实时曲线</div>;
   return <figure className="speed-chart">
-    <figcaption><strong><Activity size={15} aria-hidden="true" />实时速度</strong><span><i className="speed-download" />下载（实线）{!((run?.node ?? "cn-qiniu").startsWith("cn-")) && <><i className="speed-upload" />上传（虚线）</>}<small>Mbps</small></span></figcaption>
+    <figcaption><strong><Activity size={15} aria-hidden="true" />实时速度</strong><span><i className="speed-download" />下载（实线）{!((run?.node ?? "cn-alipay").startsWith("cn-")) && <><i className="speed-upload" />上传（虚线）</>}<small>Mbps</small></span></figcaption>
     <div className={`speed-plot${points.length ? "" : " is-empty"}`}>
       <div className="speed-axis-y" aria-hidden="true">{[1, .5, 0].map(ratio => <span key={ratio}>{points.length ? number(max * ratio) : "—"}</span>)}</div>
       <svg viewBox="0 0 1000 160" preserveAspectRatio="none" role="img" aria-label={points.length ? `速度曲线，当前纵轴上限 ${number(max)} Mbps，横轴 ${number(end)} 秒` : "速度曲线，开始测速后显示"}>
@@ -33,7 +33,7 @@ function SpeedChart({ run }: { run: SpeedRun | null }) {
 }
 
 export function NetworkSpeedPlugin() {
-  const [config, setConfig] = useState<SpeedTestConfig>({ node: "cn-qiniu", baseUrl: "", durationSecs: 10, limitMib: 200 });
+  const [config, setConfig] = useState<SpeedTestConfig>({ node: "cn-alipay", baseUrl: "", durationSecs: 10, limitMib: 200 });
   const [networkInfo, setNetworkInfo] = useState<SpeedNetworkInfo | null>(null);
   const [networkLoading, setNetworkLoading] = useState(false);
   const [networkError, setNetworkError] = useState("");
@@ -118,7 +118,7 @@ export function NetworkSpeedPlugin() {
     {error && <ToastNotice message={error} tone="error" />}
     {tab === "test" ? <>
       <form className="speed-form" onSubmit={event => { event.preventDefault(); void operate(start); }}>
-        <label>测速节点<select aria-label="测速节点" value={config.node} disabled={busy || running} onChange={e => setConfig(c => ({ ...c, node: e.target.value as SpeedTestConfig["node"] }))}><option value="cn-qiniu">国内 · 七牛 CDN（仅下载）</option><option value="cn-alipay">国内 · 支付宝 CDN（仅下载）</option><option value="cloudflare">Cloudflare · 自动边缘节点（下载 / 上传）</option><option value="custom">自建兼容节点</option></select></label>
+        <label>测速节点<select aria-label="测速节点" value={config.node} disabled={busy || running} onChange={e => setConfig(c => ({ ...c, node: e.target.value as SpeedTestConfig["node"] }))}><option value="cn-alipay">国内 · 支付宝 CDN（仅下载）</option><option value="cloudflare">Cloudflare · 自动边缘节点（下载 / 上传）</option><option value="custom">自建兼容节点</option></select></label>
         <label>每方向时长<select aria-label="每方向时长" value={config.durationSecs} disabled={busy || running} onChange={e => setConfig(c => ({ ...c, durationSecs: Number(e.target.value) }))}>{[5, 10, 15].map(v => <option key={v} value={v}>{v} 秒</option>)}</select></label>
         <label>总载荷上限<select aria-label="总载荷上限" value={config.limitMib} disabled={busy || running} onChange={e => setConfig(c => ({ ...c, limitMib: Number(e.target.value) }))}>{[50, 200, 500].map(v => <option key={v} value={v}>{v} MiB</option>)}</select></label>
         <div className="speed-actions">{running ? <button type="button" className="secondary speed-stop" disabled={!runningInTauri || busy || stopping} onClick={() => void operate(async () => { await speedTestClient.cancel(run!.id); if (mounted.current) setStopping(true); })}><Square size={14} aria-hidden="true" />{stopping ? "正在停止…" : "停止测速"}</button> : <button type="submit" className="primary" disabled={busy || loading}><Play size={15} aria-hidden="true" />开始测速</button>}</div>

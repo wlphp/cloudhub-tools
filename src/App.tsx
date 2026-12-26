@@ -907,6 +907,8 @@ function App() {
   const { appVersion, isDevelopment, updateState, checkForUpdates, installUpdate, sourceSettings: updateSourceSettings, route: updateRoute, routeMessage: updateRouteMessage } = useAppUpdates(bundledVersion, setStatus);
   const [logFilter, setLogFilter] = useState("");
   const [logTypeFilter, setLogTypeFilter] = useState("");
+  const [apiLogFilter, setApiLogFilter] = useState("");
+  const [apiLogStatusFilter, setApiLogStatusFilter] = useState<"" | "success" | "failure">("");
   const [resourceAccountIds, setResourceAccountIds] = useState<number[]>([]);
   const setResourceAccountId = useCallback((id: number | null) => {
     setResourceAccountIds(id === null ? [] : [id]);
@@ -4042,7 +4044,7 @@ function App() {
   useEffect(() => { setAssetPage(1); }, [resourceAccountIds, assetTypeFilters, assetKeyword, assetRegionFilters, assetStatusFilters, assetGroupFilters, assetExpiryDays]);
   useEffect(() => { setFavoritePage(1); }, [favoriteTypeFilter, favoriteKeyword, favoriteRegionFilters, favoriteGroupFilters, favoriteAccountIds]);
   useEffect(() => { setLogPage(1); }, [logFilter, logTypeFilter]);
-  useEffect(() => { setApiLogPage(1); }, [logFilter]);
+  useEffect(() => { setApiLogPage(1); }, [apiLogFilter, apiLogStatusFilter]);
   function edit(account: Account) {
     let credentialMeta: { tenancy_ocid?: string; key_fingerprint?: string; tenant_id?: string; subscription_id?: string; project_id?: string } = {};
     try { credentialMeta = JSON.parse(account.credential_meta || "{}"); } catch { /* legacy account */ }
@@ -5719,7 +5721,7 @@ function App() {
   const logRows = useMemo(() => accounts.flatMap((account) => localAssets.filter((asset) => asset.account_id === account.id && asset.fetched_at > operationLogClearedAt).map((asset) => ({ account, asset, action: "获取并保存资产" }))).filter((row) => (!logTypeFilter || row.asset.resource_type === logTypeFilter) && (!logFilter || `${row.account.account_name} ${row.asset.resource_type} ${row.action}`.toLowerCase().includes(logFilter.toLowerCase()))).sort((a, b) => b.asset.fetched_at - a.asset.fetched_at), [accounts, localAssets, operationLogClearedAt, logTypeFilter, logFilter]);
   const expiringAssetsWithinPolicy = accountScopedLocalAssets.filter(asset => assetExpiryPolicy.resourceTypes.includes(asset.resource_type) && withinAssetExpiry(asset, assetExpiryPolicy.days, Date.now())).length;
   const pagedLogRows = logRows.slice((logPage - 1) * pageSize, logPage * pageSize);
-  const filteredApiLogs = useMemo(() => apiLogs.filter((log) => (!apiLogAccountId || log.account_id === apiLogAccountId) && (!logFilter || `${log.account_name || ""} ${log.endpoint} ${log.action} ${log.status}`.toLowerCase().includes(logFilter.toLowerCase()))), [apiLogs, apiLogAccountId, logFilter]);
+  const filteredApiLogs = useMemo(() => apiLogs.filter((log) => (!apiLogAccountId || log.account_id === apiLogAccountId) && (!apiLogStatusFilter || (apiLogStatusFilter === "success" ? log.status === "成功" : log.status !== "成功")) && (!apiLogFilter || `${log.account_name || ""} ${log.endpoint} ${log.action} ${log.status}`.toLowerCase().includes(apiLogFilter.toLowerCase()))), [apiLogs, apiLogAccountId, apiLogStatusFilter, apiLogFilter]);
   const pagedApiLogs = filteredApiLogs.slice((apiLogPage - 1) * pageSize, apiLogPage * pageSize);
   const accountResourceActions = (account: Account) => {
     return syncAssetTypes(account)
@@ -5950,7 +5952,7 @@ function App() {
         <DialogPage active={effectiveSection === "accounts"} pageId="accounts" detachTitle={detachablePageTitles.accounts} keepMounted>{() => (<div className="account-section">
         <header className="page-header-stats">
           <div>
-            <span className="eyebrow">LOCAL CONSOLE</span>
+            <span className="eyebrow">多云控制台</span>
             <h1>云账号管理</h1>
             <p>多云账号、密钥和已获取资源都加密保存在当前设备。</p>
           </div>
@@ -7824,8 +7826,8 @@ function App() {
         <DialogPage active={effectiveSection === "frp"} pageId="frp" detachTitle={detachablePageTitles.frp} keepMounted={openTabKeys.includes("frp")}>{() => (<FrpPanel />)}</DialogPage>
         <DialogPage active={effectiveSection === "logs"} pageId="logs" detachTitle={detachablePageTitles.logs} keepMounted={openTabKeys.includes("logs")}>{() => ((
           <section className="utility-page operation-log-ai-scope">
-            <header><div><span className="eyebrow">AUDIT TRAIL</span><h1>操作日志</h1><p>记录本机账号和资产管理操作，日志只保存在当前设备。</p></div><AiLogAnalysis scope=".operation-log-ai-scope .log-list" title="AI 分析选中操作日志" /></header>
-            <section className="panel utility-panel"><div className="utility-toolbar log-toolbar"><input value={logFilter} onChange={(event) => setLogFilter(event.target.value)} placeholder="搜索账号、资源类型或操作" /><select value={logTypeFilter} onChange={(event) => setLogTypeFilter(event.target.value)}><option value="">全部资源类型</option>{assetTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><select><option>全部操作状态</option><option>已完成</option></select><button className="secondary" onClick={() => { setLogFilter(""); setLogTypeFilter(""); }}>重置</button><button className="clear-log-button" onClick={() => void clearLogs("operation")}>清空日志</button></div><div className="log-list"><div className="log-head"><span>操作内容</span><span>资源类型</span><span>操作时间</span><span>状态</span></div>
+            <header><div><span className="eyebrow">运维审计</span><h1>操作日志</h1><p>记录本机账号和资产管理操作，日志只保存在当前设备。</p></div><AiLogAnalysis scope=".operation-log-ai-scope .log-list" title="AI 分析选中操作日志" /></header>
+            <section className="panel utility-panel"><div className="utility-toolbar log-toolbar"><input value={logFilter} onChange={(event) => setLogFilter(event.target.value)} placeholder="搜索账号、资源类型或操作" /><select aria-label="按资源类型筛选" value={logTypeFilter} onChange={(event) => setLogTypeFilter(event.target.value)}><option value="">全部资源类型</option>{assetTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button className="secondary" onClick={() => { setLogFilter(""); setLogTypeFilter(""); }}>重置</button><button className="clear-log-button" onClick={() => void clearLogs("operation")}>清空日志</button></div><div className="log-list"><div className="log-head"><span aria-hidden="true" /><span>操作内容</span><span>资源类型</span><span>操作时间</span><span>状态</span></div>
               {pagedLogRows.map((row, index) => <div className="log-row" key={`${row.asset.account_id}-${row.asset.resource_type}-${row.asset.asset_key}-${index}`}><span className="log-dot" /><div><strong>{row.action}</strong><small><span className="log-row-cloud" aria-hidden="true" title={`云厂商：${getCloudProvider(row.account.cloud_type).label}`}><CloudAvatar cloudType={row.account.cloud_type} /></span>{row.account.account_name} · {assetTypes.find(([value]) => value === row.asset.resource_type)?.[1] || row.asset.resource_type} · {row.asset.asset_key}</small></div><span className={`log-type ${row.asset.resource_type}`}>{assetTypes.find(([value]) => value === row.asset.resource_type)?.[1] || row.asset.resource_type}</span><time>{new Date(row.asset.fetched_at).toLocaleString()}</time><span className="log-success" title="操作完成">完成</span></div>)}
               {!logRows.length && <div className="empty"><FileText size={38} /><h3>暂无操作日志</h3><p>获取资产后会在这里显示记录。</p></div>}
               {logRows.length > 0 && <PaginationBar page={logPage} pageSize={pageSize} total={logRows.length} onPageChange={setLogPage} onPageSizeChange={setPageSize} />}
@@ -7834,8 +7836,8 @@ function App() {
         ))}</DialogPage>
         <DialogPage active={effectiveSection === "api_logs"} pageId="api_logs" detachTitle={detachablePageTitles.api_logs} keepMounted={openTabKeys.includes("api_logs")}>{() => ((
           <section className="utility-page">
-            <header><div><span className="eyebrow">API ACTIVITY</span><h1>API日志</h1><p>记录本机客户端发起的云 API 请求与结果；代理项显示选中的配置路径，NO_PROXY、系统代理或 VPN 仍可能影响实际链路。</p></div></header>
-            <section className="panel utility-panel"><div className="utility-toolbar log-toolbar"><input value={logFilter} onChange={(event) => setLogFilter(event.target.value)} placeholder="搜索账号、接口或操作" />{accounts.length > 0 && <select aria-label="按账号筛选" title="按账号筛选" value={apiLogAccountId ?? ""} onChange={(event) => { setApiLogAccountId(event.target.value ? Number(event.target.value) : null); setApiLogPage(1); }}><option value="">全部账号</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}</select>}<button className="secondary" onClick={() => { setLogFilter(""); setApiLogAccountId(null); setApiLogPage(1); }}>重置</button><button className="clear-log-button" onClick={() => void clearLogs("api")}>清空日志</button></div><div className="log-list"><div className="log-head api-log-head"><span aria-hidden="true" /><span>API操作</span><span>接口</span><span>操作时间</span><span>状态</span><span>详情</span></div>
+            <header><div><span className="eyebrow">接口调用</span><h1>API日志</h1><p>记录本机客户端发起的云 API 请求与结果；代理项显示选中的配置路径，NO_PROXY、系统代理或 VPN 仍可能影响实际链路。</p></div></header>
+            <section className="panel utility-panel"><div className="utility-toolbar log-toolbar"><input value={apiLogFilter} onChange={(event) => setApiLogFilter(event.target.value)} placeholder="搜索账号、接口或操作" />{accounts.length > 0 && <select aria-label="按账号筛选" title="按账号筛选" value={apiLogAccountId ?? ""} onChange={(event) => { setApiLogAccountId(event.target.value ? Number(event.target.value) : null); setApiLogPage(1); }}><option value="">全部账号</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.account_name}</option>)}</select>}<select aria-label="按状态筛选" title="按状态筛选" value={apiLogStatusFilter} onChange={(event) => setApiLogStatusFilter(event.target.value as "" | "success" | "failure")}><option value="">全部状态</option><option value="success">成功</option><option value="failure">失败</option></select><button className="secondary" onClick={() => { setApiLogFilter(""); setApiLogAccountId(null); setApiLogStatusFilter(""); setApiLogPage(1); }}>重置</button><button className="clear-log-button" onClick={() => void clearLogs("api")}>清空日志</button></div><div className="log-list"><div className="log-head api-log-head"><span aria-hidden="true" /><span>API操作</span><span>接口</span><span>操作时间</span><span>状态</span><span>详情</span></div>
               {pagedApiLogs.map((log) => { const apiLogCloudType = accounts.find((item) => item.id === log.account_id)?.cloud_type || matchCloudTypeFromText(log.account_name || ""); return <div className="log-row api-log-row" key={log.id}><span className={`log-dot ${log.status === "成功" ? "" : "error"}`} /><div><strong>{log.action}</strong><small>{apiLogCloudType && <span className="log-row-cloud" aria-hidden="true" title={`云厂商：${getCloudProvider(apiLogCloudType).label}`}><CloudAvatar cloudType={apiLogCloudType} /></span>}{log.account_name || "未知账号"} · {log.endpoint}</small><small className="api-log-proxy-route">{apiLogProxyLabel(log.request_params)}</small></div><span className="log-type api">{log.endpoint}</span><time>{new Date(log.created_at).toLocaleString()}</time><span className={log.status === "成功" ? "log-success" : "log-failure"}>{log.status}</span><button className="log-detail-button" onClick={() => setApiLogDetail(log)}>查看详情</button></div>; })}
               {!filteredApiLogs.length && <div className="empty"><Terminal size={38} /><h3>暂无 API 日志</h3><p>调用云厂商接口后会在这里显示记录。</p></div>}
               {filteredApiLogs.length > 0 && <PaginationBar page={apiLogPage} pageSize={pageSize} total={filteredApiLogs.length} onPageChange={setApiLogPage} onPageSizeChange={setPageSize} />}
@@ -7931,7 +7933,7 @@ function App() {
           </div>, document.body)}
         <DialogPage active={effectiveSection === "settings"} pageId="settings" detachTitle={detachablePageTitles.settings} keepMounted={openTabKeys.includes("settings")}>{() => ((
           <section className="utility-page">
-            <header><div><span className="eyebrow">LOCAL PREFERENCES</span><h1>{t("系统设置")}</h1><p>{t("管理本地客户端的各项配置，让使用更高效，更便捷。")}</p></div></header>
+            <header><div><span className="eyebrow">偏好配置</span><h1>{t("系统设置")}</h1><p>{t("管理本地客户端的各项配置，让使用更高效，更便捷。")}</p></div></header>
             <div className="settings-tabs" role="tablist" aria-label={t("设置分类")}>
               {settingsTabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={settingsTab === tab.id} className={settingsTab === tab.id ? "is-active" : ""} onClick={() => setSettingsTab(tab.id)}><tab.icon size={16} aria-hidden="true" />{t(tab.label)}</button>)}
             </div>

@@ -59,7 +59,7 @@ export function DesktopHomePage({ accounts, assets, applicationSettings, favorit
   const maxSoftwareCount = Math.max(1, ...softwareCountItems.map(item => item.count));
   const formatFetchedAt = (timestamp: number) => timestamp > 0 ? new Date(timestamp).toLocaleString() : "暂无采集记录";
   return <section className="desktop-overview-page">
-    <header className="desktop-overview-header"><div className="desktop-overview-home-heading"><div><span className="eyebrow">LOCAL CONSOLE</span><h1>首页</h1><p>云账号与本机已保存资源概况</p></div><div className="desktop-overview-collection-meta" aria-label="本机资源采集信息"><span><Clock3 size={14} aria-hidden="true" />最近采集</span><strong>{latestFetch ? `${formatFetchedAt(latestFetch)} · ${formatHomeElapsed(latestFetch, now)}` : "暂无采集记录"}</strong><small>仅统计本机已保存的采集记录</small></div></div></header>
+    <header className="desktop-overview-header"><div className="desktop-overview-home-heading"><div><span className="eyebrow">概览控制台</span><h1>首页</h1><p>云账号与本机已保存资源概况</p></div><div className="desktop-overview-collection-meta" aria-label="本机资源采集信息"><span><Clock3 size={14} aria-hidden="true" />最近采集</span><strong>{latestFetch ? `${formatFetchedAt(latestFetch)} · ${formatHomeElapsed(latestFetch, now)}` : "暂无采集记录"}</strong><small>仅统计本机已保存的采集记录</small></div></div></header>
     <div className="desktop-overview-kpis">
       <button type="button" onClick={() => onNavigate("accounts")}><span><Cloud size={17} />云账号</span><strong>{accounts.length}</strong><small>已启用 {accounts.filter(account => account.enabled).length}</small></button>
       <button type="button" onClick={() => onNavigate("resources")}><span><HardDrive size={17} />已保存资源</span><strong>{assets.length}</strong><small>本机资产清单</small></button>
@@ -540,20 +540,6 @@ export function DesktopMonitorAlertsPage({ onNavigate, accounts }: { onNavigate:
     <section className="monitor-main-panel">
       <div className="monitor-top-bar">
         <div className="monitor-top-left">
-          <div className="monitor-segmented" role="group" aria-label="预警状态切换">
-            {([["active", "未解除", activeCount], ["recovered", "已解除", recoveredCount]] as const).map(([value, label, count]) => (
-              <button
-                type="button"
-                key={value}
-                className={status === value ? "is-active" : undefined}
-                aria-pressed={status === value}
-                onClick={() => { setStatus(value); setProductFilter("all"); setSeverityFilters([]); setPage(1); setSelectedKeys(new Set()); }}
-              >
-                <span>{label}</span>
-                <em>{count}</em>
-              </button>
-            ))}
-          </div>
           <div className="monitor-product-tabs" role="group" aria-label="按预警产品筛选">
             <button
               type="button"

@@ -1,4 +1,22 @@
-.http-debug-proxy { display: grid; gap: 14px; min-width: 0; }
+.http-debug-proxy {
+  --text-muted: var(--jb-muted);
+  --text-color: var(--jb-text);
+  --border: var(--jb-border);
+  --surface-muted: var(--jb-surface-2);
+  --surface-hover: color-mix(in srgb, var(--jb-accent) 7%, var(--jb-surface-2));
+  --accent: var(--jb-accent);
+  --focus: var(--jb-accent);
+  --warning: var(--jb-yellow, #e0a63b);
+  --warning-border: color-mix(in srgb, var(--jb-yellow, #e0a63b) 42%, var(--jb-border));
+  --warning-bg: color-mix(in srgb, var(--jb-yellow, #e0a63b) 12%, transparent);
+  --danger: var(--jb-danger, #f06a73);
+  --danger-bg: color-mix(in srgb, var(--jb-danger, #f06a73) 12%, transparent);
+  --success: var(--jb-success, #38c18b);
+  --success-bg: color-mix(in srgb, var(--jb-success, #38c18b) 12%, transparent);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
 .http-debug-proxy-intercept { min-width: 0; padding: 12px; border: 1px solid var(--jb-border); border-radius: 7px; }
 .http-debug-proxy-intercept-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .http-debug-proxy-intercept-controls label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }

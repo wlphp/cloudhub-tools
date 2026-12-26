@@ -515,6 +515,32 @@
   resize: vertical;
 }
 
+.dev-toolbox-io-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  padding: 12px;
+}
+
+.dev-toolbox-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dev-toolbox-form-field.is-grow {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.dev-toolbox-textarea.is-grow {
+  flex: 1;
+  min-height: 120px;
+}
+
 .dev-toolbox-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

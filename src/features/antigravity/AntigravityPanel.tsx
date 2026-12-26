@@ -22,6 +22,7 @@ import {
   Shield,
   Sparkles,
   Table2,
+  Tag,
   Terminal,
   Trash2,
   Upload,
@@ -835,6 +836,23 @@ export function AntigravityPanel({ mobile = false }: { mobile?: boolean }) {
     });
   }, [accounts, query, tierQuickFilter, tierFilters, statusFilters, tagFilters, sort, reverseSort, state?.currentAccountId, state?.targetCurrentIds]);
 
+  const subbarSummary = useMemo(() => {
+    let proxyCount = 0;
+    let geminiAvailable = 0;
+    let claudeAvailable = 0;
+    for (const acc of visible) {
+      if (acc.proxyUrl) proxyCount++;
+      const cells = extractQuotaGridCells(acc);
+      if (cells.some(c => c.family === "gemini" && c.percentage !== null && c.percentage > 0)) geminiAvailable++;
+      if (cells.some(c => c.family === "claude" && c.percentage !== null && c.percentage > 0)) claudeAvailable++;
+    }
+    return { proxyCount, geminiAvailable, claudeAvailable };
+  }, [visible]);
+
+  function toggleTagFilter(tag: string) {
+    setTagFilters(prev => (prev.includes(tag) ? prev.filter(item => item !== tag) : [...prev, tag]));
+  }
+
   useEffect(() => {
     setPage(1);
   }, [query, tierQuickFilter, tierFilters, statusFilters, tagFilters, sort, reverseSort]);
@@ -1156,9 +1174,32 @@ export function AntigravityPanel({ mobile = false }: { mobile?: boolean }) {
           </button>
         ))}
 
-        {account.tags.map(tag => (
-          <span key={tag} className="ag-tag-custom">{tag}</span>
-        ))}
+        {account.tags.map(tag => {
+          const isActive = tagFilters.includes(tag);
+          return (
+            <button
+              key={tag}
+              type="button"
+              className={`ag-tag-custom${isActive ? " is-active" : ""}`}
+              aria-pressed={isActive}
+              title={isActive ? `取消按标签「${tag}」筛选` : `点击按标签「${tag}」筛选`}
+              onClick={() => toggleTagFilter(tag)}
+            >
+              <Tag size={10} aria-hidden="true" />
+              <span>{tag}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className="ag-tag-add"
+          disabled={!!busy}
+          title={account.tags.length ? "管理账号标签" : "添加账号标签"}
+          onClick={() => setTagsAccountId(account.id)}
+        >
+          <Tag size={10} aria-hidden="true" />
+          <span>{account.tags.length ? "+" : "标签"}</span>
+        </button>
       </div>
     );
   }
@@ -1385,6 +1426,44 @@ export function AntigravityPanel({ mobile = false }: { mobile?: boolean }) {
               <X size={12} />清除筛选
             </button>
           )}
+
+          <div className="ag-subbar-summary" aria-label="账号与标签汇总">
+            <span className="ag-summary-metric" title="当前列表中已配置独立代理的账号数">
+              代理 <strong>{subbarSummary.proxyCount}/{visible.length}</strong>
+            </span>
+            <span className="ag-summary-metric is-gemini" title="当前列表中 Gemini 配额大于 0% 的账号数">
+              Gemini 可用 <strong>{subbarSummary.geminiAvailable}</strong>
+            </span>
+            <span className="ag-summary-metric is-claude" title="当前列表中 Claude 配额大于 0% 的账号数">
+              Claude 可用 <strong>{subbarSummary.claudeAvailable}</strong>
+            </span>
+            <span className="ag-summary-divider" aria-hidden="true" />
+            <div className="ag-summary-tags" role="group" aria-label="标签汇总筛选">
+              <span className="ag-summary-tags-label">
+                <Tag size={11} aria-hidden="true" />标签
+              </span>
+              {tagFilterOptions.length > 0 ? (
+                tagFilterOptions.map(opt => {
+                  const active = tagFilters.includes(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`ag-summary-tag-chip${active ? " is-active" : ""}`}
+                      aria-pressed={active}
+                      title={active ? `取消按标签「${opt.label}」筛选` : `按标签「${opt.label}」筛选（共 ${opt.count} 个账号）`}
+                      onClick={() => toggleTagFilter(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                      <strong>{opt.count}</strong>
+                    </button>
+                  );
+                })
+              ) : (
+                <span className="ag-summary-tags-empty">暂无</span>
+              )}
+            </div>
+          </div>
 
           <details className="codex-batch-disclosure" open={!mobile || selected.size > 0 || undefined}>
             <summary>批量操作<span>已选 {selectedIds.length} 个</span></summary>

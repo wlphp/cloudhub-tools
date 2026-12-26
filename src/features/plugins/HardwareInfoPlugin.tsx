@@ -91,17 +91,17 @@ function renderImage(info: HardwareInfo) {
   canvas.width = width;
   canvas.height = height;
   const gradient = ctx.createLinearGradient(0, 0, width, height);
-  gradient.addColorStop(0, "#172b4d");
-  gradient.addColorStop(1, "#243b62");
+  gradient.addColorStop(0, "#14161b");
+  gradient.addColorStop(1, "#1f232c");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#b9a6ff";
+  ctx.fillStyle = "#f26a21";
   ctx.font = "700 18px 'Microsoft YaHei', sans-serif";
-  ctx.fillText("CLOUDHUB TOOLS  /  SYSTEM", 72, 62);
-  ctx.fillStyle = "#f7f8ff";
+  ctx.fillText("云枢工具箱  /  系统硬件信息", 72, 62);
+  ctx.fillStyle = "#f4f6fa";
   ctx.font = "700 38px 'Microsoft YaHei', sans-serif";
   ctx.fillText("电脑信息", 72, 112);
-  ctx.fillStyle = "#b9c5d9";
+  ctx.fillStyle = "#9da5b4";
   ctx.font = "16px 'Microsoft YaHei', sans-serif";
   ctx.fillText("采集时间：" + info.updatedAt, 72, 145);
 
@@ -110,12 +110,15 @@ function renderImage(info: HardwareInfo) {
   const cardWidth = (width - 144 - gap * 2) / 3;
   summary.forEach(([label, value], index) => {
     const x = 72 + index * (cardWidth + gap);
-    ctx.fillStyle = "rgba(255,255,255,.09)";
+    ctx.fillStyle = "rgba(255,255,255,.05)";
     ctx.beginPath(); ctx.roundRect(x, 178, cardWidth, 142, 12); ctx.fill();
-    ctx.fillStyle = "#b9a6ff";
+    ctx.strokeStyle = "rgba(255,255,255,.08)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#ff8c4c";
     ctx.font = "600 17px 'Microsoft YaHei', sans-serif";
     ctx.fillText(label, x + 24, 215);
-    ctx.fillStyle = "#f7f8ff";
+    ctx.fillStyle = "#f4f6fa";
     ctx.font = "20px 'Microsoft YaHei', sans-serif";
     wrap(ctx, value, cardWidth - 48).slice(0, 3).forEach((line, row) => ctx.fillText(line, x + 24, 258 + row * 28));
   });
@@ -126,31 +129,34 @@ function renderImage(info: HardwareInfo) {
     group.forEach(section => {
       const rowLines = section.rows.map(row => wrap(ctx, hardwareValues(row.value).join("\n"), panelWidth - 170));
       const panelHeight = 72 + rowLines.reduce((total, lines) => total + Math.max(1, lines.length) * 44, 0);
-      ctx.fillStyle = "rgba(255,255,255,.08)";
+      ctx.fillStyle = "rgba(255,255,255,.045)";
       ctx.beginPath(); ctx.roundRect(x, y, panelWidth, panelHeight, 12); ctx.fill();
-      ctx.fillStyle = "#f7f8ff";
+      ctx.strokeStyle = "rgba(255,255,255,.08)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "#f4f6fa";
       ctx.font = "700 21px 'Microsoft YaHei', sans-serif";
       ctx.fillText(section.title, x + 26, y + 42);
       let rowY = y + 82;
       section.rows.forEach((row, index) => {
         const label = row.label + "：";
         ctx.font = "16px 'Microsoft YaHei', sans-serif";
-        ctx.fillStyle = "#b9c5d9";
+        ctx.fillStyle = "#9da5b4";
         ctx.fillText(label, x + 28, rowY);
         const labelWidth = ctx.measureText(label).width;
-        ctx.fillStyle = "#f7f8ff";
+        ctx.fillStyle = "#f4f6fa";
         const lines = wrap(ctx, hardwareValues(row.value).join("\n"), panelWidth - labelWidth - 72);
         lines.forEach((line, lineIndex) => ctx.fillText(line, x + 28 + labelWidth, rowY + lineIndex * 25));
         rowY += Math.max(1, lines.length) * 44;
         if (index < section.rows.length - 1) {
-          ctx.strokeStyle = "rgba(255,255,255,.12)";
+          ctx.strokeStyle = "rgba(255,255,255,.09)";
           ctx.beginPath(); ctx.moveTo(x + 26, rowY - 12); ctx.lineTo(x + panelWidth - 26, rowY - 12); ctx.stroke();
         }
       });
       y += panelHeight + 18;
     });
   });
-  ctx.fillStyle = "#aab8d0";
+  ctx.fillStyle = "#8a93a2";
   ctx.font = "14px 'Microsoft YaHei', sans-serif";
   ctx.fillText("由云枢工具箱电脑信息插件生成 · 不含序列号、MAC 地址或 Wi-Fi 密码", 72, height - 34);
   return canvas.toDataURL("image/png");

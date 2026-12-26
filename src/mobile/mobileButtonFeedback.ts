@@ -5,6 +5,9 @@ const SOLID_PRIMARY_SELECTOR =
 const BUSY_TEXT_RE =
   /(?:保存中|提交中|删除中|创建中|更新中|测试中|连接中|刷新中|检查中|校验中|打开中|获取中|探测中|查询中|解析中|扫描中|测速中|启动中|停止中|重启中|下载中|安装中|执行中|处理中|发送中|上传中|导入中|导出中|同步中|加载中|读取中|恢复中|切换中|应用中|saving|loading|submitting|deleting|testing)/i;
 
+export const MOBILE_HAPTICS_PREF_KEY = "cloudhub-mobile-haptics";
+const MOBILE_HAPTICS_STORAGE_KEY = "cloudhub.mobile.haptics";
+
 const tapTimers = new WeakMap<HTMLElement, number>();
 const doneTimers = new WeakMap<HTMLElement, number>();
 const savingWatchers = new WeakSet<HTMLElement>();
@@ -13,6 +16,41 @@ let installed = false;
 let activePressEl: HTMLElement | null = null;
 let pressStartX = 0;
 let pressStartY = 0;
+let lastHapticAt = 0;
+let hapticsEnabledCache: boolean | null = null;
+
+export function getMobileHapticsEnabled(): boolean {
+  if (hapticsEnabledCache !== null) return hapticsEnabledCache;
+  try {
+    const stored = window.localStorage.getItem(MOBILE_HAPTICS_STORAGE_KEY);
+    hapticsEnabledCache = stored !== "0";
+  } catch {
+    hapticsEnabledCache = true;
+  }
+  return hapticsEnabledCache;
+}
+
+export function setMobileHapticsEnabled(enabled: boolean): void {
+  hapticsEnabledCache = enabled;
+  try {
+    window.localStorage.setItem(MOBILE_HAPTICS_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // 忽略本地存储不可用
+  }
+}
+
+export function triggerMobileHaptic(kind: "light" | "medium" | "success" = "light", force = false): void {
+  if (!force && !getMobileHapticsEnabled()) return;
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+  const now = Date.now();
+  if (!force && now - lastHapticAt < 35) return;
+  lastHapticAt = now;
+  try {
+    navigator.vibrate(kind === "success" ? [10, 24, 14] : kind === "medium" ? 16 : 10);
+  } catch {
+    // 部分环境禁用震动 API 时静默忽略
+  }
+}
 
 function isMobileContext(): boolean {
   return document.querySelector(".mobile-shell") !== null;
@@ -96,6 +134,7 @@ function watchSavingButton(button: HTMLButtonElement): void {
     savingWatchers.delete(button);
     if (elapsed >= 90 && !button.disabled) {
       restartAttr(button, "data-mobile-saved", 340, doneTimers);
+      triggerMobileHaptic("success");
     }
   };
 
@@ -150,10 +189,13 @@ export function installMobileButtonFeedback(): void {
       const control = resolveInteractiveTarget(event.target);
       if (!control) return;
 
+      const isSolidPrimary = control.matches(SOLID_PRIMARY_SELECTOR);
+      triggerMobileHaptic(isSolidPrimary ? "medium" : "light");
+
       if (isSurfaceControl(control)) {
         restartAttr(control, "data-mobile-surface-tap", 240, tapTimers);
       } else {
-        if (control.matches(SOLID_PRIMARY_SELECTOR)) {
+        if (isSolidPrimary) {
           control.setAttribute("data-mobile-tap-solid", "true");
         } else {
           control.removeAttribute("data-mobile-tap-solid");

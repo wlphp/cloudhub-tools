@@ -5,13 +5,14 @@ import { useSortableDrag } from "../../shared/useSortableDrag";
 import { useDialogDocument } from "../../shared/DialogDocument";
 import { useEffect, useRef, useState } from "react";
 import { SharedDialog } from "../../shared/SharedDialog";
-import { ArrowLeft, ChevronDown, Cpu, Globe, Grid2X2, History, MessageCircle, NotebookPen, RefreshCw, Search, Package, SquareTerminal, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Cpu, Globe, Grid2X2, History, LayoutGrid, List, MessageCircle, NotebookPen, RefreshCw, Search, Package, SquareTerminal, Table2, X } from "lucide-react";
 import { runningInTauri, runningOnPhone, runningOnWindows } from "../../platform/api";
 import { pluginsClient, type WechatPluginStatus } from "../../platform/clients/plugins";
 import { officialPlugins } from "./registry";
 import { PluginApplication } from "./PluginApplication";
 import { PluginPresentationDialog } from "./PluginPresentationDialog";
 import { PaginationBar } from "../../shared/PaginationBar";
+import { useGridPageSize } from "../../shared/useGridPageSize";
 import { PluginPageHost } from "./PluginSurface";
 import { PluginPresentationProvider, usePluginPresentation, type PluginPresentation } from "./pluginPresentation";
 import { applicationCatalog, readRecentApplicationIds, RECENT_APPLICATIONS_EVENT, recordRecentApplication, sortedApplications, type ApplicationDefinition, type ApplicationSection } from "./applicationCatalog";
@@ -25,6 +26,16 @@ const browserPlugin = officialPlugins[3];
 const notesPlugin = officialPlugins[4];
 const claudePlugin = officialPlugins[5];
 const configKey = `${plugin.id}.config`;
+const storeViewKey = "cloudhub.store.viewMode";
+type StoreViewMode = "grid" | "list" | "table";
+function readStoreViewMode(): StoreViewMode {
+  try {
+    const raw = localStorage.getItem(storeViewKey);
+    return raw === "list" || raw === "table" || raw === "grid" ? raw : "grid";
+  } catch {
+    return "grid";
+  }
+}
 
 /** 桌面列表保留直接设置入口；手机端收进详情弹层以精简操作区。 */
 function PresentationButton({ pluginId, onOpen }: { pluginId: string; onOpen: (id: string) => void }) {
@@ -130,10 +141,18 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
     && (category !== "已启用" || enabled(app.id)) && (category !== "桌面工具" || app.category === "桌面工具")
     && (platformFilter !== "移动端可用" || app.mobile === true) && (platformFilter !== "电脑端" || app.mobile !== true));
   const visibleCount = applications.length;
+  const [storeViewMode, setStoreViewMode] = useState<StoreViewMode>(readStoreViewMode);
   const [storePage, setStorePage] = useState(1);
-  const [storePageSize, setStorePageSize] = useState(10);
+  const [storePageSize, setStorePageSize] = useState(() => mobile ? 10 : 20);
+  const storeGridPagination = useGridPageSize<HTMLDivElement>(storePageSize);
+  const effectiveStorePageSize = !mobile && storeViewMode === "grid" ? storeGridPagination.pageSize : storePageSize;
+  const safeStorePage = Math.min(storePage, Math.max(1, Math.ceil(visibleCount / effectiveStorePageSize)));
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const pagedApplications = applications.slice((storePage - 1) * storePageSize, storePage * storePageSize);
+  const pagedApplications = applications.slice((safeStorePage - 1) * effectiveStorePageSize, safeStorePage * effectiveStorePageSize);
+  function changeStoreViewMode(mode: StoreViewMode) {
+    setStoreViewMode(mode);
+    try { localStorage.setItem(storeViewKey, mode); } catch { /* ignore */ }
+  }
   const [sorting, setSorting] = useState(false);
   const sortDisabled = !applicationSettings.ready || applicationSettings.saving;
   function moveApplication(source: string, target: string) {
@@ -238,6 +257,7 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
   useEffect(() => {
     if (!refreshActionRef) return;
     const action = async () => {
+      setRecentIds(readRecentApplicationIds());
       if (runningInTauri && !runningOnPhone) await operate(() => refresh());
       else { setConfig(readConfig()); setStatus(null); setError(""); setMessage(""); }
     };
@@ -287,7 +307,7 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
           <label htmlFor="store-search">应用搜索</label><div className="store-search-input"><Search size={15} aria-hidden="true" /><input id="store-search" type="search" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索应用名称、开发商或说明" /></div>
           <span className="store-platform-label" id="store-platform-filter-label">适用端</span>
           <div className="store-categories store-platform-filter" role="group" aria-labelledby="store-platform-filter-label">{([["移动端可用", "仅显示可在移动端使用的应用"], ["全部", "显示全部应用"], ["电脑端", "仅显示目前仅限电脑端使用的应用"]] as const).map(([item, tip]) => <button type="button" key={item} title={tip} aria-pressed={platformFilter === item} className={platformFilter === item ? "is-active" : ""} onClick={() => setPlatformFilter(item)}>{item}</button>)}</div>
-          <div className="store-categories" role="group" aria-label="应用分类">{["全部", "已内置", "已启用", "免费应用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}</div>
+          <div className="store-categories" role="group" aria-label="应用分类">{["全部", "已启用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}</div>
           <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
         </div>
         <div className="store-filter-row">
@@ -322,9 +342,14 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
             </div>
             <span className="store-toolbar-divider" aria-hidden="true" />
             <div className="store-categories" role="group" aria-label="应用分类">
-              {["全部", "已内置", "已启用", "免费应用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}
+              {["全部", "已启用", "桌面工具"].map(item => <button type="button" key={item} aria-pressed={category === item} className={category === item ? "is-active" : ""} onClick={() => setCategory(item)}>{item}</button>)}
             </div>
             <div className="store-sort-wrap">
+              <div className="store-view-switch" role="group" aria-label="视图切换">
+                <button type="button" title="卡片视图" aria-label="卡片视图" aria-pressed={storeViewMode === "grid"} onClick={() => changeStoreViewMode("grid")}><LayoutGrid size={14} /></button>
+                <button type="button" title="列表视图" aria-label="列表视图" aria-pressed={storeViewMode === "list"} onClick={() => changeStoreViewMode("list")}><List size={14} /></button>
+                <button type="button" title="表格视图" aria-label="表格视图" aria-pressed={storeViewMode === "table"} onClick={() => changeStoreViewMode("table")}><Table2 size={14} /></button>
+              </div>
               <SortSelectionControls label="应用" keys={pagedApplications.map(app => app.id)} selected={new Set<string>()} sorting={sorting} onToggleAll={() => {}} onSortingChange={setSorting} showSelectAll={false} disabled={sortDisabled} />
             </div>
           </div>
@@ -344,70 +369,102 @@ function OfficialPluginsStore({ mobile = false, initialPluginId, forceInitialPag
       )}
       {!runningInTauri && <p className="store-platform-note" role="status">浏览器预览不支持启动本地软件，请在 Windows 桌面客户端使用。</p>}
       {runningInTauri && status && !status.supported && <p className="store-platform-note" role="status">微信多开插件仅支持 Windows 桌面端。</p>}
+      {mobile || storeViewMode === "table" ? (
       <table className="store-table"><caption className="store-table-caption">应用列表</caption><thead><tr><th scope="col">{sorting ? "排序" : "序号"}</th><th scope="col">软件名称</th><th scope="col">开发商</th><th scope="col">说明</th><th scope="col">价格</th><th scope="col">平台</th><th scope="col">操作</th></tr></thead><tbody>
         {pagedApplications.map(app => {
         const Icon = app.icon;
         const serialCell = <td data-label="序号" className="store-serial-number">{sorting ? <ListSortHandle id={app.id} name={app.name} ids={pagedApplications.map(item => item.id)} disabled={sortDisabled} onStart={drag.startDrag} onMove={moveApplication} /> : applicationPositions.get(app.id)}</td>;
-        if (app.id === plugin.id) return <tr key={app.id} data-store-sort-id={app.id}>
-          {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><MessageCircle size={20} aria-hidden="true" /><div><strong>{plugin.name}</strong><small>v{plugin.version} · 实验性</small></div></div></td>
-          <td data-label="开发商"><span className="store-publisher">官方</span><small>{plugin.publisher}</small></td>
-          <td data-label="说明" className="store-description">{plugin.description}<small>{applicationDetailNotes[plugin.id]}</small></td>
-          <td data-label="价格">免费</td><td data-label="平台">Windows</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={plugin.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={plugin.id} aria-expanded={activePlugin?.id === plugin.id} onClick={() => openPlugin(plugin.id)}>管理</button></div></td>
-        </tr>;
-        if (app.id === hardwarePlugin.id) return <tr key={app.id} data-store-sort-id={app.id}>
-          {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><Cpu size={20} aria-hidden="true" /><div><strong>{hardwarePlugin.name}</strong><small>v{hardwarePlugin.version} · 官方</small></div></div></td>
-          <td data-label="开发商"><span className="store-publisher">官方</span><small>{hardwarePlugin.publisher}</small></td>
-          <td data-label="说明" className="store-description">{hardwarePlugin.description}<small>{applicationDetailNotes[hardwarePlugin.id]}</small></td>
-          <td data-label="价格">免费</td><td data-label="平台">Windows / macOS / Linux</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={hardwarePlugin.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={hardwarePlugin.id} onClick={() => openPlugin(hardwarePlugin.id)}>管理</button></div></td>
-        </tr>;
-        if (app.id === wslPlugin.id) return <tr key={app.id} data-store-sort-id={app.id}>
-          {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><SquareTerminal size={20} aria-hidden="true" /><div><strong>{wslPlugin.name}</strong><small>v{wslPlugin.version} · 官方</small></div></div></td>
-          <td data-label="开发商"><span className="store-publisher">官方</span><small>{wslPlugin.publisher}</small></td>
-          <td data-label="说明" className="store-description">{wslPlugin.description}<small>{applicationDetailNotes[wslPlugin.id]}</small></td>
-          <td data-label="价格">免费</td><td data-label="平台">Windows / WSL</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={wslPlugin.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={wslPlugin.id} onClick={() => openPlugin(wslPlugin.id)}>管理</button></div></td>
-        </tr>;
-        if (app.id === browserPlugin.id) return <tr key={app.id} data-store-sort-id={app.id}>
-          {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><Globe size={20} aria-hidden="true" /><div><strong>{browserPlugin.name}</strong><small>v{browserPlugin.version} · 官方</small></div></div></td>
-          <td data-label="开发商"><span className="store-publisher">官方</span><small>{browserPlugin.publisher}</small></td>
-          <td data-label="说明" className="store-description">{browserPlugin.description}<small>{applicationDetailNotes[browserPlugin.id]}</small></td>
-          <td data-label="价格">免费</td><td data-label="平台">Windows x64</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={browserPlugin.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={browserPlugin.id} onClick={() => openPlugin(browserPlugin.id)}>管理</button></div></td>
-        </tr>;
-        if (app.id === claudePlugin.id) return <tr key={app.id} data-store-sort-id={app.id}>
-          {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><Icon size={20} aria-hidden="true" /><div><strong>{claudePlugin.name}</strong><small>v{claudePlugin.version} · 官方</small></div></div></td>
-          <td data-label="开发商"><span className="store-publisher">官方</span><small>{claudePlugin.publisher}</small></td>
-          <td data-label="说明" className="store-description">{claudePlugin.description}<small>{applicationDetailNotes[claudePlugin.id]}</small></td>
-          <td data-label="价格">免费</td><td data-label="平台">Windows / macOS / Linux</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={claudePlugin.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={claudePlugin.id} onClick={() => openPlugin(claudePlugin.id)}>管理</button></div></td>
-        </tr>;
-        if (app.id === notesPlugin.id) return <tr key={app.id} data-store-sort-id={app.id}>
-          {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><NotebookPen size={20} aria-hidden="true" /><div><strong>{notesPlugin.name}</strong><small>v{notesPlugin.version} · 官方</small></div></div></td>
-          <td data-label="开发商"><span className="store-publisher">官方</span><small>{notesPlugin.publisher}</small></td>
-          <td data-label="说明" className="store-description">{notesPlugin.description}<small>{applicationDetailNotes[notesPlugin.id]}</small></td>
-          <td data-label="价格">免费</td><td data-label="平台">Windows / macOS / Linux</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={notesPlugin.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={notesPlugin.id} onClick={() => openPlugin(notesPlugin.id)}>管理</button></div></td>
-        </tr>;
+        const AppIcon = app.id === plugin.id ? MessageCircle : app.id === hardwarePlugin.id ? Cpu : app.id === wslPlugin.id ? SquareTerminal : app.id === browserPlugin.id ? Globe : app.id === notesPlugin.id ? NotebookPen : Icon;
+        const badgeText = app.id === plugin.id ? `v${app.version} · 实验性` : `v${app.version} · 官方`;
         return <tr key={app.id} data-store-sort-id={app.id}>
           {serialCell}
-          <td data-label="软件名称"><div className="store-app-name"><Icon size={20} aria-hidden="true" /><div><strong>{app.name}</strong><small>v{app.version} · 官方</small></div></div></td>
+          <td data-label="软件名称"><div className="store-app-name"><AppIcon size={20} aria-hidden="true" /><div><strong>{app.name}</strong><small>{badgeText}</small></div></div></td>
           <td data-label="开发商"><span className="store-publisher">官方</span><small>{app.publisher}</small></td>
-          <td data-label="说明" className="store-description">{app.description}</td>
-          <td data-label="价格">免费</td><td data-label="平台">{app.platform === "all" ? "桌面 / Android / iOS" : app.platform === "windows" ? "Windows" : ["cloudhub.lan-devices", "cloudhub.claude-desktop"].includes(app.id) ? "Windows / macOS" : "Windows / macOS / Linux"}</td>
-          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={app.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={app.id} onClick={() => openPlugin(app.id)}>管理</button></div></td>
+          <td data-label="说明" className="store-description">{app.description}{applicationDetailNotes[app.id] && <small>{applicationDetailNotes[app.id]}</small>}</td>
+          <td data-label="价格">免费</td><td data-label="平台">{applicationPlatform(app)}</td>
+          <td data-label="操作"><div className="store-row-actions"><ApplicationDetailsButton app={app} onOpen={setDetailsFor} /><PresentationButton pluginId={app.id} onOpen={setPresentationFor} /><button type="button" className="table-link" data-plugin-entry={app.id} aria-expanded={activePlugin?.id === app.id} onClick={() => openPlugin(app.id)}>管理</button></div></td>
         </tr>;
         })}
       </tbody></table>
+      ) : storeViewMode === "list" ? (
+      <div className="store-list-view" role="list" aria-label="应用列表">
+        {pagedApplications.map(app => {
+          const Icon = app.icon;
+          const AppIcon = app.id === plugin.id ? MessageCircle : app.id === hardwarePlugin.id ? Cpu : app.id === wslPlugin.id ? SquareTerminal : app.id === browserPlugin.id ? Globe : app.id === notesPlugin.id ? NotebookPen : Icon;
+          const isExperimental = app.id === plugin.id;
+          return (
+            <article key={app.id} role="listitem" className="store-list-row" data-store-sort-id={app.id}>
+              <div className="store-list-row-lead">
+                {sorting ? (
+                  <ListSortHandle id={app.id} name={app.name} ids={pagedApplications.map(item => item.id)} disabled={sortDisabled} onStart={drag.startDrag} onMove={moveApplication} />
+                ) : (
+                  <span className="store-app-card-order">#{applicationPositions.get(app.id)}</span>
+                )}
+                <span className="store-app-card-icon" aria-hidden="true"><AppIcon size={18} /></span>
+                <div className="store-list-row-title">
+                  <strong>{app.name}</strong>
+                  <div className="store-app-card-meta">
+                    <span>v{app.version}</span>
+                    {isExperimental && <em className="is-experimental">实验性</em>}
+                    <span className="store-app-card-platform">{applicationPlatform(app)}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="store-list-row-desc">
+                <p title={app.description}>{app.description}</p>
+                {applicationDetailNotes[app.id] && <small>{applicationDetailNotes[app.id]}</small>}
+              </div>
+              <div className="store-list-row-actions">
+                <div className="store-row-actions">
+                  <ApplicationDetailsButton app={app} onOpen={setDetailsFor} />
+                  <PresentationButton pluginId={app.id} onOpen={setPresentationFor} />
+                  <button type="button" className="table-link" data-plugin-entry={app.id} aria-expanded={activePlugin?.id === app.id} onClick={() => openPlugin(app.id)}>管理</button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      ) : (
+      <div ref={storeGridPagination.gridRef} className="store-card-grid" role="list" aria-label="应用列表">
+        {pagedApplications.map(app => {
+          const Icon = app.icon;
+          const AppIcon = app.id === plugin.id ? MessageCircle : app.id === hardwarePlugin.id ? Cpu : app.id === wslPlugin.id ? SquareTerminal : app.id === browserPlugin.id ? Globe : app.id === notesPlugin.id ? NotebookPen : Icon;
+          const isExperimental = app.id === plugin.id;
+          return (
+            <article key={app.id} role="listitem" className="store-app-card" data-store-sort-id={app.id}>
+              <div className="store-app-card-head">
+                <span className="store-app-card-icon" aria-hidden="true"><AppIcon size={19} /></span>
+                <div className="store-app-card-title">
+                  <strong>{app.name}</strong>
+                  <div className="store-app-card-meta">
+                    <span>v{app.version}</span>
+                    {isExperimental && <em className="is-experimental">实验性</em>}
+                    <span className="store-app-card-platform">{applicationPlatform(app)}</span>
+                  </div>
+                </div>
+                {sorting ? (
+                  <ListSortHandle id={app.id} name={app.name} ids={pagedApplications.map(item => item.id)} disabled={sortDisabled} onStart={drag.startDrag} onMove={moveApplication} />
+                ) : (
+                  <span className="store-app-card-order" aria-label={`序号 ${applicationPositions.get(app.id)}`}>#{applicationPositions.get(app.id)}</span>
+                )}
+              </div>
+              <p className="store-app-card-desc" title={app.description}>{app.description}</p>
+              {applicationDetailNotes[app.id] && <small className="store-app-card-note">{applicationDetailNotes[app.id]}</small>}
+              <div className="store-app-card-footer">
+                <div className="store-row-actions">
+                  <ApplicationDetailsButton app={app} onOpen={setDetailsFor} />
+                  <PresentationButton pluginId={app.id} onOpen={setPresentationFor} />
+                  <button type="button" className="table-link" data-plugin-entry={app.id} aria-expanded={activePlugin?.id === app.id} onClick={() => openPlugin(app.id)}>管理</button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      )}
       {visibleCount === 0 && <div className="store-empty"><Package size={30} aria-hidden="true" /><h2>{source === "第三方应用" ? "暂无第三方应用" : "没有符合条件的应用"}</h2><p>{source === "官方应用" ? "尝试调整搜索词或切换应用分类。" : "当前先提供官方内置应用，后续上架的应用将在这里展示。"}</p><button type="button" className="secondary" onClick={() => { setSource("官方应用"); setCategory("全部"); setPlatformFilter("全部"); setKeyword(""); }}>查看全部官方应用</button></div>}
-      {visibleCount > 0 && <PaginationBar className="store-pagination" page={storePage} pageSize={storePageSize} total={visibleCount} onPageChange={setStorePage} onPageSizeChange={(size) => { setStorePageSize(size); setStorePage(1); }} />}
+      {visibleCount > 0 && <PaginationBar className="store-pagination" page={safeStorePage} pageSize={storePageSize} paginationPageSize={effectiveStorePageSize} total={visibleCount} onPageChange={setStorePage} onPageSizeChange={(size) => { setStorePageSize(size); setStorePage(1); }} />}
      </section>
     {activePlugin && activeDefinition && <SharedDialog key={activePlugin.id} sizeStorageKey={`plugin:${activePlugin.id}`} title={activePlugin.id === plugin.id ? "微信多开设置" : activeDefinition.name} size={activePlugin.presentation.size} className={`plugin-application-dialog plugin-modal-${activePlugin.presentation.size}`} onClose={closePlugin} footer={<button type="button" className="secondary" onClick={closePlugin}><ArrowLeft size={15} aria-hidden="true" />返回软件商店</button>}>{application}</SharedDialog>}
     {presentationFor && <PluginPresentationDialog targetId={presentationFor} applicationSettings={applicationSettings} shortcutReady={desktopShortcutReady} shortcutBusy={busy} onCreateShortcut={() => { const app = applicationCatalog.find(item => item.id === presentationFor); if (app) shortcutCreate(app); }} onClose={() => setPresentationFor(null)} />}

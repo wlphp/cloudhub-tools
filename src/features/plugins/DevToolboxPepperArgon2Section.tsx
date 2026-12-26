@@ -364,7 +364,7 @@ export function DevToolboxPepperArgon2Section({
             </div>
           </div>
 
-          <div style={{ padding: "12px", display: "flex", flexDirection: "column", gap: "10px", flex: 1 }}>
+          <div className="dev-toolbox-io-body">
             <div className="dev-toolbox-form-row">
               <div className="dev-toolbox-form-field">
                 <label htmlFor="pepper-gen-card">卡号 / 业务标识</label>
@@ -391,7 +391,7 @@ export function DevToolboxPepperArgon2Section({
             </div>
 
             <div className="dev-toolbox-form-field">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div className="dev-toolbox-field-head">
                 <label htmlFor="pepper-gen-mixed">HMAC-SHA256 中间值（$mixed）</label>
                 <button
                   type="button"
@@ -413,8 +413,8 @@ export function DevToolboxPepperArgon2Section({
               />
             </div>
 
-            <div className="dev-toolbox-form-field" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div className="dev-toolbox-form-field is-grow">
+              <div className="dev-toolbox-field-head">
                 <label htmlFor="pepper-gen-hash">Argon2id 最终哈希（$pwdHash）</label>
                 <button
                   type="button"
@@ -429,8 +429,7 @@ export function DevToolboxPepperArgon2Section({
               <textarea
                 id="pepper-gen-hash"
                 readOnly
-                className="dev-toolbox-textarea is-mono"
-                style={{ flex: 1, minHeight: 120 }}
+                className="dev-toolbox-textarea is-mono is-grow"
                 placeholder="$argon2id$v=19$m=...,t=...,p=...$..."
                 value={genHash}
               />
@@ -455,7 +454,7 @@ export function DevToolboxPepperArgon2Section({
             </div>
           </div>
 
-          <div style={{ padding: "12px", display: "flex", flexDirection: "column", gap: "10px", flex: 1 }}>
+          <div className="dev-toolbox-io-body">
             <div className="dev-toolbox-form-row">
               <div className="dev-toolbox-form-field">
                 <label htmlFor="pepper-verify-card">卡号 / 业务标识</label>
@@ -481,12 +480,11 @@ export function DevToolboxPepperArgon2Section({
               </div>
             </div>
 
-            <div className="dev-toolbox-form-field" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <div className="dev-toolbox-form-field is-grow">
               <label htmlFor="pepper-verify-hash">目标 Argon2id 哈希（$card['pwd_hash']）</label>
               <textarea
                 id="pepper-verify-hash"
-                className="dev-toolbox-textarea is-mono"
-                style={{ flex: 1, minHeight: 120 }}
+                className="dev-toolbox-textarea is-mono is-grow"
                 placeholder="粘贴 $argon2id$... 哈希字符串"
                 value={verifyHash}
                 onChange={(e) => setVerifyHash(e.target.value)}

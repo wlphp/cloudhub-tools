@@ -58,6 +58,12 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   touch-action: auto;
 }
 
+.mobile-pet-chat.pet-stage .pet-chat-card[data-page="chat"] > .pet-panel-titlebar,
+body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card[data-page="chat"] > .pet-panel-titlebar {
+  height: 58px;
+  min-height: 58px;
+}
+
 .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar .mobile-pet-title-stack {
   position: absolute;
   left: 50%;
@@ -71,6 +77,7 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   max-width: calc(100% - 224px);
   min-width: 0;
   gap: 3px;
+  padding-top: 2px;
   text-align: center;
   pointer-events: auto;
 }
@@ -84,7 +91,7 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   margin: 0;
   font-size: var(--mobile-fs-title);
   font-weight: 650;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .mobile-pet-chat .pet-panel-titlebar h1 > span {
@@ -95,7 +102,7 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
 
 .mobile-pet-chat .pet-chat-card[data-page="chat"] .pet-panel-titlebar h1 {
   font-size: 15px;
-  line-height: 1.15;
+  line-height: 1.25;
 }
 
 .mobile-pet-chat .mobile-pet-session-slot {
@@ -116,12 +123,12 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 0;
   width: auto;
   max-width: 100%;
   min-height: 20px;
   height: 20px;
-  padding: 0 7px 0 9px;
+  padding: 0 9px;
   border: 0;
   border-radius: 999px;
   background: var(--mobile-raised);
@@ -129,6 +136,7 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
   font-size: 11px;
   font-weight: 500;
   line-height: 1;
+  text-align: center;
 }
 
 .mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-trigger > span {
@@ -138,7 +146,7 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card > .pet-panel-titlebar
 }
 
 .mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-trigger > svg {
-  flex: none;
+  display: none;
 }
 
 .mobile-pet-chat .mobile-pet-session-slot .pet-chat-session-menu {

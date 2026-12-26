@@ -32,7 +32,8 @@ import { useSortableDrag } from "../shared/useSortableDrag";
 import { applyStoredOrder, moveStoredKeys, persistStoredOrder, readStoredOrder } from "./mobile-list-order";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MoreHorizontal, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, Shield, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Wallet, X } from "lucide-react";
+import { Activity, ArrowDownUp, ArrowLeft, BadgeCheck, CloudDownload, Crown, House, BellRing, Mail, MoreHorizontal, Store, UserRound, ScanLine, ArrowDownToLine, ArrowUpDown, ChevronDown, ChevronRight, Cloud, Database, File, FileText, Filter, Folder, Globe2, GripVertical, HardDrive, Plus, Power, RefreshCw, RotateCw, Search, Server, Shield, ShieldCheck, SunMoon, Trash2, Award, Terminal, Pencil, ExternalLink, Monitor, Upload, Sparkles, Settings, Star, Vibrate, Wallet, X } from "lucide-react";
+import { getMobileHapticsEnabled, MOBILE_HAPTICS_PREF_KEY, setMobileHapticsEnabled, triggerMobileHaptic } from "./mobileButtonFeedback";
 import type { Account, ApiLog, LocalAsset, ManagedHost, PanelConnection, PanelConnectionDraft, TransferAccount } from "../shared/types";
 import packageJson from "../../package.json";
 import { accountsClient, balancesClient, certificatesClient, domainsClient, logsClient, preferencesClient, remoteClient, resourcesClient, storageClient } from "../platform/clients";
@@ -328,6 +329,7 @@ export function MobileApp() {
     const productTabs: Record<string, MobileTab> = { ecs: "servers", swas: "servers", domain: "domains", oss: "storage", rds: "databases", redis: "redis", esa: "accounts" };
     const target = productTabs[type];
     if (!target) return;
+    if (target !== tab) preserveScrollOnTabChangeRef.current = true;
     setProductDialog({ account, type, previousAccountId: selectedAccountId, searches: { server: serverSearch, domain: domainSearch, resources: resourceSearch } });
     setSelectedAccountId(account.id);
     setSelectedDomain(null);
@@ -355,6 +357,7 @@ export function MobileApp() {
     setSelectedDatabase(null);
     setSelectedRedis(null);
     setNotice("");
+    if (tab !== "accounts") preserveScrollOnTabChangeRef.current = true;
     setTab("accounts");
   }
   const [accountSearch, setAccountSearch] = useState("");
@@ -466,15 +469,33 @@ export function MobileApp() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [tab]);
   const [startupAnimationEnabled, setStartupAnimationEnabled] = useState<boolean | null>(null);
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() => getMobileHapticsEnabled());
+  const [hapticsLoaded, setHapticsLoaded] = useState(false);
   useEffect(() => {
     let active = true;
-    void preferencesClient.list().then(preferences => { if (active) setStartupAnimationEnabled(preferences["cloudhub-startup-animation"] !== "0"); }).catch(() => { if (active) setStartupAnimationEnabled(true); });
+    void preferencesClient.list().then(preferences => {
+      if (!active) return;
+      setStartupAnimationEnabled(preferences["cloudhub-startup-animation"] !== "0");
+      const enabled = preferences[MOBILE_HAPTICS_PREF_KEY] !== "0";
+      setMobileHapticsEnabled(enabled);
+      setHapticsEnabled(enabled);
+      setHapticsLoaded(true);
+    }).catch(() => {
+      if (!active) return;
+      setStartupAnimationEnabled(true);
+      setHapticsLoaded(true);
+    });
     return () => { active = false; };
   }, []);
   useEffect(() => {
     if (startupAnimationEnabled === null) return;
     void preferencesClient.save("cloudhub-startup-animation", startupAnimationEnabled ? "1" : "0").catch(() => {});
   }, [startupAnimationEnabled]);
+  useEffect(() => {
+    setMobileHapticsEnabled(hapticsEnabled);
+    if (!hapticsLoaded) return;
+    void preferencesClient.save(MOBILE_HAPTICS_PREF_KEY, hapticsEnabled ? "1" : "0").catch(() => {});
+  }, [hapticsEnabled, hapticsLoaded]);
   useEffect(() => { const open = () => { settingsReturnToMenuRef.current = false; setStorePluginId("cloudhub.model-suppliers"); setTab("softwareStore"); }; window.addEventListener("cloudhub-ai-settings", open); return () => window.removeEventListener("cloudhub-ai-settings", open); }, []);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -519,9 +540,17 @@ export function MobileApp() {
   const [importingAccounts, setImportingAccounts] = useState(false);
   const accountImportInput = useRef<HTMLInputElement>(null);
   const mobileContentRef = useRef<HTMLElement>(null);
-  useLayoutEffect(() => { if (mobileContentRef.current) mobileContentRef.current.scrollTop = 0; }, [tab]);
+  const preserveScrollOnTabChangeRef = useRef(false);
+  useLayoutEffect(() => {
+    if (preserveScrollOnTabChangeRef.current) {
+      preserveScrollOnTabChangeRef.current = false;
+      return;
+    }
+    if (mobileContentRef.current) mobileContentRef.current.scrollTop = 0;
+  }, [tab]);
   const pullRefreshActionRef = useRef<(() => Promise<void>) | null>(null);
   const monitorRefreshRef = useRef<(() => Promise<void>) | null>(null);
+  const storeRefreshRef = useRef<(() => Promise<void>) | null>(null);
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [proxyPool, setProxyPool] = useState<PoolStatus | null>(null);
   useEffect(() => {
@@ -1634,6 +1663,7 @@ export function MobileApp() {
     ? null
     : tab === "home" ? async () => { await Promise.all([refreshAccounts(), refreshMobileAssets(), monitorRefreshRef.current?.()]); }
       : tab === "monitorAlerts" ? monitorRefreshRef.current
+      : tab === "softwareStore" ? async () => { await Promise.all([storeRefreshRef.current?.(), refreshAccounts(), refreshMobileAssets()]); }
       : tab === "more" ? async () => { await Promise.all([refreshMobileAssets(), refreshServers(), refreshManagedHosts(), refreshPanelConnections()]); }
       : tab === "accounts" ? refreshAccounts
       : tab === "assets" || tab === "favorites" ? refreshMobileAssets
@@ -2398,7 +2428,7 @@ export function MobileApp() {
             const statusInfo = serverStatusInfo(server.payload);
             const power = serverPowerState(server.payload);
             const expiry = serverExpiryLabel(server.payload, owner?.cloud_type, server.resource_type);
-            const unavailable = busy || syncing || activeAction !== null;
+            const powerUnavailable = busy || activeAction !== null;
             const lightServer = server.resource_type === "swas";
             const canPower = lightServer
               ? ["aliyun", "tencent", "jdcloud"].includes(owner?.cloud_type ?? "")
@@ -2414,12 +2444,12 @@ export function MobileApp() {
               <div className="mobile-server-featured-main">{serverListDrag && <ListSortHandle id={assetFavoriteKey(server)} name={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])} ids={pagedVisibleServers.map(assetFavoriteKey)} disabled={false} onStart={assetSubRowDrag.startDrag} onMove={moveAssetSubRow} />}<span className="mobile-provider-avatar" data-provider={owner?.cloud_type ?? "other"}>{<MobileProviderMark cloudType={owner?.cloud_type ?? "other"} />}</span><div className="mobile-server-featured-copy"><div className="mobile-server-featured-title"><strong title={payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}>{payloadText(server.payload, ["instanceName", "InstanceName", "name", "Name", "serverName"])}</strong></div><p className="mobile-server-featured-meta">{owner && <span className="mobile-server-provider">{cloudProvider(owner.cloud_type).label}</span>}<span>{owner?.account_name ?? "未知账号"} · {server.region_id || "地域未知"}</span></p></div><span className={`${serverStatusClass(server.payload)} mobile-server-status-pill`}><i aria-hidden="true" />{statusInfo.label}</span></div>
               {expiry && <p className="mobile-server-expiry">到期时间：{expiry}</p>}
 <details className="mobile-server-options"><summary>详情与操作</summary><div className="mobile-server-metadata"><span>{payloadText(server.payload, ["instanceId", "InstanceId", "id", "Id"])} · {lightServer ? "轻量服务器" : "云服务器"} · 缓存于 {fetchedAtLabel(server.fetched_at)}</span></div><MobileServerDetails server={server} cloudType={owner?.cloud_type} />{owner && <div className="mobile-server-actions mobile-server-cloud-actions">
-  <button type="button" disabled={unavailable} onClick={() => { const linkedHost = managedHosts.find(host => host.source_account_id === server.account_id && host.source_asset_key === server.asset_key); if (linkedHost) void connectManagedHost(linkedHost); else { setTab("ssh"); setNotice("没有找到已关联此服务器的 SSH 主机；可在 SSH 终端添加并保存连接信息后使用一键登录。"); } }}><Terminal size={14} />SSH 登录</button>
-  {canSecurity && <button type="button" disabled={unavailable} onClick={() => setServerSecurityTarget(server)}><ShieldCheck size={14} />{lightServer ? "防火墙" : "安全组"}</button>}
-  {canPower && power === "stopped" && <button type="button" disabled={unavailable} onClick={() => setServerActionConfirmation({ server, action: "start" })}><Power size={14} />启动</button>}
-  {canPower && power === "running" && <><button type="button" disabled={unavailable} onClick={() => setServerActionConfirmation({ server, action: "reboot", forceStop: false })}><RotateCw size={14} />重启</button>{canForceReboot && <button type="button" disabled={unavailable} onClick={() => setServerActionConfirmation({ server, action: "reboot", forceStop: true })}><RotateCw size={14} />强制重启</button>}<button type="button" disabled={unavailable} onClick={() => setServerActionConfirmation({ server, action: "stop" })}><Power size={14} />关机</button></>}
-  <button type="button" disabled={unavailable} onClick={() => void refreshServers(undefined, true)}><RefreshCw size={14} />刷新状态</button>
-  <button type="button" title="API 操作记录" aria-label="查看 API 操作记录" disabled={unavailable} onClick={() => setServerLogsTarget(server)}><FileText size={14} />API记录</button>
+  <button type="button" onClick={() => { const linkedHost = managedHosts.find(host => host.source_account_id === server.account_id && host.source_asset_key === server.asset_key); if (linkedHost) void connectManagedHost(linkedHost); else { setTab("ssh"); setNotice("没有找到已关联此服务器的 SSH 主机；可在 SSH 终端添加并保存连接信息后使用一键登录。"); } }}><Terminal size={14} />SSH 登录</button>
+  {canSecurity && <button type="button" onClick={() => setServerSecurityTarget(server)}><ShieldCheck size={14} />{lightServer ? "防火墙" : "安全组"}</button>}
+  {canPower && power === "stopped" && <button type="button" disabled={powerUnavailable} onClick={() => setServerActionConfirmation({ server, action: "start" })}><Power size={14} />启动</button>}
+  {canPower && power === "running" && <><button type="button" disabled={powerUnavailable} onClick={() => setServerActionConfirmation({ server, action: "reboot", forceStop: false })}><RotateCw size={14} />重启</button>{canForceReboot && <button type="button" disabled={powerUnavailable} onClick={() => setServerActionConfirmation({ server, action: "reboot", forceStop: true })}><RotateCw size={14} />强制重启</button>}<button type="button" disabled={powerUnavailable} onClick={() => setServerActionConfirmation({ server, action: "stop" })}><Power size={14} />关机</button></>}
+  <button type="button" disabled={loading} onClick={() => void refreshServers(undefined, true)}><RefreshCw size={14} />刷新状态</button>
+  <button type="button" title="API 操作记录" aria-label="查看 API 操作记录" onClick={() => setServerLogsTarget(server)}><FileText size={14} />API记录</button>
   {canPower && power === "pending" && !statusInfo.isInactive && <span role="status">状态待确认，请刷新</span>}
   {busy && <span role="status">提交中…</span>}
 </div>}</details>
@@ -2441,7 +2471,7 @@ export function MobileApp() {
           </>}
           {accounts.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>先添加云账号</strong><button type="button" className="mobile-primary" onClick={() => setTab("accounts")}>查看账号</button></div> : selectedDomain ? <>
             <div className="mobile-domain-heading"><div><h2 className="mobile-domain-name">{payloadText(selectedDomain.payload, ["DomainName", "domain", "domainName", "name"])}</h2><small>{selectedDomainAccount?.account_name ?? "未知账号"}</small></div>{selectedDomainAccount?.cloud_type === "aliyun" && <button className="mobile-primary" type="button" onClick={() => openDnsEditor(null)}><Plus size={16} />新增记录</button>}</div>
-            {loading && dnsRecords.length === 0 ? <div className="mobile-empty">正在读取 DNS 记录…</div> : dnsRecords.length === 0 ? <div className="mobile-empty"><strong>暂无 DNS 记录</strong></div> : <div className="mobile-domain-list">{dnsRecords.map((row, index) => <article className="mobile-domain-card" key={String(row.RecordId ?? index)}><div className="mobile-server-heading"><span className="mobile-domain-type">{String(row.Type ?? "DNS")}</span><strong>{String(row.RR ?? "@")}</strong></div><p>{String(row.Value ?? "—")}</p><div className="mobile-server-meta"><span>TTL {String(row.TTL ?? "—")}</span><span>{String(row.Status ?? "未知")}</span></div>{selectedDomainAccount?.cloud_type === "aliyun" && <div className="mobile-server-actions"><button type="button" onClick={() => openDnsEditor(row)}>编辑</button><button type="button" onClick={() => void changeDnsRecord(row, "toggle")}>{String(row.Status).toUpperCase() === "ENABLE" ? "暂停" : "启用"}</button><button type="button" aria-label={`删除 ${String(row.RR ?? "")} 记录`} onClick={() => void changeDnsRecord(row, "delete")}><Trash2 size={15} />删除</button></div>}</article>)}</div>}
+            {loading && dnsRecords.length === 0 ? <div className="mobile-empty">正在读取 DNS 记录…</div> : dnsRecords.length === 0 ? <div className="mobile-empty"><strong>暂无 DNS 记录</strong></div> : <div className="mobile-domain-list mobile-dns-record-list">{dnsRecords.map((row, index) => { const enabled = String(row.Status ?? "").toUpperCase() === "ENABLE"; const statusText = String(row.Status ?? "未知"); return <article className="mobile-domain-card mobile-dns-record-card" key={String(row.RecordId ?? index)}><div className="mobile-dns-record-top"><div className="mobile-server-heading"><span className="mobile-domain-type">{String(row.Type ?? "DNS")}</span><strong>{String(row.RR ?? "@")}</strong></div><div className="mobile-dns-record-badges"><span>TTL {String(row.TTL ?? "—")}</span><span className={`mobile-dns-record-status${enabled ? " is-enabled" : ""}`}>{statusText}</span></div></div><p className="mobile-dns-record-value">{String(row.Value ?? "—")}</p>{selectedDomainAccount?.cloud_type === "aliyun" && <div className="mobile-server-actions"><button type="button" onClick={() => openDnsEditor(row)}>编辑</button><button type="button" onClick={() => void changeDnsRecord(row, "toggle")}>{enabled ? "暂停" : "启用"}</button><button type="button" className="is-danger" aria-label={`删除 ${String(row.RR ?? "")} 记录`} onClick={() => void changeDnsRecord(row, "delete")}><Trash2 size={13} />删除</button></div>}</article>; })}</div>}
           </> : loading && domains.length === 0 ? <div className="mobile-empty" role="status"><Activity className="mobile-spin" /><strong>正在读取本机域名缓存</strong></div> : filteredDomains.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>{domainSearch || assetAccountFilterIds !== null ? "没有匹配的域名" : domains.length ? "该账号下暂无缓存的域名" : "暂无缓存的域名"}</strong><span>{domainSearch || assetAccountFilterIds !== null ? "试试其他关键词或清除筛选条件。" : "点击“拉取云端”汇总已接入账号的域名。"}</span>{(domainSearch || assetAccountFilterIds !== null) && <button className="mobile-primary" type="button" onClick={() => { setDomainSearch(""); setAssetAccountFilterIds(null); }}>清除筛选</button>}</div> : <div className={`mobile-domain-list mobile-domain-resource-list mobile-asset-sub-list${domainListDrag ? " is-sorting" : ""}`}>{pagedDomains.map((domain) => renderStructuredResourceCard({ asset: domain, ids: pagedDomains.map(assetFavoriteKey), sorting: domainListDrag, title: payloadText(domain.payload, ["DomainName", "domain", "domainName", "name"]), spec1Label: "所属账号", spec2Label: "解析记录", spec2Value: domainRecordCountLabel(domain.payload).replace(/^解析记录[：\s]*/, ""), ctaLabel: "管理解析", onOpen: () => void loadDns(domain) }))}</div>}{!selectedDomain && filteredDomains.length > 0 && <PaginationBar className="store-pagination" page={safeDomainPage} pageSize={resourceListPageSize} total={filteredDomains.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
         </> : tab === "storage" ? <>
           {!selectedBucket && resourcePageOverview}
@@ -2566,6 +2596,7 @@ export function MobileApp() {
           <div className="mobile-page-title"><div><p>通用</p><h1>通用设置</h1></div></div>
           <div className="mobile-domain-list mobile-more-list mobile-general-settings">
             <div className="mobile-account-card mobile-startup-switch"><span className="mobile-provider-avatar"><Sparkles size={20} aria-hidden="true" /></span><span className="mobile-account-copy"><strong>启用开机动画</strong><small>下次启动时先播放动画，再进入主界面</small></span><input type="checkbox" aria-label="启用开机动画" checked={startupAnimationEnabled ?? true} disabled={startupAnimationEnabled === null} onChange={event => setStartupAnimationEnabled(event.target.checked)} /></div>
+            <div className="mobile-account-card mobile-startup-switch"><span className="mobile-provider-avatar"><Vibrate size={20} aria-hidden="true" /></span><span className="mobile-account-copy"><strong>点击触感</strong><small>点击按钮与菜单时提供轻震动反馈</small></span><input type="checkbox" aria-label="点击触感" checked={hapticsEnabled} onChange={event => { const next = event.target.checked; setHapticsEnabled(next); setMobileHapticsEnabled(next); if (next) triggerMobileHaptic("medium", true); }} /></div>
             <div className="mobile-account-card mobile-theme-card"><span className="mobile-provider-avatar"><SunMoon size={20} /></span><span className="mobile-account-copy"><strong>外观主题</strong><small>切换深色或浅色界面</small></span><div className="mobile-theme-toggle" role="radiogroup" aria-label="外观主题"><button type="button" role="radio" aria-checked={uiTheme === "dark"} className={uiTheme === "dark" ? "active" : ""} onClick={() => setUiTheme("dark")}>深色</button><button type="button" role="radio" aria-checked={uiTheme === "light"} className={uiTheme === "light" ? "active" : ""} onClick={() => setUiTheme("light")}>浅色</button></div></div>
           </div>
         </> : tab === "operationLogs" ? <>
@@ -2735,7 +2766,7 @@ export function MobileApp() {
         <MobilePullRefresh containerRef={mobileContentRef} actionRef={pullRefreshActionRef} scopeKey={`${tab}:${selectedAccountId}:${selectedDomain?.asset_key ?? ""}:${selectedBucket?.asset_key ?? ""}:${objectPrefix}:${selectedDatabase?.asset_key ?? ""}:${selectedRedis?.asset_key ?? ""}`} disabled={!!productDialog || tab === "settingsMenu"} onError={setNotice}>
 
         {mobileUpdate.info?.available && tab !== "about" && tab !== "settingsMenu" && <button type="button" className="mobile-update-banner" onClick={() => setTab("about")}><ArrowDownToLine size={15} aria-hidden="true" />发现新版 v{mobileUpdate.info.version} · 查看更新</button>}
-        {initialPageLoading && !productDialog ? <MobileLoadingSkeleton variant={initialSkeletonVariant} label={tab === "home" ? "正在准备首页数据" : "正在加载页面内容"} /> : tab === "home" ? <MobileHomePage assetError={mobileAssetsError} accounts={accounts} assets={mobileAssetRows} search={homeSearch} favoriteCount={mobileAssetRows.filter(asset => mobileFavoriteKeys.includes(assetFavoriteKey(asset))).length} panelCount={panelConnections.length} sshCount={managedHosts.length} applicationSettings={applicationSettings} onActiveAlertCount={setMobileActiveAlertCount} onNavigate={setTab} onOpenSoftware={openHomeApplication} refreshRef={monitorRefreshRef} /> : tab === "monitorAlerts" ? <MobileMonitorAlertsPage onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} accounts={accounts} onActiveCount={setMobileActiveAlertCount} refreshRef={monitorRefreshRef} cachedAssets={mobileAssetRows} /> : tab === "softwareStore" ? <OfficialPluginsPage mobile key={storePluginId ?? "catalog"} initialPluginId={storePluginId ?? undefined} forceInitialPageMode={!!storePluginId} applicationSettings={applicationSettings} accounts={accounts} localAssets={mobileAssetRows} onStatus={setNotice} onConfirm={message => confirm({ message })} refreshActionRef={pullRefreshActionRef} onOpenSection={openApplicationSection} onOpenPlugin={() => setNotice("")} onReturnCatalog={() => { setStorePluginId(null); setTab("softwareStore"); }} /> : productDialog || tab === "accounts" ? accountPage : resourcePage}
+        {initialPageLoading && !productDialog ? <MobileLoadingSkeleton variant={initialSkeletonVariant} label={tab === "home" ? "正在准备首页数据" : "正在加载页面内容"} /> : tab === "home" ? <MobileHomePage assetError={mobileAssetsError} accounts={accounts} assets={mobileAssetRows} search={homeSearch} favoriteCount={mobileAssetRows.filter(asset => mobileFavoriteKeys.includes(assetFavoriteKey(asset))).length} panelCount={panelConnections.length} sshCount={managedHosts.length} applicationSettings={applicationSettings} onActiveAlertCount={setMobileActiveAlertCount} onNavigate={setTab} onOpenSoftware={openHomeApplication} refreshRef={monitorRefreshRef} /> : tab === "monitorAlerts" ? <MobileMonitorAlertsPage onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} accounts={accounts} onActiveCount={setMobileActiveAlertCount} refreshRef={monitorRefreshRef} cachedAssets={mobileAssetRows} /> : tab === "softwareStore" ? <OfficialPluginsPage mobile key={storePluginId ?? "catalog"} initialPluginId={storePluginId ?? undefined} forceInitialPageMode={!!storePluginId} applicationSettings={applicationSettings} accounts={accounts} localAssets={mobileAssetRows} onStatus={setNotice} onConfirm={message => confirm({ message })} refreshActionRef={storeRefreshRef} onOpenSection={openApplicationSection} onOpenPlugin={() => setNotice("")} onReturnCatalog={() => { setStorePluginId(null); setTab("softwareStore"); }} /> : productDialog || tab === "accounts" ? accountPage : resourcePage}
         </MobilePullRefresh>
       </section>}
 

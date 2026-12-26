@@ -88,8 +88,8 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog .
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions {
   position: absolute;
-  top: 44px;
-  right: 14px;
+  top: 12px;
+  right: -12px;
   left: auto;
   z-index: 5;
   margin: 0;
@@ -100,35 +100,35 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-me
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px !important;
-  min-width: 30px !important;
-  height: 30px !important;
-  min-height: 30px !important;
+  width: 36px !important;
+  min-width: 36px !important;
+  height: 36px !important;
+  min-height: 36px !important;
   padding: 0 !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid #ffffff38 !important;
   border-radius: 50% !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: rgba(255, 255, 255, 0.78) !important;
+  background: #191722c9 !important;
+  color: #fff !important;
   box-shadow: none !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close:hover {
-  border-color: rgba(255, 255, 255, 0.28) !important;
-  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.42) !important;
+  background: rgba(25, 23, 34, 0.9) !important;
   color: #fff !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close:active {
-  background: rgba(255, 255, 255, 0.22) !important;
+  background: rgba(25, 23, 34, 0.96) !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog .dialog-header-actions > button.close svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex: none;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-member-identity-dialog > .modal-body {
@@ -407,6 +407,13 @@ body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm
 body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop, .shared-context-menu) :is(button, [role="button"], summary)[data-mobile-surface-tap="true"] {
   animation: mobile-surface-tap-flash 220ms cubic-bezier(.22, .8, .3, 1);
 }
+/* 产品详情行的按钮使用 ::after 撑满整行热区；对其自身施加 transform/filter 会让按钮成为新的包含块，
+   导致按下的瞬间热区缩回文字宽度、抬手时落在按钮外而无法触发 click。 */
+body:has(.mobile-shell) .mobile-account-product-details dt button:is(:active, [data-mobile-pressing="true"], [data-mobile-tap="true"], [data-mobile-surface-tap="true"]) {
+  transform: none !important;
+  filter: none !important;
+  animation: none !important;
+}
 body:has(.mobile-shell) :is(.mobile-shell, .shared-dialog-backdrop, .app-confirm-backdrop) button:is([data-mobile-saving="true"], [aria-busy="true"]) {
   animation: mobile-btn-saving-pulse 1.15s ease-in-out infinite;
 }
@@ -436,6 +443,8 @@ body:has(.mobile-shell) .shared-dialog-backdrop .dialog-field {
   line-height: 1.45;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog label:has(> input[type="checkbox"]) { flex-direction: row; align-items: flex-start; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog label.auth-pin-toggle { align-items: center; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog label.auth-pin-toggle > input[type="checkbox"] { margin: 0; }
 /* Search labels contain an inset icon rather than a stacked field caption. */
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(label.cloud-sync-history-search, label.cloud-backup-search) {
   display: block;
@@ -601,4 +610,274 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-reboot-mode-switch > but
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-reboot-mode-switch > button:focus-visible {
   outline: 2px solid var(--mobile-focus);
   outline-offset: 1px;
+}
+
+/* 移动端 Cloudflare 资产管理与 DNS 弹窗适配 */
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body > .security-tip {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body > .security-tip a {
+  margin-left: 4px;
+  color: var(--mobile-accent);
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body > details {
+  margin: 0 0 10px;
+  padding: 8px 11px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-surface);
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body > details > summary {
+  cursor: pointer;
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body > details > p {
+  margin: 7px 0 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .favorite-type-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 2px 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .favorite-type-tabs::-webkit-scrollbar {
+  display: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .favorite-type-tabs > button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .favorite-type-tabs > button.active {
+  border-color: var(--mobile-accent-border);
+  background: var(--mobile-accent-soft);
+  color: var(--mobile-accent-strong);
+  font-weight: 600;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > label.cloudflare-search {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  margin: 0;
+  padding: 0 11px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 10px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > label.cloudflare-search:focus-within {
+  border-color: var(--mobile-accent);
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > label.cloudflare-search > svg {
+  flex: 0 0 auto;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > label.cloudflare-search > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--mobile-text);
+  font-size: 13px;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > button {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > button.secondary {
+  border-color: var(--mobile-border);
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-list-toolbar > button.primary {
+  border-color: var(--dialog-primary);
+  background: var(--dialog-primary);
+  color: #fff;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .cloudflare-record-count {
+  font-size: 12px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap {
+  width: 100%;
+  overflow: visible;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap table,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap tbody {
+  display: block;
+  width: 100%;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap thead {
+  display: none;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap tbody {
+  display: grid;
+  gap: 8px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 11px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--mobile-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:nth-child(1) {
+  grid-column: 1;
+  color: var(--mobile-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:nth-child(2) {
+  grid-column: 1 / -1;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:nth-child(2) code {
+  display: block;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:nth-child(3) {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  justify-self: end;
+  padding: 2px 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:nth-child(4),
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:nth-child(5):not(:last-child) {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .resource-table-wrap td:last-child {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--mobile-border) 75%, transparent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-action-buttons > button.table-action {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 31px;
+  min-height: 31px;
+  padding: 0 10px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 8px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .asset-action-buttons > button.table-action.danger {
+  border-color: color-mix(in srgb, var(--mobile-danger) 30%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-danger) 8%, var(--mobile-surface));
+  color: var(--mobile-danger);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .detail-empty {
+  margin: 12px 0 4px;
+  padding: 18px 12px;
+  border: 1px dashed var(--mobile-border);
+  border-radius: 10px;
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > span {
+  flex: 1 1 140px;
+  min-width: 0;
+  align-self: center;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }

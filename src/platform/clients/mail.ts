@@ -1,5 +1,7 @@
-import { runningInTauri } from "../api";
+import { runningInTauri, runningOnPhone } from "../api";
 import { nativeOnly } from "./base";
+
+const useNativeMail = runningInTauri && !runningOnPhone;
 
 export type MailAccount = { id: string; name: string; email: string; username: string; imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; smtpSecurity: "tls" | "starttls" };
 export type MailSummary = { uid: number; subject: string; from: string; date: string; unread: boolean; size: number };
@@ -8,7 +10,7 @@ export type MailMessage = { subject: string; from: string; to: string; date: str
 export type MailDraft = { to: string; subject: string; body: string; attachments: { name: string; data: string }[] };
 export type MailTransferPreview = { token: string; accounts: Array<{ index: number; name: string; email: string; username: string }> };
 
-// 浏览器调试专用隔离内存数据（不连接真实邮箱、不保存真实授权码）
+// 浏览器与手机端预览专用隔离内存数据（不连接真实邮箱、不保存真实授权码）
 let previewMailAccounts: MailAccount[] = [
   {
     id: "preview-mail-1",
@@ -49,11 +51,11 @@ const previewMessages: Array<MailSummary & { body: string; to: string; folder: s
 
 export const mailClient = {
   accounts: async (): Promise<MailAccount[]> =>
-    runningInTauri ? nativeOnly<MailAccount[]>("mail_accounts") : [...previewMailAccounts],
+    useNativeMail ? nativeOnly<MailAccount[]>("mail_accounts") : [...previewMailAccounts],
   reveal: async (id: string): Promise<string> =>
-    runningInTauri ? nativeOnly<string>("mail_reveal_secret", { id }) : "(本地调试占位，不保存真实授权码)",
+    useNativeMail ? nativeOnly<string>("mail_reveal_secret", { id }) : "(本地调试占位，不保存真实授权码)",
   save: async (input: MailAccount & { password: string }): Promise<MailAccount> => {
-    if (runningInTauri) return nativeOnly<MailAccount>("mail_save", { input });
+    if (useNativeMail) return nativeOnly<MailAccount>("mail_save", { input });
     const next: MailAccount = {
       id: input.id || `preview-mail-${Date.now()}`,
       name: input.name,
@@ -69,31 +71,31 @@ export const mailClient = {
     return next;
   },
   remove: async (id: string): Promise<void> => {
-    if (runningInTauri) return nativeOnly<void>("mail_remove", { id });
+    if (useNativeMail) return nativeOnly<void>("mail_remove", { id });
     previewMailAccounts = previewMailAccounts.filter(item => item.id !== id);
   },
   test: async (id: string): Promise<{ imap: boolean; smtp: boolean; imapError?: string | null; smtpError?: string | null }> => {
-    if (runningInTauri) return nativeOnly("mail_test", { id });
+    if (useNativeMail) return nativeOnly("mail_test", { id });
     return { imap: true, smtp: true, imapError: null, smtpError: null };
   },
   folders: async (id: string): Promise<string[]> =>
-    runningInTauri ? nativeOnly<string[]>("mail_folders", { id }) : ["INBOX", "Sent", "Drafts"],
+    useNativeMail ? nativeOnly<string[]>("mail_folders", { id }) : ["INBOX", "Sent", "Drafts"],
   list: async (id: string, folder: string): Promise<MailListing> => {
-    if (runningInTauri) return nativeOnly<MailListing>("mail_list", { id, folder });
+    if (useNativeMail) return nativeOnly<MailListing>("mail_list", { id, folder });
     const items = previewMessages.filter(item => item.folder === folder).map(({ uid, subject, from, date, unread, size }) => ({ uid, subject, from, date, unread, size }));
     return { validity: 1, total: items.length, messages: items };
   },
   read: async (id: string, folder: string, validity: number, uid: number): Promise<MailMessage> => {
-    if (runningInTauri) return nativeOnly<MailMessage>("mail_read", { id, folder, validity, uid });
+    if (useNativeMail) return nativeOnly<MailMessage>("mail_read", { id, folder, validity, uid });
     const hit = previewMessages.find(item => item.uid === uid);
     if (!hit) throw new Error("未找到示例邮件");
     hit.unread = false;
     return { subject: hit.subject, from: hit.from, to: hit.to, date: hit.date, body: hit.body, attachments: [] };
   },
   attachment: async (id: string, folder: string, validity: number, uid: number, index: number): Promise<boolean> =>
-    runningInTauri ? nativeOnly<boolean>("mail_attachment", { id, folder, validity, uid, index }) : false,
+    useNativeMail ? nativeOnly<boolean>("mail_attachment", { id, folder, validity, uid, index }) : false,
   send: async (id: string, draft: MailDraft): Promise<void> => {
-    if (runningInTauri) return nativeOnly<void>("mail_send", { id, draft });
+    if (useNativeMail) return nativeOnly<void>("mail_send", { id, draft });
     previewMessages.unshift({
       uid: Date.now(),
       folder: "Sent",
@@ -107,9 +109,9 @@ export const mailClient = {
     });
   },
   prepareImport: async (): Promise<MailTransferPreview | null> =>
-    runningInTauri ? nativeOnly<MailTransferPreview | null>("mail_prepare_import") : null,
+    useNativeMail ? nativeOnly<MailTransferPreview | null>("mail_prepare_import") : null,
   importSelected: async (token: string, indices: number[]): Promise<{ imported: number; skipped: number }> =>
-    runningInTauri ? nativeOnly<{ imported: number; skipped: number }>("mail_import_selected", { token, indices }) : { imported: 0, skipped: 0 },
+    useNativeMail ? nativeOnly<{ imported: number; skipped: number }>("mail_import_selected", { token, indices }) : { imported: 0, skipped: 0 },
   exportSelected: async (ids: string[], acknowledgePlain: boolean): Promise<boolean> =>
-    runningInTauri ? nativeOnly<boolean>("mail_export_selected", { ids, acknowledgePlain }) : false,
+    useNativeMail ? nativeOnly<boolean>("mail_export_selected", { ids, acknowledgePlain }) : false,
 };

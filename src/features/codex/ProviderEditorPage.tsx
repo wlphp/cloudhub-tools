@@ -1,7 +1,7 @@
 import { useDialogDocument } from "../../shared/DialogDocument";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Download, Eye, EyeOff, LoaderCircle, Plus, Save, Settings, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronRight, Copy, Download, Eye, EyeOff, FileCode2, LoaderCircle, Plus, Save, Settings, ShieldCheck, Trash2 } from "lucide-react";
 import { OverviewDialog } from "./OverviewDialogs";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { codexClient } from "../../platform/clients/codex";
@@ -36,6 +36,7 @@ export function ProviderEditorPage({ value, busy, fetchingModels, catalogMessage
   const initial = useRef(JSON.stringify(value));
   const editor = useRef<HTMLElement>(null);
   const formId = useId();
+  const baseUrlId = useId();
   const alive = useRef(true);
   const reading = useRef(false);
   const modelListId = useId();
@@ -52,6 +53,7 @@ export function ProviderEditorPage({ value, busy, fetchingModels, catalogMessage
   const effectiveSettings = { contextWindow: firstKey?.settings?.contextWindow ?? value.settings?.contextWindow, compactLimit: firstKey?.settings?.compactLimit ?? value.settings?.compactLimit };
   const model = [firstKey?.settings?.defaultModel, input.settings?.defaultModel].find(item => item && firstModels.includes(item)) || firstModels[0] || "";
   const converted = value.wireApi === "chat_completions";
+  const hasMoreSettings = !!(value.settings?.contextWindow || value.settings?.compactLimit || value.note.trim());
   let previewUrl = "<填写供应商 API 地址>";
   let insecureRemote = false;
   try {
@@ -118,29 +120,76 @@ export function ProviderEditorPage({ value, busy, fetchingModels, catalogMessage
           <div className="codex-provider-editor-fields">
             <label>名称<input aria-label="名称" maxLength={100} required disabled={busy} value={value.name} onChange={event => onChange({ ...value, name: event.target.value })} /></label>
             <label>接入模式<select aria-label="接入模式" disabled={busy} value={value.wireApi} onChange={event => onChange({ ...value, wireApi: event.target.value as ProviderInput["wireApi"] })}><option value="responses">API Key · Responses API</option><option value="chat_completions">API Key · Chat Completions</option><option value="official" disabled>官方登录（在账号总览中管理）</option></select></label>
-            <label>配置模型<input aria-label="配置模型" list={modelListId} maxLength={160} pattern="[-a-zA-Z0-9._/:]+" placeholder="填写模型 ID，或从下方模型列表选择" disabled={busy} value={value.settings?.defaultModel ?? ""} onChange={event => onChange({ ...value, settings: { ...value.settings, defaultModel: event.target.value } })} /><small>默认启动 Codex 时使用的模型名；未在目录中的模型会加入第一个密钥。</small><datalist id={modelListId}>{catalog.map(item => <option key={item} value={item} />)}</datalist></label>
-            <div className="codex-provider-target"><span>Codex 目标</span><div><ShieldCheck size={17} />已启用 Codex</div><small>此配置用于 Codex；切换目标在启动预览中选择。</small></div>
-            <div className="codex-provider-copy-field"><label>API 地址<input aria-label="API 地址" type="url" required placeholder="https://api.example.com/v1" maxLength={2048} disabled={busy} value={value.baseUrl} onChange={event => onChange({ ...value, baseUrl: event.target.value.trim() })} />{insecureRemote && <small>该地址使用明文 HTTP，密钥会在网络中以未加密形式发送，请确认上游可信。</small>}</label><button type="button" title="复制 API 地址" aria-label="复制 API 地址" disabled={!value.baseUrl} onClick={() => void navigator.clipboard.writeText(value.baseUrl).catch(() => undefined)}><Copy size={14} /></button></div>
-            <div className="codex-provider-mode-note"><span>{value.wireApi === "responses" ? "Responses API" : "Chat Completions"}</span><small>{value.wireApi === "responses" ? "使用 API Key 连接供应商。" : "通过本地代理转换为 Codex 使用的 Responses 协议。"}</small></div>
+            <div className="codex-provider-copy-field"><label htmlFor={baseUrlId}>API 地址</label><div className="codex-provider-copy-row"><input id={baseUrlId} aria-label="API 地址" type="url" required placeholder="https://api.example.com/v1" maxLength={2048} disabled={busy} value={value.baseUrl} onChange={event => onChange({ ...value, baseUrl: event.target.value.trim() })} /><button type="button" title="复制 API 地址" aria-label="复制 API 地址" disabled={!value.baseUrl} onClick={() => void navigator.clipboard.writeText(value.baseUrl).catch(() => undefined)}><Copy size={14} /></button></div>{insecureRemote && <small className="codex-provider-http-warn">明文 HTTP，密钥未加密传输，请确认上游可信</small>}</div>
+            <label title="默认启动 Codex 时使用的模型名；未在目录中的模型会加入第一个密钥。">配置模型<input aria-label="配置模型" list={modelListId} maxLength={160} pattern="[-a-zA-Z0-9._/:]+" placeholder="填写或选择默认模型 ID" disabled={busy} value={value.settings?.defaultModel ?? ""} onChange={event => onChange({ ...value, settings: { ...value.settings, defaultModel: event.target.value } })} /><datalist id={modelListId}>{catalog.map(item => <option key={item} value={item} />)}</datalist></label>
           </div>
-          <details className="codex-provider-more"><summary><Settings size={14} />更多选项</summary><div className="codex-provider-editor-fields"><ContextSettings settings={value.settings ?? {}} disabled={busy} onChange={settings => onChange({ ...value, settings })} /><label className="codex-provider-wide">备注<textarea rows={2} maxLength={2000} disabled={busy} value={value.note} onChange={event => onChange({ ...value, note: event.target.value })} /></label></div></details>
-          <div className="codex-provider-key-heading"><strong>API Key</strong><button type="button" disabled={busy || value.keys.length >= 50} onClick={() => onKeysChange([...value.keys, { id: null, name: `密钥 ${value.keys.length + 1}`, secret: "", settings: { models: [], modelsScoped: true } }])}><Plus size={14} />添加密钥</button></div>
+          <div className="codex-provider-key-heading">
+            <div className="codex-provider-key-title">
+              <strong>API Key</strong>
+              <span>{value.keys.length} 个</span>
+            </div>
+            <button type="button" disabled={busy || value.keys.length >= 50} onClick={() => onKeysChange([...value.keys, { id: null, name: `密钥 ${value.keys.length + 1}`, secret: "", settings: { models: [], modelsScoped: true } }])}><Plus size={13} />添加密钥</button>
+          </div>
           {value.keys.map((key, index) => <div className="codex-provider-key-group" key={key.id ?? index}><div className="codex-provider-key-row">
             <label>密钥名称<input required maxLength={100} disabled={busy} value={key.name} onChange={event => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, name: event.target.value } : item))} /></label>
             <ProviderSecretField disabled={busy} hasSavedValue={!!key.id} value={key.secret ?? ""} reveal={key.id && value.id ? () => codexProviders.revealKey(value.id!, key.id!, value.version ?? 0) : undefined} onChange={secret => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, secret: key.id && !secret ? null : secret } : item))} />
-            <button type="button" title="移除此密钥" aria-label={`移除密钥 ${index + 1}`} disabled={busy || value.keys.length === 1} onClick={() => onKeysChange(value.keys.filter((_, position) => position !== index))}><Trash2 size={15} /></button>
-          </div><details><summary>{key.name || `密钥 ${index + 1}`} · 模型目录与设置</summary>
-            <ModelCatalogInput label={`模型目录 · ${key.name || `密钥 ${index + 1}`}`} disabled={busy} models={key.settings?.models ?? []} onChange={models => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, settings: { ...item.settings, models, modelsScoped: true } } : item))} />
-            <div className="codex-provider-model-settings"><label>覆盖默认模型<select disabled={busy} value={key.settings?.defaultModel ?? ""} onChange={event => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, settings: { ...item.settings, defaultModel: event.target.value || null } } : item))}><option value="">继承供应商</option>{(key.settings?.models ?? []).map(model => <option key={model} value={model}>{model}</option>)}</select></label><ContextSettings settings={key.settings ?? {}} disabled={busy} inherited onChange={settings => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, settings } : item))} /></div>
+            <button type="button" title="移除此密钥" aria-label={`移除密钥 ${index + 1}`} disabled={busy || value.keys.length === 1} onClick={() => onKeysChange(value.keys.filter((_, position) => position !== index))}><Trash2 size={14} /></button>
+          </div><details className="codex-provider-key-details"><summary><ChevronRight size={13} className="codex-provider-chevron" /><span>{key.name || `密钥 ${index + 1}`} · 模型目录与设置</span>{!!(key.settings?.models?.length) && <em>{key.settings.models.length} 个模型</em>}</summary>
+            <div className="codex-provider-key-details-body">
+              <ModelCatalogInput label={`模型目录 · ${key.name || `密钥 ${index + 1}`}`} disabled={busy} models={key.settings?.models ?? []} onChange={models => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, settings: { ...item.settings, models, modelsScoped: true } } : item))} />
+              <div className="codex-provider-model-settings"><label>覆盖默认模型<select disabled={busy} value={key.settings?.defaultModel ?? ""} onChange={event => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, settings: { ...item.settings, defaultModel: event.target.value || null } } : item))}><option value="">继承供应商</option>{(key.settings?.models ?? []).map(model => <option key={model} value={model}>{model}</option>)}</select></label><ContextSettings settings={key.settings ?? {}} disabled={busy} inherited onChange={settings => onKeysChange(value.keys.map((item, position) => position === index ? { ...item, settings } : item))} /></div>
+            </div>
           </details></div>)}
-          <p className="codex-provider-security-note"><ShieldCheck size={16} />密钥加密保存在本机；点击眼睛图标可显式查看已保存的密钥。{converted ? "应用时由本地代理访问上游。" : "应用时按 Codex 规范写入目标的本机私有配置。"}</p>
+          <div className="codex-provider-meta-strip">
+            <span className="codex-provider-meta-pill"><ShieldCheck size={13} />已启用 Codex</span>
+            <span className="codex-provider-meta-sep">·</span>
+            <span>{converted ? "本地代理转换为 Responses 协议" : "Responses API 直连，密钥加密保存在本机"}</span>
+          </div>
         </div>
         {error && <p role="alert" className="codex-card-error">{error}</p>}
-        <div className="codex-provider-preview-columns">
-          <section><header><div><h3>config.toml 预览</h3><p>配置示意随表单实时更新，按第一个密钥展示；预览隐藏访问凭据。</p></div></header><textarea aria-label="config.toml 预览" readOnly spellCheck={false} rows={14} value={preview} /></section>
-          <section><header><div><h3>通用配置文件</h3><p>应用时保留目标现有配置；这里只读展示本机的通用选项。</p></div><button type="button" disabled={busy || readingConfig} onClick={() => void readCommonConfig()}>{readingConfig ? <LoaderCircle size={14} className="codex-refresh-spinning" /> : <Download size={14} />}读取当前配置</button></header><textarea aria-label="通用配置文件" readOnly spellCheck={false} rows={14} placeholder="点击「读取当前配置」查看。MCP、Skills 和 Plugins 继续由原配置管理。" value={commonConfig} />{commonMessage && <p role="status">{commonMessage}</p>}</section>
-        </div>
-        <section className="codex-provider-editor-models codex-provider-form"><header><div><h3>模型列表</h3><p>{catalog.length} 个模型，按密钥分别保存；可直接在此删除模型或清空列表。</p></div><div className="codex-provider-model-actions"><button type="button" aria-label="清空模型列表" disabled={busy || !catalog.length} onClick={() => updateCatalog([])}><Trash2 size={14} />清空</button><button type="button" aria-label="获取所有密钥模型" disabled={busy || !canFetch} onClick={onFetchModels}>{fetchingModels ? <LoaderCircle size={14} className="codex-refresh-spinning" /> : <Download size={14} />}{fetchingModels ? "获取中…" : "获取全部"}</button></div></header><ModelCatalogInput ariaLabel="模型 ID（按密钥汇总）" disabled={busy} models={catalog} onChange={updateCatalog} />{catalogMessage && <p role="status">{catalogMessage}</p>}{!canSave && <p>保存前请填写名称、API 地址及密钥。模型目录可以稍后补充，应用配置时需要选择模型。</p>}</section>
+        <section className="codex-provider-editor-models codex-provider-form">
+          <header>
+            <div className="codex-provider-section-title">
+              <h3>模型列表</h3>
+              <span>{catalog.length} 个</span>
+            </div>
+            <div className="codex-provider-model-actions">
+              <button type="button" aria-label="清空模型列表" disabled={busy || !catalog.length} onClick={() => updateCatalog([])}><Trash2 size={13} />清空</button>
+              <button type="button" aria-label="获取所有密钥模型" disabled={busy || !canFetch} onClick={onFetchModels}>{fetchingModels ? <LoaderCircle size={13} className="codex-refresh-spinning" /> : <Download size={13} />}{fetchingModels ? "获取中…" : "获取全部"}</button>
+            </div>
+          </header>
+          <ModelCatalogInput ariaLabel="模型 ID（按密钥汇总）" disabled={busy} models={catalog} rows={2} onChange={updateCatalog} />
+          {catalogMessage && <p role="status">{catalogMessage}</p>}
+          {!canSave && <p className="codex-provider-save-hint">保存前请填写名称、API 地址及密钥。</p>}
+        </section>
+        <details className="codex-provider-collapsible codex-provider-more">
+          <summary>
+            <ChevronRight size={14} className="codex-provider-chevron" />
+            <Settings size={13} />
+            <span>更多选项</span>
+            <small>{hasMoreSettings ? "已配置上下文或备注" : "上下文窗口 · 压缩阈值 · 备注"}</small>
+          </summary>
+          <div className="codex-provider-collapsible-body codex-provider-form">
+            <div className="codex-provider-editor-fields">
+              <ContextSettings settings={value.settings ?? {}} disabled={busy} onChange={settings => onChange({ ...value, settings })} />
+              <label className="codex-provider-wide">备注<textarea rows={2} maxLength={2000} disabled={busy} value={value.note} onChange={event => onChange({ ...value, note: event.target.value })} /></label>
+            </div>
+          </div>
+        </details>
+        <details className="codex-provider-collapsible codex-provider-preview-collapsible">
+          <summary>
+            <ChevronRight size={14} className="codex-provider-chevron" />
+            <FileCode2 size={13} />
+            <span>配置预览与通用配置</span>
+            <small>config.toml · 本机通用选项</small>
+          </summary>
+          <div className="codex-provider-collapsible-body">
+            <div className="codex-provider-preview-columns">
+              <section><header><div><h3>config.toml 预览</h3><p>随表单实时更新，隐藏访问凭据</p></div></header><textarea aria-label="config.toml 预览" readOnly spellCheck={false} rows={9} value={preview} /></section>
+              <section><header><div><h3>通用配置文件</h3><p>只读展示本机通用选项</p></div><button type="button" disabled={busy || readingConfig} onClick={() => void readCommonConfig()}>{readingConfig ? <LoaderCircle size={13} className="codex-refresh-spinning" /> : <Download size={13} />}读取当前配置</button></header><textarea aria-label="通用配置文件" readOnly spellCheck={false} rows={9} placeholder="点击「读取当前配置」查看。MCP、Skills 和 Plugins 继续由原配置管理。" value={commonConfig} />{commonMessage && <p role="status">{commonMessage}</p>}</section>
+            </div>
+          </div>
+        </details>
       </div>
     </form>
     {discarding && createPortal(<ConfirmDialog title="放弃未保存的修改" message="供应商配置尚未保存，确认放弃修改并关闭弹层？" confirmLabel="放弃修改" onResolve={confirmed => { setDiscarding(false); if (confirmed) onClose(); }} />, editor.current?.closest("dialog") ?? document.body)}
@@ -148,14 +197,14 @@ export function ProviderEditorPage({ value, busy, fetchingModels, catalogMessage
   </OverviewDialog>;
 }
 
-function ModelCatalogInput({ label, ariaLabel, disabled, models, onChange }: { label?: string; ariaLabel?: string; disabled: boolean; models: string[]; onChange: (models: string[]) => void }) {
+function ModelCatalogInput({ label, ariaLabel, disabled, models, rows = 3, onChange }: { label?: string; ariaLabel?: string; disabled: boolean; models: string[]; rows?: number; onChange: (models: string[]) => void }) {
   const serialized = models.join("\n");
   const [text, setText] = useState(serialized);
   const emitted = useRef(serialized);
   useEffect(() => {
     if (serialized !== emitted.current) { emitted.current = serialized; setText(serialized); }
   }, [serialized]);
-  return <label>{label}<textarea aria-label={ariaLabel} disabled={disabled} rows={3} placeholder="每行一个模型 ID" value={text} onChange={event => {
+  return <label>{label}<textarea aria-label={ariaLabel} disabled={disabled} rows={rows} placeholder="每行一个模型 ID" value={text} onChange={event => {
     setText(event.target.value);
     const next = [...new Set(event.target.value.split(/[\n,，]/).map(model => model.trim()).filter(Boolean))];
     emitted.current = next.join("\n");

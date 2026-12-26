@@ -1,3 +1,4 @@
+.mobile-shell .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 :root {
   color-scheme: dark;
   --mobile-bg: #121212;
@@ -2392,11 +2393,11 @@ body { background: var(--mobile-bg); color: var(--mobile-text); }
 .mobile-dns-advanced[open] { padding-bottom: 4px; }
 .mobile-dns-warning {
   margin: 2px 0 0;
-  padding: 10px 11px;
-  border: 1px solid #6b5436;
-  border-radius: 8px;
-  background: #2a251d;
-  color: #e6c796;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--mobile-accent) 22%, var(--mobile-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--mobile-accent-soft) 72%, var(--mobile-surface));
+  color: color-mix(in srgb, var(--mobile-accent) 88%, var(--mobile-text));
   font-size: var(--mobile-fs-body);
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -3315,12 +3316,12 @@ body:has(.mobile-shell) .cloud-sync-section :is(input, select, button):focus-vis
 .mobile-account-product-details > summary:focus-visible { outline: 2px solid var(--mobile-accent); outline-offset: 2px; }
 .mobile-account-product-details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px 16px; margin: 0 0 12px; }
 .mobile-account-product-details dl > div { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px; border-radius: 6px; background: var(--mobile-raised); }
-.mobile-account-product-details dt { color: var(--mobile-muted); overflow-wrap: anywhere; }
-.mobile-account-product-details dd { flex: 0 0 auto; margin: 0; color: var(--mobile-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mobile-account-product-details dt { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; color: var(--mobile-muted); overflow-wrap: anywhere; }
+.mobile-account-product-details dd { flex: 0 0 auto; margin: 0; color: var(--mobile-text); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
 .mobile-account-product-details > p { margin: 0 0 12px; color: var(--mobile-muted); overflow-wrap: anywhere; }
 .mobile-account-product { min-height: 48px; cursor: pointer; }
 .mobile-account-product-details dl > div { position: relative; min-height: 48px; align-items: center; }
-.mobile-account-product-details dt button { padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.mobile-account-product-details dt button { width: 100%; min-height: 32px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .mobile-account-product-details dt button::after { content: ""; position: absolute; inset: 0; border-radius: 6px; }
 .mobile-account-product-details dt button:focus-visible { outline: none; }
 .mobile-account-product-details dt button:focus-visible::after,
@@ -8664,7 +8665,7 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   outline: 2px solid var(--mobile-focus);
   outline-offset: 2px;
 }
-.mobile-shell .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -8681,13 +8682,13 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease;
 }
-.mobile-shell .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card:hover {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card:hover {
   border-color: color-mix(in srgb, var(--mobile-accent) 40%, var(--mobile-border));
 }
-.mobile-shell .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card:active {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-account-card.mobile-resource-list-card.mobile-structured-resource-card:active {
   background: var(--mobile-raised);
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-top {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-top {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -8696,10 +8697,10 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   padding: 12px 12px 10px;
   box-sizing: border-box;
 }
-.mobile-shell .mobile-structured-resource-card.is-sorting .mobile-resource-card-top {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card.is-sorting .mobile-resource-card-top {
   gap: 8px;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-provider-avatar {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-provider-avatar {
   display: grid;
   place-items: center;
   width: 36px;
@@ -8708,18 +8709,18 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   border-radius: 9px;
   font-size: 15px;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-provider-avatar[data-provider="other"] {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-provider-avatar[data-provider="other"] {
   border: 1px solid var(--mobile-border);
   background: var(--mobile-raised);
   color: var(--mobile-muted);
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-heading {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-heading {
   display: grid;
   gap: 4px;
   flex: 1;
   min-width: 0;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-heading > strong {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-heading > strong {
   color: var(--mobile-text);
   font-size: var(--mobile-fs-strong);
   font-weight: 620;
@@ -8728,14 +8729,14 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-badges {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-badges {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
   min-width: 0;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-server-provider {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-server-provider {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
@@ -8747,18 +8748,18 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   font-weight: 500;
   line-height: 1.45;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-server-provider.is-unknown {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-server-provider.is-unknown {
   border-color: color-mix(in srgb, var(--mobile-warning, #d97706) 35%, var(--mobile-border));
   background: color-mix(in srgb, var(--mobile-warning, #d97706) 10%, var(--mobile-raised));
   color: var(--mobile-warning, #b45309);
 }
-.mobile-shell .mobile-structured-resource-card .mobile-server-status-pill {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-server-status-pill {
   flex: 0 0 auto;
   min-height: 22px;
   padding: 1px 7px;
   font-size: 11px;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-specs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px 12px;
@@ -8768,19 +8769,19 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   background: var(--mobile-raised);
   box-sizing: border-box;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs > span {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-specs > span {
   display: flex;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs em {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-specs em {
   flex: 0 0 auto;
   font-style: normal;
   color: var(--mobile-muted);
   font-size: 11.5px;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs strong {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-specs strong {
   min-width: 0;
   flex: 1;
   color: var(--mobile-text);
@@ -8790,7 +8791,7 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8801,12 +8802,12 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   background: color-mix(in srgb, var(--mobile-raised) 48%, var(--mobile-surface));
   box-sizing: border-box;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot > time {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-foot > time {
   color: var(--mobile-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
-.mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot-action {
+:is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-foot-action {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -8821,22 +8822,22 @@ body:has(.mobile-shell) .ip-monitor-dialog .modal-actions > .ip-monitor-footer >
   white-space: nowrap;
 }
 @media (max-width: 390px) {
-  .mobile-shell .mobile-structured-resource-card .mobile-resource-card-top {
+  :is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-top {
     padding: 10px 10px 8px;
     gap: 8px;
   }
-  .mobile-shell .mobile-structured-resource-card .mobile-provider-avatar {
+  :is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-provider-avatar {
     width: 34px;
     height: 34px;
     flex-basis: 34px;
   }
-  .mobile-shell .mobile-structured-resource-card .mobile-resource-card-specs {
+  :is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-specs {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
     margin: 0 10px 8px;
     padding: 7px 9px;
   }
-  .mobile-shell .mobile-structured-resource-card .mobile-resource-card-foot {
+  :is(.mobile-shell, .mobile-account-product-dialog) .mobile-structured-resource-card .mobile-resource-card-foot {
     padding: 7px 10px;
   }
 }
@@ -9125,4 +9126,266 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.security-
   outline: none;
   border-color: var(--mobile-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--mobile-accent) 16%, transparent);
+}
+
+/* 移动端域名 DNS 记录紧凑卡片布局 */
+.mobile-shell .mobile-domain-list.mobile-dns-record-list {
+  gap: 8px;
+}
+.mobile-shell .mobile-domain-card.mobile-dns-record-card {
+  padding: 10px 12px;
+  border-radius: 11px;
+}
+.mobile-shell .mobile-dns-record-card .mobile-dns-record-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.mobile-shell .mobile-dns-record-card .mobile-server-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.mobile-shell .mobile-dns-record-card .mobile-server-heading > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--mobile-text);
+}
+.mobile-shell .mobile-dns-record-card .mobile-domain-type {
+  flex: 0 0 auto;
+  min-width: 34px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.mobile-shell .mobile-dns-record-card .mobile-dns-record-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--mobile-muted);
+  white-space: nowrap;
+}
+.mobile-shell .mobile-dns-record-card .mobile-dns-record-status {
+  padding: 2px 6px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: var(--mobile-raised);
+  color: var(--mobile-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.mobile-shell .mobile-dns-record-card .mobile-dns-record-status.is-enabled {
+  border-color: color-mix(in srgb, #16a34a 32%, var(--mobile-border));
+  background: color-mix(in srgb, #16a34a 10%, var(--mobile-surface));
+  color: #15803d;
+}
+.mobile-shell .mobile-dns-record-card > p.mobile-dns-record-value {
+  margin: 7px 0 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.mobile-shell .mobile-dns-record-card .mobile-server-actions {
+  margin-top: 8px;
+  padding-top: 8px;
+  gap: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--mobile-border) 75%, transparent);
+}
+.mobile-shell .mobile-dns-record-card .mobile-server-actions > button {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 8px;
+  gap: 4px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 12px;
+  font-weight: 550;
+}
+.mobile-shell .mobile-dns-record-card .mobile-server-actions > button.is-danger,
+body.theme-light .mobile-shell .mobile-dns-record-card .mobile-server-actions > button.is-danger {
+  border-color: color-mix(in srgb, var(--mobile-danger) 30%, var(--mobile-border));
+  background: color-mix(in srgb, var(--mobile-danger) 7%, var(--mobile-surface));
+  color: var(--mobile-danger);
+}
+
+/* 移动端「预警策略」弹窗：参考桌面端紧凑卡片与网格布局，收紧留白与控件尺寸 */
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog > .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-summary {
+  gap: 6px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-summary-toggle {
+  min-height: 28px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-summary-chips {
+  gap: 5px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-summary-chips span {
+  padding: 3px 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 999px;
+  background: var(--mobile-surface);
+  color: var(--mobile-text);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-config {
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-master {
+  align-items: center;
+  min-height: 36px;
+  padding-bottom: 9px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-master input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-groups {
+  gap: 8px;
+  margin-top: 0;
+}
+@media (min-width: 560px) {
+  body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-group {
+  border-radius: 9px;
+  background: var(--mobile-raised);
+  overflow: hidden;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-group-heading {
+  padding: 7px 10px;
+  background: var(--mobile-surface);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-group-heading label {
+  align-items: center;
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-group-items {
+  padding: 6px 10px;
+  gap: 2px 10px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-group-items label {
+  align-items: center;
+  min-height: 30px;
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-group input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-mobile-help {
+  padding: 0 10px 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--mobile-border) 80%, transparent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-mobile-help summary {
+  min-height: 28px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--mobile-accent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .monitor-scope-mobile-help p {
+  margin: 4px 0 6px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-tunings {
+  gap: 8px;
+  padding: 9px 0 0;
+  border-bottom: 0;
+}
+@media (min-width: 560px) {
+  body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-tunings {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-tunings label {
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-tunings select {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-assets-heading {
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-toolbar {
+  gap: 8px;
+}
+@media (min-width: 480px) {
+  body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-toolbar {
+    grid-template-columns: minmax(150px, 210px) minmax(0, 1fr);
+  }
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog :is(.mobile-strategy-type, .mobile-strategy-search) {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-type select,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-search input {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  font-size: 12.5px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-select-all {
+  min-height: 34px;
+  padding: 0 2px 6px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-select-all label {
+  align-items: center;
+  min-height: 32px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-select-all input[type="checkbox"],
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-asset-toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog .mobile-strategy-asset {
+  padding: 9px 11px;
+  border-radius: 9px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog.mobile-alert-strategy-dialog > .modal-actions > button {
+  min-height: 38px;
+  height: 38px;
 }

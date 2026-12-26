@@ -1,18 +1,436 @@
-.startup-splash-page, .startup-splash-page body, .startup-splash-page #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-.startup-splash { position: fixed; inset: 0; z-index: 2147483000; display: flex; width: 100%; height: 100%; min-height: 100dvh; box-sizing: border-box; overflow: hidden; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--jb-text,#e6e6e6); background: radial-gradient(ellipse at 50% 38%,color-mix(in srgb,var(--jb-accent,#8b7bff) 16%,var(--jb-bg,#1e1f22)),var(--jb-bg,#1e1f22) 68%); font-family: inherit; }
-.startup-splash-logo { width: 76px; height: 76px; object-fit: contain; z-index: 1; animation: startup-logo-enter 850ms cubic-bezier(.2,.8,.2,1) both; }
-.startup-splash strong { z-index: 1; font-size: 21px; font-weight: 650; letter-spacing: .08em; animation: startup-text-enter 650ms 160ms ease-out both; }
-.startup-splash-caption { z-index: 1; color: var(--jb-muted,#a0a0a0); font-size: 12px; letter-spacing: .12em; animation: startup-text-enter 650ms 260ms ease-out both; }
-.startup-splash-orbit { position: absolute; width: 210px; height: 210px; border: 1px solid color-mix(in srgb,var(--jb-accent,#8b7bff) 22%,transparent); border-radius: 50%; animation: startup-orbit 4s linear infinite; }
-.startup-splash-orbit::before,.startup-splash-orbit::after { content: ""; position: absolute; inset: 18px; border: 1px solid color-mix(in srgb,var(--jb-accent,#8b7bff) 16%,transparent); border-radius: 50%; }
-.startup-splash-orbit::after { inset: 38px; }
-.startup-splash-orbit span { position: absolute; top: 9px; left: 50%; width: 5px; height: 5px; border-radius: 50%; background: var(--jb-accent,#8b7bff); box-shadow: 0 0 14px var(--jb-accent,#8b7bff); }
-.startup-splash-orbit span:nth-child(2) { top: auto; left: auto; right: 33px; bottom: 43px; width: 4px; height: 4px; opacity: .7; }
-.startup-splash-orbit span:nth-child(3) { top: 53px; left: 28px; width: 3px; height: 3px; opacity: .55; }
-.startup-splash-progress { position: absolute; bottom: 30px; width: 118px; height: 2px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb,var(--jb-text,#e6e6e6) 12%,transparent); }
-.startup-splash-progress span { display: block; width: 42%; height: 100%; border-radius: inherit; background: var(--jb-accent,#8b7bff); animation: startup-progress 1.35s ease-in-out infinite; }
-@keyframes startup-logo-enter { from { opacity: 0; transform: translateY(10px) scale(.88); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes startup-text-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes startup-orbit { to { transform: rotate(360deg); } }
-@keyframes startup-progress { from { transform: translateX(-110%); } to { transform: translateX(280%); } }
-@media (prefers-reduced-motion: reduce) { .startup-splash-logo,.startup-splash strong,.startup-splash-caption { animation: none; }.startup-splash-orbit { animation-duration: 18s; }.startup-splash-progress span { animation-duration: 2.8s; } }
+.startup-splash-page,
+.startup-splash-page body,
+.startup-splash-page #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.startup-splash {
+  --splash-accent: var(--jb-accent, var(--mobile-accent, #ea580c));
+  --splash-accent-bright: #fb923c;
+  --splash-bg-top: #181a1f;
+  --splash-bg-bottom: #111317;
+  --splash-text: #f4f4f6;
+  --splash-muted: #9aa0ad;
+  --splash-grid-dot: rgba(255, 255, 255, 0.075);
+  --splash-emblem-bg: linear-gradient(155deg, rgba(40, 43, 52, 0.96), rgba(24, 26, 32, 0.98));
+  --splash-emblem-border: rgba(255, 255, 255, 0.1);
+  --splash-emblem-shadow:
+    0 20px 44px -14px rgba(0, 0, 0, 0.72),
+    0 8px 24px -10px color-mix(in srgb, var(--splash-accent) 34%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --splash-track-bg: rgba(255, 255, 255, 0.09);
+  --splash-frame-border: rgba(255, 255, 255, 0.08);
+  --splash-sheen: rgba(255, 255, 255, 0.34);
+
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh;
+  padding:
+    calc(28px + env(safe-area-inset-top, 0px))
+    24px
+    calc(32px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--splash-text);
+  background: linear-gradient(165deg, var(--splash-bg-top) 0%, var(--splash-bg-bottom) 100%);
+  font-family: Inter, "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  opacity: 1;
+  transition: opacity 260ms cubic-bezier(0.4, 0, 0.2, 1), transform 260ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+body.theme-light .startup-splash {
+  --splash-bg-top: #ffffff;
+  --splash-bg-bottom: #f6f4f0;
+  --splash-text: #18181b;
+  --splash-muted: #71717a;
+  --splash-grid-dot: rgba(24, 24, 27, 0.075);
+  --splash-emblem-bg: linear-gradient(155deg, #ffffff 0%, #faf8f5 100%);
+  --splash-emblem-border: rgba(24, 24, 27, 0.08);
+  --splash-emblem-shadow:
+    0 18px 38px -14px rgba(234, 88, 12, 0.24),
+    0 6px 18px -6px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --splash-track-bg: rgba(24, 24, 27, 0.08);
+  --splash-frame-border: rgba(24, 24, 27, 0.08);
+  --splash-sheen: rgba(255, 255, 255, 0.78);
+}
+
+/* 桌面端无边框启动窗口增加精致内描边 */
+.startup-splash-page .startup-splash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid var(--splash-frame-border);
+  box-sizing: border-box;
+  z-index: 3;
+}
+
+.startup-splash.is-leaving {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+/* 背景氛围层：微点阵 + 暖橙双层环境光 */
+.startup-splash-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.startup-splash-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--splash-grid-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: radial-gradient(ellipse 68% 64% at 50% 44%, #000 16%, transparent 76%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 64% at 50% 44%, #000 16%, transparent 76%);
+  opacity: 0;
+  animation: startup-grid-in 700ms 80ms ease-out forwards;
+}
+
+.startup-splash-aura {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(52px);
+  will-change: transform, opacity;
+}
+
+.startup-splash-aura-primary {
+  top: 42%;
+  left: 50%;
+  width: 260px;
+  height: 260px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--splash-accent) 26%, transparent) 0%, transparent 70%);
+  animation: startup-aura-breathe 2.4s ease-in-out infinite alternate;
+}
+
+body.theme-light .startup-splash-aura-primary {
+  background: radial-gradient(circle, color-mix(in srgb, var(--splash-accent) 18%, transparent) 0%, transparent 70%);
+}
+
+.startup-splash-aura-secondary {
+  top: 52%;
+  left: 50%;
+  width: 340px;
+  height: 180px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--splash-accent-bright) 14%, transparent) 0%, transparent 72%);
+  opacity: 0.7;
+}
+
+/* 主体内容区 */
+.startup-splash-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  transform: translateY(-10px);
+}
+
+/* 徽章与光环 */
+.startup-splash-emblem-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 82px;
+  height: 82px;
+}
+
+.startup-splash-ripple {
+  position: absolute;
+  inset: -4px;
+  border-radius: 26px;
+  border: 1.5px solid color-mix(in srgb, var(--splash-accent) 48%, transparent);
+  opacity: 0;
+  animation: startup-ripple 1150ms 140ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.startup-splash-ring {
+  position: absolute;
+  inset: -9px;
+  border-radius: 28px;
+  border: 1px solid color-mix(in srgb, var(--splash-accent) 16%, transparent);
+  opacity: 0;
+  animation: startup-ring-in 750ms 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.startup-splash-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  border-radius: 22px;
+  border: 1px solid var(--splash-emblem-border);
+  background: var(--splash-emblem-bg);
+  box-shadow: var(--splash-emblem-shadow);
+  overflow: hidden;
+  animation: startup-emblem-enter 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.startup-splash-logo {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  display: block;
+  position: relative;
+  z-index: 1;
+}
+
+.startup-splash-sheen {
+  position: absolute;
+  inset: -20%;
+  z-index: 2;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    var(--splash-sheen) 50%,
+    transparent 66%
+  );
+  transform: translateX(-140%);
+  animation: startup-sheen 900ms 420ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+}
+
+/* 品牌文案 */
+.startup-splash-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.startup-splash-title {
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  color: var(--splash-text);
+  animation: startup-text-enter 560ms 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.startup-splash-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: 0.14em;
+  color: var(--splash-muted);
+  animation: startup-text-enter 560ms 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.startup-splash-caption::before,
+.startup-splash-caption::after {
+  content: "";
+  width: 14px;
+  height: 1px;
+  background: color-mix(in srgb, var(--splash-muted) 35%, transparent);
+}
+
+/* 底部进度条 */
+.startup-splash-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  animation: startup-text-enter 480ms 280ms ease-out both;
+}
+
+.startup-splash-progress {
+  position: relative;
+  width: 132px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--splash-track-bg);
+}
+
+.startup-splash-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--splash-accent), var(--splash-accent-bright));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--splash-accent) 45%, transparent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: startup-progress-fill 1480ms 140ms cubic-bezier(0.22, 0.9, 0.32, 1) forwards;
+}
+
+/* 移动端全屏适配：视觉重心略微上移，徽章和进度条比例更舒展 */
+@media (max-width: 640px) and (min-height: 460px) {
+  .startup-splash-content {
+    gap: 20px;
+    transform: translateY(-5vh);
+  }
+
+  .startup-splash-emblem-wrap {
+    width: 92px;
+    height: 92px;
+  }
+
+  .startup-splash-emblem {
+    width: 88px;
+    height: 88px;
+    border-radius: 25px;
+  }
+
+  .startup-splash-ripple {
+    border-radius: 29px;
+  }
+
+  .startup-splash-ring {
+    border-radius: 32px;
+  }
+
+  .startup-splash-logo {
+    width: 58px;
+    height: 58px;
+  }
+
+  .startup-splash-title {
+    font-size: 23px;
+  }
+
+  .startup-splash-caption {
+    font-size: 12.5px;
+  }
+
+  .startup-splash-footer {
+    bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .startup-splash-progress {
+    width: 148px;
+  }
+}
+
+@keyframes startup-grid-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes startup-aura-breathe {
+  from {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+@keyframes startup-emblem-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.86);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes startup-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  22% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+@keyframes startup-ring-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes startup-sheen {
+  from { transform: translateX(-140%); }
+  to { transform: translateX(140%); }
+}
+
+@keyframes startup-text-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes startup-progress-fill {
+  0% { transform: scaleX(0); }
+  55% { transform: scaleX(0.76); }
+  100% { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-splash,
+  .startup-splash-grid,
+  .startup-splash-aura-primary,
+  .startup-splash-emblem,
+  .startup-splash-ripple,
+  .startup-splash-ring,
+  .startup-splash-sheen,
+  .startup-splash-title,
+  .startup-splash-caption,
+  .startup-splash-footer,
+  .startup-splash-progress-fill {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .startup-splash-grid,
+  .startup-splash-ring {
+    opacity: 1;
+  }
+
+  .startup-splash-ripple,
+  .startup-splash-sheen {
+    display: none;
+  }
+
+  .startup-splash-progress-fill {
+    transform: scaleX(1);
+  }
+}

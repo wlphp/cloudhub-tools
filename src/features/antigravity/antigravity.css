@@ -560,6 +560,110 @@ body.theme-light .ag-dialog {
   background: color-mix(in srgb, var(--jb-accent) 9%, var(--jb-surface));
 }
 
+.ag-page .ag-subbar-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1 1 260px;
+  min-width: 0;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--jb-border);
+}
+
+.ag-page .ag-summary-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--jb-border);
+  border-radius: 5px;
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-page .ag-summary-metric strong {
+  color: var(--jb-text);
+  font-weight: 600;
+}
+
+.ag-page .ag-summary-metric.is-gemini strong {
+  color: var(--ag-high-fg, #15803d);
+}
+
+.ag-page .ag-summary-metric.is-claude strong {
+  color: var(--ag-claude-fg, var(--jb-accent-strong, var(--jb-accent)));
+}
+
+.ag-page .ag-summary-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--jb-border);
+  flex: 0 0 auto;
+}
+
+.ag-page .ag-summary-tags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ag-page .ag-summary-tags-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--jb-muted);
+  white-space: nowrap;
+}
+
+.ag-page .ag-summary-tags-empty {
+  font-size: 11px;
+  color: var(--jb-muted);
+  opacity: 0.8;
+}
+
+.ag-page .ag-toolbar .ag-summary-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 26%, var(--jb-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jb-accent) 7%, var(--jb-surface));
+  color: var(--jb-text);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ag-page .ag-toolbar .ag-summary-tag-chip strong {
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-page .ag-toolbar .ag-summary-tag-chip:hover {
+  border-color: color-mix(in srgb, var(--jb-accent) 52%, var(--jb-border));
+  background: color-mix(in srgb, var(--jb-accent) 13%, var(--jb-surface));
+}
+
+.ag-page .ag-toolbar .ag-summary-tag-chip.is-active {
+  border-color: var(--jb-accent);
+  background: color-mix(in srgb, var(--jb-accent) 18%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-weight: 600;
+}
+
 .ag-page .ag-batch-actions {
   display: inline-flex;
   align-items: center;
@@ -942,17 +1046,59 @@ body.theme-light .ag-dialog {
   filter: brightness(0.95);
 }
 
+.ag-page button.ag-tag-custom,
 .ag-tag-custom {
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   height: 21px;
+  min-height: 21px;
   padding: 0 7px;
-  border: 1px solid var(--jb-border);
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 32%, var(--jb-border));
   border-radius: 5px;
-  background: var(--jb-surface-2);
+  background: color-mix(in srgb, var(--jb-accent) 9%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.ag-page button.ag-tag-custom:hover {
+  border-color: var(--jb-accent);
+  background: color-mix(in srgb, var(--jb-accent) 16%, var(--jb-surface));
+}
+
+.ag-page button.ag-tag-custom.is-active {
+  border-color: var(--jb-accent);
+  background: var(--jb-accent);
+  color: #fff;
+}
+
+.ag-page button.ag-tag-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 21px;
+  min-height: 21px;
+  padding: 0 6px;
+  border: 1px dashed var(--jb-border);
+  border-radius: 5px;
+  background: transparent;
   color: var(--jb-muted);
   font-size: 10.5px;
+  line-height: 1;
   white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.ag-page button.ag-tag-add:hover:not(:disabled) {
+  border-color: var(--jb-accent);
+  color: var(--jb-accent-strong, var(--jb-accent));
+  background: color-mix(in srgb, var(--jb-accent) 8%, var(--jb-surface));
 }
 
 .ag-pill {

@@ -16,12 +16,11 @@ use tokio::{
 };
 
 const MIB: u64 = 1024 * 1024;
-const QINIU_DOWNLOAD: &str = "https://devtools.qiniu.com/linux/amd64/qrsctl";
 const ALIPAY_DOWNLOAD: &str = "https://gw.alipayobjects.com/os/volans-demo/93211a67-0eed-40ff-8a48-f6c137a88781/MiniProgramStudio-3.1.3.exe";
 pub mod network_info;
 
 fn download_only(base: &Url) -> bool {
-    [QINIU_DOWNLOAD, ALIPAY_DOWNLOAD].contains(&base.as_str())
+    base.as_str() == ALIPAY_DOWNLOAD
 }
 
 #[derive(Clone, Deserialize)]
@@ -113,7 +112,6 @@ pub fn validate(config: &Config) -> Result<Url, String> {
         return Err("测速时长或流量上限无效".into());
     }
     let raw = match config.node.as_str() {
-        "cn-qiniu" => return Url::parse(QINIU_DOWNLOAD).map_err(|_| "测速节点无效".into()),
         "cn-alipay" => return Url::parse(ALIPAY_DOWNLOAD).map_err(|_| "测速节点无效".into()),
         "cloudflare" => "https://speed.cloudflare.com/",
         "custom" => config.base_url.trim(),
@@ -643,7 +641,7 @@ mod tests {
             assert!(!valid_content_range(value, 65536));
         }
         assert!(!valid_content_range(Some("bytes 0-0/1"), 0));
-        for id in ["cn-qiniu", "cn-alipay"] {
+        for id in ["cn-alipay"] {
             let mut cfg = config();
             cfg.node = id.into();
             let base = validate(&cfg).unwrap();
@@ -796,7 +794,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "Live domestic CDN nodes; total download payload 128 KiB plus latency probes"]
     async fn domestic_nodes_smoke() {
-        for id in ["cn-qiniu", "cn-alipay"] {
+        for id in ["cn-alipay"] {
             let mut cfg = config();
             cfg.node = id.into();
             let job = Arc::new(Job::new(&cfg).unwrap());

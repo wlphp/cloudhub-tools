@@ -1043,8 +1043,9 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table tbody {
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 10px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 8px;
   width: 100%;
   padding: 12px;
   border: 1px solid var(--mobile-border);
@@ -1095,18 +1096,18 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-nam
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-name-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-name-text {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-name-text strong {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 650;
   line-height: 1.3;
   color: var(--mobile-text);
@@ -1118,52 +1119,44 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-def
   display: inline-flex;
   align-items: center;
   margin: 0;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: var(--mobile-accent-soft);
   border: 1px solid var(--mobile-accent-border);
   color: var(--mobile-accent-strong);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile td[data-label]:not(.ai-supplier-name) {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-height: 28px;
-  padding: 2px 0;
-}
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile td[data-label]:not(.ai-supplier-name)::before {
-  content: attr(data-label);
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-protocol {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
   display: flex;
   align-items: center;
-  color: var(--mobile-muted);
-  font-size: 12px;
-  line-height: 1.2;
-  white-space: nowrap;
+  padding: 0;
+  margin: 0;
+  border: 0;
 }
-body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-protocol {
-  align-items: center;
-  padding-top: 8px;
-  margin-top: 2px;
-  border-top: 1px solid var(--mobile-border);
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-protocol::before,
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-state::before {
+  display: none;
+  content: none;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-protocol-badge {
   display: inline-flex;
   align-items: center;
   width: fit-content;
   margin: 0;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border: 1px solid var(--mobile-border);
   border-radius: 6px;
   background: var(--mobile-raised);
-  color: var(--mobile-text);
-  font-size: 11.5px;
-  line-height: 1.4;
+  color: var(--mobile-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
   white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-protocol-badge.is-claude {
@@ -1171,48 +1164,109 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-protocol-bad
   background: var(--mobile-accent-soft);
   color: var(--mobile-accent-strong);
 }
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-state {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-address {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--mobile-radius-sm, 8px);
+  background: var(--mobile-raised);
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-address::before {
+  content: attr(data-label);
+  flex: 0 0 auto;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-supplier-url {
   display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--mobile-muted);
-  line-height: 1.4;
-  word-break: break-all;
-  white-space: normal;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-model {
+  grid-column: 1 / 3;
+  grid-row: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-model::before {
+  content: attr(data-label);
+  flex: 0 0 auto;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-model-cell {
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 5px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-model-primary {
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 550;
   color: var(--mobile-text);
-  line-height: 1.4;
-  word-break: break-all;
-  white-space: normal;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-model-count {
+  flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--mobile-raised);
   border: 1px solid var(--mobile-border);
   color: var(--mobile-muted);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 10.5px;
+  line-height: 1.3;
   white-space: nowrap;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-usage {
+  grid-column: 3;
+  grid-row: 4;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-profile .ai-supplier-usage::before {
+  display: none;
+  content: none;
 }
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-usage-cell {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 4px;
   min-width: 0;
 }
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-setup-btn {
@@ -1220,37 +1274,38 @@ body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-tabl
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
   border: 1px solid var(--mobile-border);
   border-radius: 6px;
   background: var(--mobile-raised);
   color: var(--mobile-text);
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1;
   white-space: nowrap;
   box-shadow: none;
 }
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-summary-trigger {
   flex: 0 1 auto;
-  min-height: 26px;
+  min-height: 24px;
   height: auto;
   margin: 0;
   padding: 2px 0;
+  font-size: 12px;
   line-height: 1.3;
 }
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-inline-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-left: 2px;
+  gap: 2px;
+  margin-left: 0;
 }
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-table .ai-usage-icon-btn {
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  min-height: 26px;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
   border-radius: 6px;
 }
@@ -1259,20 +1314,20 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-state-cell {
   flex-direction: row;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 8px;
+  gap: 6px;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--mobile-border);
   background: var(--mobile-raised);
   color: var(--mobile-muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 550;
-  line-height: 1.35;
+  line-height: 1.3;
   white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill.is-enabled {
@@ -1293,40 +1348,41 @@ body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-state-pill i
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-table .ai-vision-state {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 6px;
   border: 1px solid var(--mobile-border);
   background: var(--mobile-raised);
   color: var(--mobile-muted);
-  font-size: 11.5px;
-  line-height: 1.35;
+  font-size: 11px;
+  line-height: 1.3;
   white-space: nowrap;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations {
   grid-column: 1 / -1;
-  margin-top: 2px;
+  grid-row: 5;
+  margin-top: 0;
   padding: 0;
 }
 body:has(.mobile-shell) .ai-supplier-manager .ai-supplier-operations .ai-actions {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-  padding-top: 10px;
+  gap: 6px;
+  margin-top: 0;
+  padding-top: 8px;
   border-top: 1px solid var(--mobile-border);
 }
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-operations .ai-actions button {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 34px;
-  height: 34px;
+  min-height: 32px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid var(--mobile-border);
   border-radius: 7px;
   background: var(--mobile-raised);
   color: var(--mobile-text);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
   box-shadow: none;
@@ -1339,8 +1395,8 @@ body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-oper
 body:has(.mobile-shell) .plugin-page-host .ai-supplier-manager .ai-supplier-operations .ai-actions button:last-child {
   flex: 0 0 auto;
   width: auto;
-  min-width: 66px;
-  padding: 0 11px;
+  min-width: 62px;
+  padding: 0 10px;
   gap: 4px;
   border-color: color-mix(in srgb, var(--mobile-danger) 28%, var(--mobile-border));
   background: color-mix(in srgb, var(--mobile-danger) 7%, var(--mobile-surface));

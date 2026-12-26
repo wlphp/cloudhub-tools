@@ -6,7 +6,7 @@ import { preferencesClient } from "../../platform/clients/preferences";
 import { runningInTauri } from "../../platform/api";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellOff, Check, ChevronDown, ChevronUp, Copy, Edit3, Eye, EyeOff, Folder, FolderCog, GripVertical, KeyRound, Layers, NotebookPen, Pin, PinOff, Plus, Save, Search, StickyNote, Tag, Trash2, X } from "lucide-react";
+import { Bell, BellOff, Check, ChevronDown, ChevronRight, ChevronUp, Copy, Edit3, Eye, EyeOff, Folder, FolderCog, GripVertical, KeyRound, Layers, NotebookPen, Pin, PinOff, Plus, Save, Search, StickyNote, Tag, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { SharedDialog } from "../../shared/SharedDialog";
 import { GroupNameInput } from "../../shared/GroupNameInput";
@@ -119,6 +119,9 @@ function NoteEditor({ draft: initial, groups, onClose, onSaved }: EditorProps) {
     } finally { setBusy(false); }
   }
 
+  const hasCredentials = !!(draft.account.trim() || draft.password);
+  const hasReminder = !!(draft.remindAt || draft.remindRepeat !== "none");
+
   return <Dialog sizeStorageKey="features/notes/notes-panel/note-editor" title={initial.id ? "编辑备忘录" : "新建备忘录"} subtitle="内容与凭据仅保存在本机数据库" icon={<StickyNote size={20} aria-hidden="true" />} onClose={onClose} onSubmit={event => void submit(event)}
     footer={<><button type="button" className="secondary" onClick={onClose} disabled={busy}>取消</button><button type="submit" className="primary" disabled={busy}>{busy ? "保存中…" : "保存"}</button></>}>
       <div className="notes-dialog-body">
@@ -128,33 +131,56 @@ function NoteEditor({ draft: initial, groups, onClose, onSaved }: EditorProps) {
           <label className="notes-field">分组<GroupNameInput groups={groups} value={draft.group} maxLength={20} onChange={event => patch({ group: event.target.value })} /></label>
           <label className="notes-check"><input type="checkbox" checked={draft.pinned} onChange={event => patch({ pinned: event.target.checked })} /><span>置顶显示</span></label>
         </div>
-        <div className="notes-field notes-field-block">
-          <span className="notes-field-label" id="notes-tag-label">标签</span>
-          <div className="notes-tag-input">
-            <input aria-labelledby="notes-tag-label" value={tagText} maxLength={16} onChange={event => setTagText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" || event.key === ",") { event.preventDefault(); addTag(); } }} placeholder="输入后按回车添加，如 代码、账号密码" />
-            <button type="button" className="secondary" onClick={addTag} disabled={!tagText.trim() || draft.tags.length >= 20}><Tag size={14} aria-hidden="true" />添加</button>
+        <details className="notes-editor-collapsible">
+          <summary>
+            <ChevronRight size={14} className="notes-collapsible-chevron" aria-hidden="true" />
+            <Tag size={13} aria-hidden="true" />
+            <span id="notes-tag-label">标签</span>
+            <small className={draft.tags.length > 0 ? "is-active" : undefined}>{draft.tags.length > 0 ? `已添加 ${draft.tags.length} 个` : "可选，最多 20 个"}</small>
+          </summary>
+          <div className="notes-editor-collapsible-body">
+            <div className="notes-field notes-field-block">
+              <div className="notes-tag-input">
+                <input aria-labelledby="notes-tag-label" value={tagText} maxLength={16} onChange={event => setTagText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" || event.key === ",") { event.preventDefault(); addTag(); } }} placeholder="输入后按回车添加，如 代码、账号密码" />
+                <button type="button" className="secondary" onClick={addTag} disabled={!tagText.trim() || draft.tags.length >= 20}><Tag size={14} aria-hidden="true" />添加</button>
+              </div>
+              {draft.tags.length > 0 ? <div className="notes-tags" aria-label="已添加标签">{draft.tags.map(tag => <span key={tag} className="notes-tag is-removable">{tag}<button type="button" aria-label={`移除标签 ${tag}`} title="移除标签" onClick={() => patch({ tags: draft.tags.filter(item => item !== tag) })}><X size={11} aria-hidden="true" /></button></span>)}</div>
+                : <small className="notes-field-help">最多 20 个标签，用于检索时快速定位。</small>}
+            </div>
           </div>
-          {draft.tags.length > 0 ? <div className="notes-tags" aria-label="已添加标签">{draft.tags.map(tag => <span key={tag} className="notes-tag is-removable">{tag}<button type="button" aria-label={`移除标签 ${tag}`} title="移除标签" onClick={() => patch({ tags: draft.tags.filter(item => item !== tag) })}><X size={11} aria-hidden="true" /></button></span>)}</div>
-            : <small className="notes-field-help">最多 20 个标签，用于检索时快速定位。</small>}
-        </div>
-        <fieldset className="notes-group">
-          <legend><KeyRound size={12} aria-hidden="true" /> 账号密码</legend>
-          <small className="notes-field-help">明文保存在本地数据库，不做加密；请勿存放生产环境高权限凭据。</small>
-          <div className="notes-field-row">
-            <label className="notes-field">账号<input value={draft.account} maxLength={512} autoComplete="off" spellCheck={false} onChange={event => patch({ account: event.target.value })} placeholder="可选" /></label>
-            <label className="notes-field">密码<SecretField secretLabel="密码" value={draft.password} maxLength={2048} autoComplete="new-password" spellCheck={false} onChange={event => patch({ password: event.target.value })} placeholder="可选" /></label>
+        </details>
+        <details className="notes-editor-collapsible">
+          <summary>
+            <ChevronRight size={14} className="notes-collapsible-chevron" aria-hidden="true" />
+            <KeyRound size={13} aria-hidden="true" />
+            <span>账号密码</span>
+            <small className={hasCredentials ? "is-active" : undefined}>{hasCredentials ? "已填写" : "可选，明文保存在本机"}</small>
+          </summary>
+          <div className="notes-editor-collapsible-body">
+            <small className="notes-field-help">明文保存在本地数据库，不做加密；请勿存放生产环境高权限凭据。</small>
+            <div className="notes-field-row">
+              <label className="notes-field">账号<input value={draft.account} maxLength={512} autoComplete="off" spellCheck={false} onChange={event => patch({ account: event.target.value })} placeholder="可选" /></label>
+              <label className="notes-field">密码<SecretField secretLabel="密码" value={draft.password} maxLength={2048} autoComplete="new-password" spellCheck={false} onChange={event => patch({ password: event.target.value })} placeholder="可选" /></label>
+            </div>
           </div>
-        </fieldset>
-        <fieldset className="notes-group">
-          <legend><Bell size={12} aria-hidden="true" /> 定时提醒</legend>
-          <div className="notes-schedule-row">
-            <label className="notes-field">提醒时间<input type="datetime-local" aria-label="提醒时间" value={toLocalInput(draft.remindAt)} onChange={event => patch({ remindAt: fromLocalInput(event.target.value) })} /></label>
-            <label className="notes-field">重复<select aria-label="提醒重复方式" value={draft.remindRepeat} onChange={event => toggleRepeat(event.target.value as Repeat)}>{REPEATS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-            <button type="button" className="secondary" onClick={() => patch({ remindAt: Date.now() + 60 * 60 * 1000 })}>一小时后</button>
-            {(draft.remindAt || draft.remindRepeat !== "none") && <button type="button" className="secondary" onClick={() => patch({ remindAt: null, remindRepeat: "none" })}><BellOff size={14} aria-hidden="true" />清除</button>}
+        </details>
+        <details className="notes-editor-collapsible">
+          <summary>
+            <ChevronRight size={14} className="notes-collapsible-chevron" aria-hidden="true" />
+            <Bell size={13} aria-hidden="true" />
+            <span>定时提醒</span>
+            <small className={hasReminder ? "is-active" : undefined}>{hasReminder ? "已设置提醒" : "可选，到点桌宠提醒"}</small>
+          </summary>
+          <div className="notes-editor-collapsible-body">
+            <div className="notes-schedule-row">
+              <label className="notes-field">提醒时间<input type="datetime-local" aria-label="提醒时间" value={toLocalInput(draft.remindAt)} onChange={event => patch({ remindAt: fromLocalInput(event.target.value) })} /></label>
+              <label className="notes-field">重复<select aria-label="提醒重复方式" value={draft.remindRepeat} onChange={event => toggleRepeat(event.target.value as Repeat)}>{REPEATS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+              <button type="button" className="secondary" onClick={() => patch({ remindAt: Date.now() + 60 * 60 * 1000 })}>一小时后</button>
+              {hasReminder && <button type="button" className="secondary" onClick={() => patch({ remindAt: null, remindRepeat: "none" })}><BellOff size={14} aria-hidden="true" />清除</button>}
+            </div>
+            <small className="notes-field-help">到点通过桌宠提醒。提醒时间需晚于当前时间；在桌宠提醒里点“完成”后，重复提醒会自动安排下一次。</small>
           </div>
-          <small className="notes-field-help">到点通过桌宠提醒。提醒时间需晚于当前时间；在桌宠提醒里点“完成”后，重复提醒会自动安排下一次。</small>
-        </fieldset>
+        </details>
         {error && <p className="notes-error" role="alert">{error}</p>}
       </div>
   </Dialog>;

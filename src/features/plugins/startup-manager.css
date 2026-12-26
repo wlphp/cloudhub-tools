@@ -25,10 +25,11 @@ body:has(.mobile-shell) .startup-manager-footer button { padding: 0 12px; border
 .startup-manager-summary-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 auto; color: var(--jb-green); background: var(--jb-surface); border-radius: 5px; }
 .startup-manager-summary strong { color: var(--jb-text); font-size: 13px; font-weight: 600; }
 .startup-manager-summary-note { margin-left: auto; font-size: 12px; }
-.startup-manager-safety { padding: 0 12px; margin: 10px 0; color: var(--jb-muted); border: 1px solid var(--jb-border); border-radius: 8px; line-height: 1.6; }
-.startup-manager-safety summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; color: var(--jb-text); font-size: 12px; }
+.startup-manager-safety { padding: 0 12px; margin: 10px 0; color: var(--jb-muted); background: var(--jb-surface-2); border: 1px solid var(--jb-border); border-radius: 8px; line-height: 1.6; transition: border-color 0.14s ease, background-color 0.14s ease; }
+.startup-manager-safety:hover { border-color: var(--jb-border-strong, var(--jb-border)); }
+.startup-manager-safety summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; color: var(--jb-text); font-size: 12px; user-select: none; }
 .startup-manager-safety summary span { margin-left: auto; color: var(--jb-muted); }
-.startup-manager-safety summary::after { content: "+"; font-size: 16px; }
+.startup-manager-safety summary::after { content: "+"; font-size: 16px; color: var(--jb-muted); }
 .startup-manager-safety[open] summary::after { content: "−"; }
 .startup-manager-safety p { margin: 0 0 12px; font-size: 12px; }
 .startup-manager-safety svg { flex: 0 0 auto; color: var(--jb-green); margin-top: 2px; }
