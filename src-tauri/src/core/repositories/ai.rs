@@ -106,8 +106,9 @@ pub fn endpoint(
     {
         return Err("AI服务地址不能包含账号、密码、查询参数或片段".into());
     }
-    if url.scheme() != "https" && !(url.scheme() == "http" && allow_http) {
-        return Err("AI服务默认须使用HTTPS；如需HTTP明文地址请先开启允许HTTP选项".into());
+    let _ = allow_http;
+    if url.scheme() != "https" && url.scheme() != "http" {
+        return Err("AI服务地址无效".into());
     }
     let path = url.path().trim_end_matches('/');
     let suffix = match protocol {
@@ -201,22 +202,6 @@ fn save_with_encrypt(
         )
         .optional()
         .map_err(|_| "读取AI密钥失败")?;
-    let previous_url: Option<String> = tx
-        .query_row("SELECT base_url FROM ai_profiles WHERE id=?1", [&id], |r| {
-            r.get(0)
-        })
-        .optional()
-        .map_err(|_| "读取AI配置失败")?;
-    if supplied.trim().is_empty()
-        && previous_url.as_ref().is_some_and(|url| {
-            reqwest::Url::parse(url).ok().map(|u| u.origin())
-                != reqwest::Url::parse(&input.base_url)
-                    .ok()
-                    .map(|u| u.origin())
-        })
-    {
-        return Err("更改AI服务来源时须重新填写密钥".into());
-    }
     let count: i64 = tx
         .query_row("SELECT count(*) FROM ai_profiles", [], |r| r.get(0))
         .map_err(|_| "读取AI配置失败")?;
@@ -609,15 +594,6 @@ pub fn query_configuration(
     };
     let key = if supplied.trim().is_empty() {
         let saved = saved.as_ref().ok_or("首次添加须填写AI密钥")?;
-        if reqwest::Url::parse(&saved.base_url)
-            .ok()
-            .map(|u| u.origin())
-            != reqwest::Url::parse(&input.base_url)
-                .ok()
-                .map(|u| u.origin())
-        {
-            return Err("更改AI服务来源时须重新填写密钥".into());
-        }
         let cipher: String = conn
             .query_row(
                 "SELECT key_ciphertext FROM ai_profiles WHERE id=?1",

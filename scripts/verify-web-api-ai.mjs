@@ -46,14 +46,15 @@ try {
   assert.equal(requests.at(-1).authorization, "Bearer test-only-draft-key");
   const before = requests.length;
   assert.equal((await call("/api/ai/reveal", { id, expectedRevision: input.expectedRevision + 1 })).status, 400);
-  assert.equal((await call("/api/ai/profiles", { ...profile, baseUrl: "http://example.test", allowLoopbackHttp: false })).status, 400);
+  assert.equal((await call("/api/ai/profiles", { ...profile, baseUrl: "ftp://example.test", allowLoopbackHttp: false })).status, 400);
+  assert.equal((await call("/api/ai/profiles", { ...profile, baseUrl: "http://example.test", allowLoopbackHttp: false })).status, 200);
   assert.equal((await call("/api/ai/profiles", { ...profile, timeoutSeconds: "invalid" })).status, 400);
   assert.equal((await call("/api/ai/profiles", { ...profile, models: ["invalid model!"] })).status, 400);
-  assert.equal((await call("/api/ai/models", { ...input, draft: { protocol: "openai_chat", baseUrl: "https://other.test", timeoutSeconds: 60, allowLoopbackHttp: false } })).status, 400);
+  assert.equal((await call("/api/ai/models", { ...input, draft: { protocol: "openai_chat", baseUrl: "ftp://other.test", timeoutSeconds: 60, allowLoopbackHttp: false } })).status, 400);
   assert.equal((await call("/api/ai/run", { ...input, text: "password: test-only-fixture-key" })).status, 400);
   assert.equal((await call("/api/ai/run", { ...input, image: {} })).status, 400);
   assert.equal(requests.length, before);
-  console.log("Web AI checks passed: legacy schema, profile save, text request, draft model query, limits, revision, credential origin and unsupported images");
+  console.log("Web AI checks passed: legacy schema, profile save, text request, draft model query, limits, revision, protocol validation and unsupported images");
 } finally {
   server.closeAllConnections(); upstream.closeAllConnections();
   await Promise.all([new Promise(resolve => server.close(resolve)), new Promise(resolve => upstream.close(resolve))]);

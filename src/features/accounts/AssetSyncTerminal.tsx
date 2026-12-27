@@ -41,6 +41,9 @@ type AssetSyncTerminalProps = {
   entries: AssetSyncLogEntry[];
   phase: AssetSyncTerminalPhase;
   summaryLine?: string;
+  commandName?: string;
+  runningVerb?: string;
+  activePrefix?: string;
 };
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -76,6 +79,9 @@ export function AssetSyncTerminal({
   entries,
   phase,
   summaryLine,
+  commandName = "cloudhub-sync",
+  runningVerb = "同步中",
+  activePrefix = "正在获取",
 }: AssetSyncTerminalProps) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [tick, setTick] = useState(0);
@@ -125,7 +131,7 @@ export function AssetSyncTerminal({
   const barEmpty = "░".repeat(Math.max(0, PROGRESS_BAR_WIDTH - filledBlocks));
 
   const statusText = phase === "running"
-    ? (saving ? "写入本地" : "同步中")
+    ? (saving ? "写入本地" : runningVerb)
     : phase === "success"
       ? "已完成"
       : phase === "warning"
@@ -166,7 +172,7 @@ export function AssetSyncTerminal({
   const runningSummary = saving
     ? "正在写入本地 SQLite 数据库..."
     : activeLabels.length > 0
-      ? `正在获取: ${activeLabels.join("、")}`
+      ? `${activePrefix}: ${activeLabels.join("、")}`
       : "正在连接云端接口...";
 
   return (
@@ -178,7 +184,7 @@ export function AssetSyncTerminal({
       <div className="asset-sync-terminal-head">
         <div className="asset-sync-terminal-title">
           <Terminal size={13} aria-hidden="true" />
-          <span className="asset-sync-terminal-cmd">cloudhub-sync</span>
+          <span className="asset-sync-terminal-cmd">{commandName}</span>
           <span className="asset-sync-terminal-sep" aria-hidden="true">/</span>
           <span className="asset-sync-terminal-target" title={`${providerLabel} · ${accountName}`}>
             {providerLabel} · {accountName}

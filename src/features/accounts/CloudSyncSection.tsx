@@ -1,6 +1,6 @@
 import { ToastNotice } from "../../shared/ToastNotice";
 import { useEffect, useId, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Cloud, CloudDownload, CloudUpload, Download, Link, Save, Plus, Pencil, Trash2, Search, History, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Cloud, CloudDownload, CloudUpload, Download, Link, Save, Plus, Pencil, Trash2, Search, History, Upload } from "lucide-react";
 import { cloudSyncClient, cloudSyncChannelClient, type CloudBackupVersion, type CloudSyncConfig, type CloudSyncView } from "../../platform/clients/cloudSync";
 import type { DatabaseImportPreview } from "../../platform/clients/database";
 import { databaseClient } from "../../platform/clients/database";
@@ -26,8 +26,6 @@ const editable = (view: CloudSyncView): CloudSyncConfig => {
   return { ...config, password: "", secretKey: "", backupPassword: "" };
 };
 const timeText = (value: string | null) => value ? new Date(value).toLocaleString() : "尚无记录";
-const phaseLabels = { connecting: "正在连接云存储…", preparing: "正在准备备份…", uploading: "正在上传备份", downloading: "正在下载备份", confirming: "已发送，等待服务器确认…", verifying: "正在校验备份…", finishing: "正在保存同步状态…" };
-const byteText = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 export function CloudSyncSection({ onRestore, mobile = false }: { onRestore: (preview: DatabaseImportPreview) => void; mobile?: boolean }) {
   const [channels, setChannels] = useState<CloudSyncView[]>([]);
@@ -114,11 +112,6 @@ function CloudSyncChannel({ channel, onRestore, mobile, blocked, onBusy, onChang
   const dirty = !saved?.configured || JSON.stringify(browserPreview ? { ...config, backupPassword: "" } : config) !== JSON.stringify(editable(saved));
   const disabled = blocked || loading || !!busy || !!saved?.status.busy;
   const canTransfer = !disabled && !!saved?.configured;
-  const transferring = busy === "upload" || busy === "download" || !!saved?.status.busy;
-  const progress = transferring ? saved?.status.progress : null;
-  const percent = progress && (progress.phase === "uploading" || progress.phase === "downloading") && progress.total && progress.total > 0
-    ? Math.min(100, Math.floor(progress.transferred / progress.total * 100)) : undefined;
-  const progressLabel = progress ? phaseLabels[progress.phase] : busy === "upload" ? "正在准备上传…" : "正在准备下载…";
   const statusLabel = loading ? "读取中" : !saved ? "读取失败" : saved.status.busy ? "同步中" : saved.status.paused ? "自动上传已暂停" : !saved.configured ? "未配置" : dirty ? "待保存" : "已配置";
   const sameIdentity = saved && config.method === saved.config.method && config.endpoint.replace(/\/$/, "") === saved.config.endpoint && config.username === saved.config.username && config.accessKeyId === saved.config.accessKeyId;
   useEffect(() => {
@@ -242,7 +235,7 @@ function CloudSyncChannel({ channel, onRestore, mobile, blocked, onBusy, onChang
       <p className="cloud-sync-channel-target">{saved?.config.endpoint} · {saved?.config.remoteRoot}/v1/{saved?.config.profile}</p>
       <div className="cloud-sync-actions cloud-sync-row-actions">
         <button type="button" className="primary-update-btn" disabled={!canTransfer} onClick={() => setConfirmUpload(true)}><CloudUpload size={16} aria-hidden="true" />{busy === "upload" ? "正在上传…" : "上传备份"}</button>
-        <button type="button" className="secondary" disabled={!canTransfer} onClick={() => void loadVersions()}><CloudDownload size={16} aria-hidden="true" />下载备份</button>
+        <button type="button" className="secondary" disabled={!canTransfer} onClick={() => void loadVersions()}><CloudDownload size={16} aria-hidden="true" />{busy === "download" ? "正在下载…" : "下载备份"}</button>
         {!mobile && manageActions}
       </div>
       <div className="cloud-sync-history">
@@ -257,7 +250,6 @@ function CloudSyncChannel({ channel, onRestore, mobile, blocked, onBusy, onChang
           <button type="button" className="cloud-sync-history-open" onClick={() => { setHistoryDialog("download"); setHistorySearch(""); setHistoryPage(1); }}><History size={13} aria-hidden="true" />下载记录</button>
         </div>
       </div>
-      {transferring && <div className="cloud-sync-progress"><div className="cloud-sync-progress-heading"><span role="status">{progressLabel}</span><span>{percent !== undefined ? `${percent}% · ` : ""}{progress && progress.transferred > 0 ? `${byteText(progress.transferred)}${progress.total ? ` / ${byteText(progress.total)}` : ""}` : ""}</span></div><progress aria-label={progressLabel} max={100} value={percent} /></div>}
       {(error || saved?.status.error) && <p role="alert" className="data-settings-error">{error || saved?.status.error}</p>}
       <ToastNotice message={message} />
     </article>}
@@ -307,7 +299,7 @@ function CloudSyncChannel({ channel, onRestore, mobile, blocked, onBusy, onChang
       {busy === "versions" && <p role="status">正在读取云端版本…</p>}
       <div className="cloud-backup-table" aria-busy={busy === "versions"}>
         <table className="cloud-sync-version-list"><thead><tr><th scope="col">备份设备 / 版本</th><th scope="col">上传时间</th><th scope="col">本机下载记录</th><th scope="col">操作</th></tr></thead><tbody>{displayedVersions.map(version => <tr key={version.id}>
-          <td data-label="备份设备 / 版本"><div className="cloud-backup-device"><strong>{version.machineName}</strong>{version.id === newestVersion && <span className="data-settings-badge">最新</span>}<span className="data-settings-badge">{version.passwordProtected === true ? "有密码" : version.passwordProtected === false ? "无密码" : "密码状态未知"}</span></div><details className="cloud-backup-id"><summary>版本 {version.id === "database.chdb" ? "旧版备份" : version.id.slice(7, 15)}</summary><span>{version.id}</span></details></td>
+          <td data-label="备份设备 / 版本"><div className="cloud-backup-device"><strong>{version.machineName}</strong>{version.id === newestVersion && <span className="data-settings-badge is-latest">最新</span>}<span className={`data-settings-badge ${version.passwordProtected === true ? "is-encrypted" : "is-plain"}`}>{version.passwordProtected === true ? "有密码" : version.passwordProtected === false ? "无密码" : "密码状态未知"}</span></div><details className="cloud-backup-id"><summary><span>版本 {version.id === "database.chdb" ? "旧版备份" : version.id.slice(7, 15)}</span><ChevronDown size={12} aria-hidden="true" /></summary><span>{version.id}</span></details></td>
           <td data-label="上传时间">{version.uploadedAt ? timeText(version.uploadedAt) : "时间未知"}</td>
           <td data-label="本机下载记录">{(downloadHistory[version.id]?.count ?? 0) > 0 && <details className="cloud-backup-download-details"><summary className="cloud-backup-download-count">本机下载 {downloadHistory[version.id].count} 次</summary>{downloadHistory[version.id].lastDownload && <small className="cloud-backup-last-download">最近 {timeText(downloadHistory[version.id].lastDownload)}</small>}</details>}</td>
           <td data-label="操作"><div className="cloud-backup-row-actions"><button type="button" className="secondary" disabled={!!busy || blocked} aria-label={`下载 ${version.machineName} ${version.id}`} onClick={() => { setVersions(null); setDownloadError(""); setDownloadPassword(""); if (version.passwordProtected === false) void run("download", version.id); else setDownloadVersion(version); }}><CloudDownload size={15} aria-hidden="true" />下载</button><button type="button" className="secondary cloud-backup-delete" disabled={!!busy || blocked} aria-label={`删除 ${version.machineName} ${version.id}`} onClick={() => { setVersionError(""); setDeleteVersion(version); }}><Trash2 size={15} aria-hidden="true" /><span className="cloud-backup-delete-label">删除</span></button></div></td>

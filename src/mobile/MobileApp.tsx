@@ -9,7 +9,7 @@ import { SharedDialog } from "../shared/SharedDialog";
 import { useDialogDragging } from "../shared/useDialogDragging";
 import { Copy, KeyRound, LockKeyhole } from "lucide-react";
 import { AuthenticatorPanel } from "../features/authenticator/AuthenticatorPanel";
-import { Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
+import { MobileQrScannerOverlay } from "./MobileQrScannerOverlay";
 import { AiAssistButton } from "../features/ai/AiAssistButton";
 import { panelAiFields } from "../features/ai/panelDraft";
 import { parseDnsPaste } from "../features/domains/parseDnsPaste";
@@ -47,6 +47,7 @@ import { assetExpiryTimestamp, assetExpiryTone, withinAssetExpiry } from "../fea
 import type { AccountSaveInput } from "../platform/clients/accounts";
 import { serversClient, type InstanceAction } from "../platform/clients/servers";
 import { SyncTransferPanel } from "../features/accounts/SyncTransferPanel";
+import { AssetSyncTerminal, type AssetSyncLogEntry, type AssetSyncLogLevel, type AssetSyncProgressPayload, type AssetSyncTerminalPhase } from "../features/accounts/AssetSyncTerminal";
 import { MobileDataMigrationPage, type MobileMigrationDestination } from "./MobileDataMigrationPage";
 import { NetworkSettingsPage } from "../features/settings/NetworkSettingsPage";
 import { runningInTauri } from "../platform/api";
@@ -54,6 +55,7 @@ import { MobileResourceOverview } from "./MobileResourceOverview";
 import { MobilePanelMetrics } from "./MobilePanelMetrics";
 import { MobileSshTerminal } from "./MobileSshTerminal";
 import { IpLocation } from "../features/servers/IpLocation";
+import { matchCloudServersByIps } from "../features/plugins/portSecurityLink";
 import { MobileMorePage, type MobileFeatureDestination } from "./MobileMorePage";
 import { MobileHomePage } from "./MobileHomePage";
 import { MobileMonitorAlertsPage } from "./MobileMonitorAlertsPage";
@@ -434,23 +436,11 @@ export function MobileApp() {
   const sectionOriginRef = useRef<"softwareStore" | "home" | null>(null);
   const [homeSearch, setHomeSearch] = useState("");
   const [mobileQrResult, setMobileQrResult] = useState<string | null>(null);
-  const [mobileQrDebugOpen, setMobileQrDebugOpen] = useState(false);
-  const [mobileQrDebugValue, setMobileQrDebugValue] = useState("");
+  const [mobileQrScannerOpen, setMobileQrScannerOpen] = useState(false);
   const [pendingOtpUri, setPendingOtpUri] = useState<string | null>(null);
   const [pendingTransferQr, setPendingTransferQr] = useState<string | null>(null);
-  async function scanMobileQr() {
-    if (!runningInTauri) {
-      setMobileQrDebugValue("");
-      setMobileQrDebugOpen(true);
-      return;
-    }
-    try {
-      if (await requestPermissions() !== "granted") { setNotice("请在系统设置中允许相机权限后重试。"); return; }
-      const result = await scan({ windowed: false, formats: [Format.QRCode] });
-      const content = result.content?.trim();
-      if (!content) { setNotice("没有读取到有效二维码。"); return; }
-      setMobileQrResult(content);
-    } catch { setNotice("扫码已取消或相机不可用，请重试。"); }
+  function scanMobileQr() {
+    setMobileQrScannerOpen(true);
   }
   function closeMobileQrResult() { setMobileQrResult(null); }
   async function copyMobileQrResult() {
@@ -500,13 +490,51 @@ export function MobileApp() {
   const [syncing, setSyncing] = useState(false);
   const [selectedSyncAccounts, setSelectedSyncAccounts] = useState<number[]>([]);
   const [accountSelectionMode, setAccountSelectionMode] = useState(false);
-  const [syncingAccountId, setSyncingAccountId] = useState<number | null>(null);
+  const [syncingAccountIds, setSyncingAccountIds] = useState<Set<number>>(() => new Set());
+  const [accountSyncTerminals, setAccountSyncTerminals] = useState<Record<number, {
+    startedAt: number;
+    finalElapsedMs: number | null;
+    completed: number;
+    total: number;
+    saving: boolean;
+    activeTypes: string[];
+    entries: AssetSyncLogEntry[];
+    phase: AssetSyncTerminalPhase;
+    summaryLine?: string;
+  }>>({});
+  const mobileSyncLogSeqRef = useRef(0);
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
   // 依次获取全部账号资产的进度；null 表示未在批量获取中，账号卡片沿用单账号的逐类型进度显示。
   const [bulkSyncing, setBulkSyncing] = useState(false);
   const [bulkSyncProgress, setBulkSyncProgress] = useState<{ done: number; total: number; current: string; fetched: number } | null>(null);
+  const [bulkSyncTerminal, setBulkSyncTerminal] = useState<{
+    startedAt: number;
+    finalElapsedMs: number | null;
+    completed: number;
+    total: number;
+    saving: boolean;
+    activeLabels: string[];
+    entries: AssetSyncLogEntry[];
+    phase: AssetSyncTerminalPhase;
+    summaryLine?: string;
+  } | null>(null);
+  const bulkSyncingRef = useRef(false);
+  bulkSyncingRef.current = bulkSyncing;
   const [balanceRefreshingIds, setBalanceRefreshingIds] = useState<Set<number>>(new Set());
   const [balanceBulkRefreshing, setBalanceBulkRefreshing] = useState(false);
   const [balanceBulkProgress, setBalanceBulkProgress] = useState<{ done: number; total: number; current: string; ok: number } | null>(null);
+  const [balanceBulkTerminal, setBalanceBulkTerminal] = useState<{
+    startedAt: number;
+    finalElapsedMs: number | null;
+    completed: number;
+    total: number;
+    saving: boolean;
+    activeLabels: string[];
+    entries: AssetSyncLogEntry[];
+    phase: AssetSyncTerminalPhase;
+    summaryLine?: string;
+  } | null>(null);
   // 列表自定义排序：与桌面端共用同一批偏好键，手机拖拽后桌面可读到相同顺序。
   const [accountCardOrder, setAccountCardOrder] = useState<string[]>(() => readStoredOrder(cloudHubAccountOrderStorageKey));
   const [accountSortCustom, setAccountSortCustom] = useState(() => readStoredOrder(cloudHubAccountOrderStorageKey).length > 0);
@@ -532,7 +560,6 @@ export function MobileApp() {
   useEffect(() => { persistStoredOrder(cloudHubManagedHostOrderStorageKey, hostCardOrder, runningInTauri); }, [hostCardOrder, runningInTauri]);
   useEffect(() => { persistStoredOrder(cloudHubAssetOrderStorageKey, assetCardOrder, runningInTauri); }, [assetCardOrder, runningInTauri]);
   useEffect(() => { persistStoredOrder(cloudHubFavoriteAssetOrderStorageKey, favoriteCardOrder, runningInTauri); }, [favoriteCardOrder, runningInTauri]);
-  const [accountSyncProgress, setAccountSyncProgress] = useState<{ accountId: number; completed: number; total: number; resourceType: string; status: string } | null>(null);
   const [cleaningUnknownResource, setCleaningUnknownResource] = useState<string | null>(null);
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const [removingAccountId, setRemovingAccountId] = useState<number | null>(null);
@@ -592,16 +619,188 @@ export function MobileApp() {
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, []);
+  const mobileSyncTypeLabel = useCallback((account: Account | undefined, resourceType: string) => (
+    account?.cloud_type === "tencent" && resourceType === "ecs"
+      ? "CVM服务器"
+      : (resourceLabels[resourceType as keyof typeof resourceLabels] || resourceType)
+  ), []);
+  const startAccountSyncTerminal = useCallback((account: Account, resourceTypes: string[]) => {
+    const startedAt = Date.now();
+    const providerLabel = cloudProvider(account.cloud_type).label;
+    const cmdEntry: AssetSyncLogEntry = {
+      id: ++mobileSyncLogSeqRef.current,
+      elapsedMs: 0,
+      level: "cmd",
+      tag: "",
+      text: `$ cloudhub-sync --provider ${account.cloud_type} --account "${account.account_name}" --types ${resourceTypes.join(",")}`,
+    };
+    const initEntry: AssetSyncLogEntry = {
+      id: ++mobileSyncLogSeqRef.current,
+      elapsedMs: 0,
+      level: "info",
+      tag: "[*]",
+      text: `准备拉取 ${providerLabel}（${resourceTypes.length} 类资产）...`,
+    };
+    setAccountSyncTerminals((current) => ({
+      ...current,
+      [account.id]: {
+        startedAt,
+        finalElapsedMs: null,
+        completed: 0,
+        total: resourceTypes.length,
+        saving: false,
+        activeTypes: [],
+        entries: [cmdEntry, initEntry],
+        phase: "running",
+      },
+    }));
+  }, []);
+  const finishAccountSyncTerminal = useCallback((
+    accountId: number,
+    phase: AssetSyncTerminalPhase,
+    summaryLine: string,
+    fallbackLog?: { level: AssetSyncLogLevel; tag: string; text: string; detail?: string },
+  ) => {
+    setAccountSyncTerminals((current) => {
+      const existing = current[accountId];
+      if (!existing) return current;
+      const elapsedMs = Math.max(0, Date.now() - existing.startedAt);
+      const alreadyEnded = existing.entries.some((entry) => entry.level === "done" || (phase === "error" && entry.level === "error"));
+      const nextEntries = fallbackLog && !alreadyEnded
+        ? [...existing.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, ...fallbackLog }]
+        : existing.entries;
+      return {
+        ...current,
+        [accountId]: {
+          ...existing,
+          finalElapsedMs: elapsedMs,
+          completed: phase === "success" ? existing.total : existing.completed,
+          saving: false,
+          activeTypes: [],
+          entries: nextEntries,
+          phase,
+          summaryLine,
+        },
+      };
+    });
+  }, []);
+  const dismissAccountSyncTerminal = useCallback((accountId: number) => {
+    setAccountSyncTerminals((current) => {
+      if (!(accountId in current)) return current;
+      const next = { ...current };
+      delete next[accountId];
+      return next;
+    });
+  }, []);
+  const hasSyncingAccounts = syncingAccountIds.size > 0;
   useEffect(() => {
-    setAccountSyncProgress(null);
-    if (!runningInTauri || syncingAccountId === null) return;
+    if (!runningInTauri || !hasSyncingAccounts) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen<{ accountId: number; completed: number; total: number; resourceType: string; status: string }>("asset-sync-progress", (event) => {
-      if (!disposed && event.payload.accountId === syncingAccountId) setAccountSyncProgress(event.payload);
+    void listen<AssetSyncProgressPayload>("asset-sync-progress", (event) => {
+      if (disposed) return;
+      const payload = event.payload;
+      setAccountSyncTerminals((current) => {
+        const existing = current[payload.accountId];
+        if (!existing) return current;
+        const account = accountsRef.current.find((item) => item.id === payload.accountId);
+        const providerLabel = account ? cloudProvider(account.cloud_type).label : "云端";
+        const elapsedMs = typeof payload.elapsedMs === "number" ? payload.elapsedMs : Math.max(0, Date.now() - existing.startedAt);
+        const typeLabel = payload.resourceType ? mobileSyncTypeLabel(account, payload.resourceType) : "";
+        let activeTypes = existing.activeTypes;
+        let saving = existing.saving;
+        let phase = existing.phase;
+        let logEntry: Omit<AssetSyncLogEntry, "id" | "elapsedMs"> | null = null;
+        if (payload.status === "started") {
+          logEntry = { level: "info", tag: "[*]", text: `已连接 ${providerLabel}，并发拉取 ${payload.total} 类资产...` };
+        } else if (payload.status === "fetching" && payload.resourceType) {
+          if (!activeTypes.includes(payload.resourceType)) activeTypes = [...activeTypes, payload.resourceType];
+          logEntry = { level: "fetch", tag: "[GET]", text: `开始拉取 ${typeLabel} (${payload.resourceType})...` };
+        } else if (payload.status === "api_ok") {
+          const target = [payload.endpoint, payload.action].filter(Boolean).join(" · ") || "云端 API";
+          const regionText = payload.region ? ` [${payload.region}]` : "";
+          logEntry = { level: "api-ok", tag: "  ├─ OK", text: `${target}${regionText}` };
+        } else if (payload.status === "api_err") {
+          const target = [payload.endpoint, payload.action].filter(Boolean).join(" · ") || "云端 API";
+          const regionText = payload.region ? ` [${payload.region}]` : "";
+          logEntry = { level: "api-err", tag: "  ├─ ERR", text: `${target}${regionText}`, detail: payload.message };
+        } else if (payload.status === "completed") {
+          if (payload.resourceType) activeTypes = activeTypes.filter((item) => item !== payload.resourceType);
+          const countText = typeof payload.itemCount === "number" ? ` · 获取 ${payload.itemCount} 项` : "";
+          logEntry = { level: "ok", tag: "[OK]", text: `${typeLabel || payload.resourceType} (${payload.resourceType}) 完成${countText}` };
+        } else if (payload.status === "failed") {
+          if (payload.resourceType) activeTypes = activeTypes.filter((item) => item !== payload.resourceType);
+          const countText = typeof payload.itemCount === "number" && payload.itemCount > 0 ? `（保留 ${payload.itemCount} 项）` : "";
+          logEntry = { level: "error", tag: "[ERR]", text: `${typeLabel || payload.resourceType} (${payload.resourceType}) 获取失败${countText}`, detail: payload.message };
+        } else if (payload.status === "saving") {
+          activeTypes = [];
+          saving = true;
+          const countText = typeof payload.itemCount === "number" ? `（共 ${payload.itemCount} 项）` : "";
+          logEntry = { level: "info", tag: "[*]", text: `正在写入本地 SQLite 数据库${countText}...` };
+        } else if (payload.status === "finished") {
+          activeTypes = [];
+          saving = false;
+          const countText = typeof payload.itemCount === "number" ? `，共保存 ${payload.itemCount} 项资产` : "";
+          logEntry = { level: "done", tag: "[DONE]", text: `同步完成${countText}` };
+        } else if (payload.status === "cancelled") {
+          activeTypes = [];
+          saving = false;
+          phase = "cancelled";
+          logEntry = { level: "warn", tag: "[WARN]", text: payload.message || "同步已取消" };
+        }
+        const nextEntries = logEntry
+          ? [...existing.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, ...logEntry }].slice(-180)
+          : existing.entries;
+        return {
+          ...current,
+          [payload.accountId]: {
+            ...existing,
+            completed: payload.completed,
+            total: payload.total || existing.total,
+            activeTypes,
+            saving,
+            phase,
+            entries: nextEntries,
+          },
+        };
+      });
+      if (bulkSyncingRef.current) {
+        setBulkSyncTerminal((current) => {
+          if (!current) return current;
+          const account = accountsRef.current.find((item) => item.id === payload.accountId);
+          const elapsedMs = Math.max(0, Date.now() - current.startedAt);
+          const typeLabel = payload.resourceType ? mobileSyncTypeLabel(account, payload.resourceType) : "";
+          const prefix = account ? `${account.account_name} · ` : "";
+          let logEntry: Omit<AssetSyncLogEntry, "id" | "elapsedMs"> | null = null;
+          if (payload.status === "fetching" && payload.resourceType) {
+            logEntry = { level: "fetch", tag: "[GET]", text: `${prefix}拉取 ${typeLabel} (${payload.resourceType})...` };
+          } else if (payload.status === "api_ok") {
+            const target = [payload.endpoint, payload.action].filter(Boolean).join(" · ") || "云端 API";
+            const regionText = payload.region ? ` [${payload.region}]` : "";
+            logEntry = { level: "api-ok", tag: "  ├─ OK", text: `${target}${regionText}` };
+          } else if (payload.status === "api_err") {
+            const target = [payload.endpoint, payload.action].filter(Boolean).join(" · ") || "云端 API";
+            const regionText = payload.region ? ` [${payload.region}]` : "";
+            logEntry = { level: "api-err", tag: "  ├─ ERR", text: `${target}${regionText}`, detail: payload.message };
+          } else if (payload.status === "completed") {
+            const countText = typeof payload.itemCount === "number" ? ` · 获取 ${payload.itemCount} 项` : "";
+            logEntry = { level: "ok", tag: "[OK]", text: `${prefix}${typeLabel || payload.resourceType} 完成${countText}` };
+          } else if (payload.status === "failed") {
+            logEntry = { level: "error", tag: "[ERR]", text: `${prefix}${typeLabel || payload.resourceType} 失败`, detail: payload.message };
+          } else if (payload.status === "saving") {
+            return { ...current, saving: true };
+          }
+          if (!logEntry) return current;
+          return {
+            ...current,
+            saving: false,
+            entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, ...logEntry }].slice(-240),
+          };
+        });
+      }
     }).then((cleanup) => { if (disposed) cleanup(); else unlisten = cleanup; });
     return () => { disposed = true; unlisten?.(); };
-  }, [syncingAccountId]);
+  }, [hasSyncingAccounts, mobileSyncTypeLabel]);
   useEffect(() => {
     let active = true;
     const refreshMember = () => { void memberClient.me().then(value => { if (active) setMember(value); }).catch(reason => { if (active && String(reason).includes("登录已失效")) setMember(null); }); };
@@ -859,7 +1058,7 @@ export function MobileApp() {
   }, [beginResourceRead, selectedAccountId]);
 
   useEffect(() => {
-    if (tab === "servers" || tab === "more") void refreshServers();
+    if (tab === "servers" || tab === "more" || tab === "panels") void refreshServers();
     else if (tab === "domains") void refreshDomains();
     else if (tab === "storage") void refreshBuckets();
     else if (tab === "databases") void refreshDatabases();
@@ -1171,63 +1370,136 @@ export function MobileApp() {
   }
 
   async function syncAccountAssets(account: Account) {
-    if (syncing || bulkSyncing) return;
+    if (bulkSyncing || syncingAccountIds.has(account.id)) return;
     const resourceTypes = syncAssetTypes(account).map(([type]) => type);
     if (!resourceTypes.length) {
       setNotice(`${cloudProvider(account.cloud_type).label}暂未接入资产同步`);
       return;
     }
-    setSyncing(true);
-    setSyncingAccountId(account.id);
-    setAccountSyncProgress(null);
-    setNotice("");
+    startAccountSyncTerminal(account, resourceTypes);
+    setSyncingAccountIds((current) => new Set(current).add(account.id));
     try {
       const result = await resourcesClient.sync(account.id, resourceTypes);
-      setNotice(result.errors.length
-        ? `已从 ${account.account_name} 获取 ${result.fetched} 项资产，部分类型失败：${[...new Set(result.errors)].join("；")}`
-        : `已从 ${account.account_name} 获取并保存 ${result.fetched} 项资产`);
+      if (result.errors.length) {
+        const errText = [...new Set(result.errors)].join("；");
+        finishAccountSyncTerminal(account.id, "warning", `已获取 ${result.fetched} 项，部分类型失败`, { level: "warn", tag: "[WARN]", text: `获取 ${result.fetched} 项资产，部分类型失败`, detail: errText });
+        setNotice(`已从 ${account.account_name} 获取 ${result.fetched} 项资产，部分类型失败：${errText}`);
+      } else {
+        finishAccountSyncTerminal(account.id, "success", `同步完成 · 共保存 ${result.fetched} 项资产`, { level: "done", tag: "[DONE]", text: `同步完成，共保存 ${result.fetched} 项资产` });
+        setNotice(`已从 ${account.account_name} 获取并保存 ${result.fetched} 项资产`);
+      }
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : `获取 ${account.account_name} 资产失败`);
+      const message = error instanceof Error ? error.message : `获取 ${account.account_name} 资产失败`;
+      finishAccountSyncTerminal(account.id, "error", message, { level: "error", tag: "[ERR]", text: "同步失败", detail: message });
+      setNotice(message);
     } finally {
-      setSyncing(false);
-      setSyncingAccountId(null);
+      setSyncingAccountIds((current) => {
+        if (!current.has(account.id)) return current;
+        const next = new Set(current);
+        next.delete(account.id);
+        return next;
+      });
       setAccountAssetsRevision(revision => revision + 1);
     }
   }
 
   /** 依次获取每个账号的资产：逐账号复用单账号同步，卡片沿用现有逐类型进度，每完成一个即刷新缓存徽标，全部完成后汇总通知。 */
   async function syncAllAccountAssets(selectedOnly = false) {
-    if (syncing || bulkSyncing || balanceBulkRefreshing) return;
+    if (syncing || bulkSyncing || balanceBulkRefreshing || syncingAccountIds.size > 0) return;
     const targets = accounts.filter((account) => account.enabled && (!selectedOnly || selectedSyncAccounts.includes(account.id)) && syncAssetTypes(account).length > 0);
     if (!targets.length) { setNotice("当前没有已接入资产同步的云账号"); return; }
+    const startedAt = Date.now();
+    const pushBulkLog = (level: AssetSyncLogLevel, tag: string, text: string, detail?: string, extra?: Partial<{ completed: number; activeLabels: string[]; saving: boolean }>) => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setBulkSyncTerminal((current) => current ? {
+        ...current,
+        ...(extra ?? {}),
+        entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, level, tag, text, detail }].slice(-240),
+      } : current);
+    };
     setBulkSyncing(true);
+    bulkSyncingRef.current = true;
+    setBalanceBulkTerminal(null);
+    setBulkSyncTerminal({
+      startedAt,
+      finalElapsedMs: null,
+      completed: 0,
+      total: targets.length,
+      saving: false,
+      activeLabels: [],
+      entries: [
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "cmd", tag: "", text: `$ cloudhub-sync --batch --accounts ${targets.length}${selectedOnly ? " --selected" : ""}` },
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "info", tag: "[*]", text: `准备依次获取 ${targets.length} 个云账号资产...` },
+      ],
+      phase: "running",
+    });
     setNotice("");
     const errors: string[] = [];
     let fetched = 0;
+    let failedAccounts = 0;
     try {
       for (let index = 0; index < targets.length; index++) {
         const account = targets[index];
+        const resourceTypes = syncAssetTypes(account).map(([type]) => type);
+        const providerLabel = cloudProvider(account.cloud_type).label;
         setBulkSyncProgress({ done: index, total: targets.length, current: account.account_name, fetched });
+        pushBulkLog("fetch", `[${index + 1}/${targets.length}]`, `开始获取 ${providerLabel} · ${account.account_name}`, `${resourceTypes.length} 类资产`, { activeLabels: [`${account.account_name} (${index + 1}/${targets.length})`] });
         setSyncing(true);
-        setSyncingAccountId(account.id);
-        setAccountSyncProgress(null);
+        setSyncingAccountIds((current) => new Set(current).add(account.id));
         try {
-          const result = await resourcesClient.sync(account.id, syncAssetTypes(account).map(([type]) => type));
+          const result = await resourcesClient.sync(account.id, resourceTypes);
           fetched += result.fetched;
-          errors.push(...result.errors.map((error) => `${account.account_name}：${error}`));
+          if (result.errors.length) {
+            const errText = [...new Set(result.errors)].join("；");
+            pushBulkLog("warn", "[WARN]", `${account.account_name} 获取 ${result.fetched} 项，部分类型失败`, errText, { completed: index + 1, saving: false });
+            errors.push(...result.errors.map((error) => `${account.account_name}：${error}`));
+          } else {
+            pushBulkLog("ok", "[OK]", `${account.account_name} 完成 · 保存 ${result.fetched} 项资产`, undefined, { completed: index + 1, saving: false });
+          }
         } catch (error) {
-          errors.push(`${account.account_name}：${error instanceof Error ? error.message : "同步失败"}`);
+          failedAccounts += 1;
+          const message = error instanceof Error ? error.message : "同步失败";
+          pushBulkLog("error", "[ERR]", `${account.account_name} 同步失败`, message, { completed: index + 1, saving: false });
+          errors.push(`${account.account_name}：${message}`);
         } finally {
           setSyncing(false);
-          setSyncingAccountId(null);
+          setSyncingAccountIds((current) => {
+            if (!current.has(account.id)) return current;
+            const next = new Set(current);
+            next.delete(account.id);
+            return next;
+          });
           setAccountAssetsRevision(revision => revision + 1);
         }
       }
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const finalPhase: AssetSyncTerminalPhase = failedAccounts === targets.length ? "error" : errors.length ? "warning" : "success";
+      const summaryLine = errors.length
+        ? `全部结束 · ${targets.length} 个账号共保存 ${fetched} 项，部分失败`
+        : `全部完成 · ${targets.length} 个账号共保存 ${fetched} 项资产`;
+      const finalLogLevel: AssetSyncLogLevel = finalPhase === "error" ? "error" : finalPhase === "warning" ? "warn" : "done";
+      setBulkSyncTerminal((current) => current ? {
+        ...current,
+        finalElapsedMs: elapsedMs,
+        completed: targets.length,
+        saving: false,
+        activeLabels: [],
+        phase: finalPhase,
+        summaryLine,
+        entries: [...current.entries, {
+          id: ++mobileSyncLogSeqRef.current,
+          elapsedMs,
+          level: finalLogLevel,
+          tag: finalPhase === "error" ? "[ERR]" : finalPhase === "warning" ? "[WARN]" : "[DONE]",
+          text: summaryLine,
+        }].slice(-240),
+      } : current);
       setNotice(errors.length
         ? `已依次获取 ${targets.length} 个账号共 ${fetched} 项资产，部分失败：${[...new Set(errors)].join("；")}`
         : `已依次获取 ${targets.length} 个账号，共获取并保存 ${fetched} 项资产`);
     } finally {
       setBulkSyncing(false);
+      bulkSyncingRef.current = false;
       setBulkSyncProgress(null);
     }
   }
@@ -1256,27 +1528,96 @@ export function MobileApp() {
     }
   }
 
-  /** 依次刷新每个已接入余额查询的启用账号：逐账号复用单账号刷新，卡片沿用刷新中状态，全部完成后汇总通知。 */
+  /** 依次刷新每个已接入余额查询的启用账号：逐账号复用单账号刷新，实时输出终端日志，全部完成后汇总通知。 */
   async function refreshAllAccountBalances() {
     if (balanceBulkRefreshing || syncing || bulkSyncing || balanceRefreshingIds.size > 0) return;
     const targets = accounts.filter((account) => account.enabled && financeCapability(account.cloud_type).balance === "supported");
     if (!targets.length) { setNotice("当前没有已接入余额查询的云账号"); return; }
+    const startedAt = Date.now();
+    const pushBalanceLog = (
+      level: AssetSyncLogLevel,
+      tag: string,
+      text: string,
+      detail?: string,
+      extra?: Partial<{ completed: number; activeLabels: string[]; saving: boolean }>,
+    ) => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setBalanceBulkTerminal((current) => current ? {
+        ...current,
+        ...(extra ?? {}),
+        entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, level, tag, text, detail }].slice(-240),
+      } : current);
+    };
     setBalanceBulkRefreshing(true);
+    setBulkSyncTerminal(null);
+    setBalanceBulkTerminal({
+      startedAt,
+      finalElapsedMs: null,
+      completed: 0,
+      total: targets.length,
+      saving: false,
+      activeLabels: [],
+      entries: [
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "cmd", tag: "", text: `$ cloudhub-balance --batch --accounts ${targets.length}` },
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "info", tag: "[*]", text: `准备依次查询 ${targets.length} 个云账号余额与本月消费...` },
+      ],
+      phase: "running",
+    });
     setNotice("");
     let ok = 0;
     const failed: string[] = [];
     try {
       for (let index = 0; index < targets.length; index++) {
         const account = targets[index];
+        const providerLabel = cloudProvider(account.cloud_type).label;
+        const capabilityInfo = financeCapability(account.cloud_type);
         setBalanceBulkProgress({ done: index, total: targets.length, current: account.account_name, ok });
+        pushBalanceLog(
+          "fetch",
+          `[${index + 1}/${targets.length}]`,
+          `开始查询 ${providerLabel} · ${account.account_name}`,
+          "财务与账单接口",
+          { activeLabels: [`${account.account_name} (${index + 1}/${targets.length})`] },
+        );
         setBalanceRefreshingIds(current => new Set(current).add(account.id));
         try {
           const result = await balancesClient.refresh(account.id);
           setAccountBalances(current => ({ ...current, [account.id]: result }));
-          if (result.balance_status === "ok") ok += 1;
-          else failed.push(`${account.account_name}：${financeStatusLabel(result.balance_status) || "未成功"}`);
+          const currency = result.currency || capabilityInfo.currency;
+          if (result.balance_status === "ok") {
+            ok += 1;
+            const amountText = financeAmount(result.available_amount ?? result.available_cash_amount, currency);
+            const consumeText = result.consume_status === "ok"
+              ? `本月 ${financeAmount(result.month_consume ?? result.month_bill, currency)}`
+              : undefined;
+            pushBalanceLog(
+              "ok",
+              "[OK]",
+              `${account.account_name} 余额 ${amountText}`,
+              consumeText,
+              { completed: index + 1, saving: false },
+            );
+          } else {
+            const reason = financeStatusLabel(result.balance_status) || "未成功";
+            failed.push(`${account.account_name}：${reason}`);
+            pushBalanceLog(
+              "warn",
+              "[WARN]",
+              `${account.account_name} 余额未更新`,
+              reason,
+              { completed: index + 1, saving: false },
+            );
+          }
         } catch (error) {
-          failed.push(`${account.account_name}：${error instanceof Error ? error.message : "刷新失败"}`);
+          const reason = error instanceof Error ? error.message : "刷新失败";
+          failed.push(`${account.account_name}：${reason}`);
+          pushBalanceLog(
+            "error",
+            "[ERR]",
+            `${account.account_name} 查询失败`,
+            reason,
+            { completed: index + 1, saving: false },
+          );
         } finally {
           setBalanceRefreshingIds(current => {
             const next = new Set(current);
@@ -1285,6 +1626,28 @@ export function MobileApp() {
           });
         }
       }
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const finalPhase: AssetSyncTerminalPhase = ok === 0 && failed.length > 0 ? "error" : failed.length > 0 ? "warning" : "success";
+      const finalLogLevel: AssetSyncLogLevel = finalPhase === "error" ? "error" : finalPhase === "warning" ? "warn" : "done";
+      const summaryLine = failed.length
+        ? `全部结束 · 成功刷新 ${ok}/${targets.length} 个账号，${failed.length} 个未成功`
+        : `全部完成 · 已刷新 ${targets.length} 个云账号最新余额`;
+      setBalanceBulkTerminal((current) => current ? {
+        ...current,
+        finalElapsedMs: elapsedMs,
+        completed: targets.length,
+        saving: false,
+        activeLabels: [],
+        phase: finalPhase,
+        summaryLine,
+        entries: [...current.entries, {
+          id: ++mobileSyncLogSeqRef.current,
+          elapsedMs,
+          level: finalLogLevel,
+          tag: finalPhase === "error" ? "[ERR]" : finalPhase === "warning" ? "[WARN]" : "[DONE]",
+          text: summaryLine,
+        }].slice(-240),
+      } : current);
       setNotice(failed.length
         ? `余额刷新完成：${ok} 个成功，${failed.length} 个未成功：${[...new Set(failed)].join("；")}`
         : `已依次刷新 ${targets.length} 个账号的余额`);
@@ -2138,8 +2501,67 @@ export function MobileApp() {
             </div>
             {(accountSearch.trim() || accountProviderFilter !== null) && <button type="button" className="mobile-resource-clear" onClick={() => { setAccountSearch(""); setAccountProviderFilter(null); }}>清除筛选</button>}
           </div>}
-          {bulkSyncProgress && <p className="mobile-bulk-sync-status" role="status" aria-live="polite"><RefreshCw size={14} className="mobile-spin" aria-hidden="true" />正在依次获取账号资产 {bulkSyncProgress.done + 1}/{bulkSyncProgress.total} · {bulkSyncProgress.current}{bulkSyncProgress.fetched > 0 ? ` · 已获取 ${bulkSyncProgress.fetched} 项` : ""}</p>}
-          {balanceBulkProgress && <p className="mobile-bulk-sync-status" role="status" aria-live="polite"><RefreshCw size={14} className="mobile-spin" aria-hidden="true" />正在依次刷新账号余额 {balanceBulkProgress.done + 1}/{balanceBulkProgress.total} · {balanceBulkProgress.current}{balanceBulkProgress.ok > 0 ? ` · 已成功 ${balanceBulkProgress.ok} 个` : ""}</p>}
+          {bulkSyncTerminal && (
+            <div className="mobile-account-sync-terminal-wrap mobile-bulk-sync-terminal-wrap" data-no-pull-refresh="">
+              <AssetSyncTerminal
+                providerLabel="批量同步"
+                accountName={bulkSyncProgress ? `${bulkSyncProgress.current} (${bulkSyncProgress.done + 1}/${bulkSyncProgress.total})` : `共 ${bulkSyncTerminal.total} 个云账号`}
+                syncing={bulkSyncing}
+                startedAt={bulkSyncTerminal.startedAt}
+                finalElapsedMs={bulkSyncTerminal.finalElapsedMs}
+                completed={bulkSyncTerminal.completed}
+                total={bulkSyncTerminal.total}
+                saving={bulkSyncTerminal.saving}
+                activeLabels={bulkSyncTerminal.activeLabels}
+                entries={bulkSyncTerminal.entries}
+                phase={bulkSyncTerminal.phase}
+                summaryLine={bulkSyncTerminal.summaryLine}
+              />
+              {!bulkSyncing && (
+                <button
+                  type="button"
+                  className="mobile-account-sync-terminal-close"
+                  onClick={() => setBulkSyncTerminal(null)}
+                  aria-label="收起批量同步终端"
+                >
+                  <X size={12} aria-hidden="true" />
+                  <span>收起终端</span>
+                </button>
+              )}
+            </div>
+          )}
+          {balanceBulkTerminal && (
+            <div className="mobile-account-sync-terminal-wrap mobile-bulk-sync-terminal-wrap" data-no-pull-refresh="">
+              <AssetSyncTerminal
+                commandName="cloudhub-balance"
+                providerLabel="刷新余额"
+                runningVerb="刷新中"
+                activePrefix="正在查询"
+                accountName={balanceBulkProgress ? `${balanceBulkProgress.current} (${balanceBulkProgress.done + 1}/${balanceBulkProgress.total})` : `共 ${balanceBulkTerminal.total} 个云账号`}
+                syncing={balanceBulkRefreshing}
+                startedAt={balanceBulkTerminal.startedAt}
+                finalElapsedMs={balanceBulkTerminal.finalElapsedMs}
+                completed={balanceBulkTerminal.completed}
+                total={balanceBulkTerminal.total}
+                saving={balanceBulkTerminal.saving}
+                activeLabels={balanceBulkTerminal.activeLabels}
+                entries={balanceBulkTerminal.entries}
+                phase={balanceBulkTerminal.phase}
+                summaryLine={balanceBulkTerminal.summaryLine}
+              />
+              {!balanceBulkRefreshing && (
+                <button
+                  type="button"
+                  className="mobile-account-sync-terminal-close"
+                  onClick={() => setBalanceBulkTerminal(null)}
+                  aria-label="收起刷新余额终端"
+                >
+                  <X size={12} aria-hidden="true" />
+                  <span>收起终端</span>
+                </button>
+              )}
+            </div>
+          )}
           {accounts.length > 0 && <div className="mobile-account-list-heading">
             <h2>云账号列表 <span>{filteredAccounts.length}</span></h2>
             <button type="button" className="mobile-accounts-select-toggle" aria-pressed={accountSelectionMode} onClick={() => { setAccountSelectionMode(active => { if (active) setSelectedSyncAccounts([]); return !active; }); }}>{accountSelectionMode ? "退出多选" : "批量选择"}</button>
@@ -2169,7 +2591,8 @@ export function MobileApp() {
             const topProduct = productStats[0];
             const topProductLabel = topProduct ? (resourceLabels[topProduct[0] as keyof typeof resourceLabels] || topProduct[0]) : "";
             const isBalanceRefreshing = balanceRefreshingIds.has(account.id);
-            const isAccountSyncing = syncingAccountId === account.id;
+            const isAccountSyncing = syncingAccountIds.has(account.id);
+            const accountSyncTerminal = accountSyncTerminals[account.id] ?? null;
             return <MobileAccountSwipeCard
               key={account.id}
               label={account.account_name}
@@ -2203,7 +2626,7 @@ export function MobileApp() {
               }
               actions={
                 <div className="mobile-account-inline-actions" role="group" aria-label={`${account.account_name} 操作`}>
-                  <button type="button" className="mobile-account-inline-btn mobile-account-icon-action" aria-label={isAccountSyncing ? `正在获取 ${account.account_name} 资产` : `获取 ${account.account_name} 资产`} title={canSync ? "同步此账号全部资产" : "此云厂商暂未接入资产同步"} disabled={!canSync || syncing} onClick={() => void syncAccountAssets(account)}>{isAccountSyncing ? <RefreshCw size={15} className="mobile-spin" aria-hidden="true" /> : <ArrowDownToLine size={15} aria-hidden="true" />}</button>
+                  <button type="button" className="mobile-account-inline-btn mobile-account-icon-action" aria-label={isAccountSyncing ? `正在获取 ${account.account_name} 资产` : `获取 ${account.account_name} 资产`} title={canSync ? "同步此账号全部资产" : "此云厂商暂未接入资产同步"} disabled={!canSync || bulkSyncing || isAccountSyncing} onClick={() => void syncAccountAssets(account)}>{isAccountSyncing ? <RefreshCw size={15} className="mobile-spin" aria-hidden="true" /> : <ArrowDownToLine size={15} aria-hidden="true" />}</button>
                   <button type="button" className="mobile-account-inline-btn mobile-account-more-btn mobile-account-icon-action" aria-label={`${account.account_name} 更多操作`} title="更多操作" aria-haspopup="menu" aria-expanded={accountActionMenu?.account.id === account.id} onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect();
                     setAccountActionMenu({ account, x: rect.right, y: rect.bottom + 4 });
@@ -2248,10 +2671,38 @@ export function MobileApp() {
                 )
               }
               progress={
-                (isBalanceRefreshing || isAccountSyncing) ? (
+                (isBalanceRefreshing || accountSyncTerminal) ? (
                   <div className="mobile-account-progress-row">
                     {isBalanceRefreshing && <small className="mobile-account-sync-progress" role="status" aria-live="polite">正在刷新余额…</small>}
-                    {isAccountSyncing && <small className="mobile-account-sync-progress" role="status" aria-live="polite">正在获取{accountSyncProgress ? ` · ${accountSyncProgress.completed}/${accountSyncProgress.total}${accountSyncProgress.resourceType ? ` · ${resourceLabels[accountSyncProgress.resourceType as keyof typeof resourceLabels] ?? accountSyncProgress.resourceType}` : ""}` : "资产…"}</small>}
+                    {accountSyncTerminal && (
+                      <div className="mobile-account-sync-terminal-wrap" data-no-pull-refresh="">
+                        <AssetSyncTerminal
+                          providerLabel={cloudProvider(account.cloud_type).label}
+                          accountName={account.account_name}
+                          syncing={isAccountSyncing}
+                          startedAt={accountSyncTerminal.startedAt}
+                          finalElapsedMs={accountSyncTerminal.finalElapsedMs}
+                          completed={accountSyncTerminal.completed}
+                          total={accountSyncTerminal.total}
+                          saving={accountSyncTerminal.saving}
+                          activeLabels={accountSyncTerminal.activeTypes.map((type) => mobileSyncTypeLabel(account, type))}
+                          entries={accountSyncTerminal.entries}
+                          phase={accountSyncTerminal.phase}
+                          summaryLine={accountSyncTerminal.summaryLine}
+                        />
+                        {!isAccountSyncing && (
+                          <button
+                            type="button"
+                            className="mobile-account-sync-terminal-close"
+                            onClick={() => dismissAccountSyncTerminal(account.id)}
+                            aria-label={`收起 ${account.account_name} 同步终端`}
+                          >
+                            <X size={12} aria-hidden="true" />
+                            <span>收起终端</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : null
               }
@@ -2593,7 +3044,7 @@ export function MobileApp() {
             <div><strong>自动刷新监控</strong><small>{panelAutoRefresh.seconds === 0 ? "已关闭 · 打开页面先读缓存" : panelAutoRefresh.busy ? "正在更新…" : panelAutoRefresh.failed ? "部分更新失败，将自动重试" : runningInTauri ? "前台定时更新，后台暂停" : "网页预览仅定时读取本机缓存"}</small></div>
             <select aria-label="自动刷新监控间隔" value={panelAutoRefresh.seconds} onChange={(event) => panelAutoRefresh.setSeconds(Number(event.target.value))}>{panelRefreshIntervals.map((seconds) => <option key={seconds} value={seconds}>{seconds === 0 ? "关闭" : `${seconds} 秒`}</option>)}</select>
           </div>
-          {panelLoading && filteredPanels.length === 0 ? <div className="mobile-empty">正在读取面板配置…</div> : filteredPanels.length === 0 ? <div className="mobile-empty"><Monitor size={28} /><strong>{resourceSearch.panels ? "没有匹配的面板" : "暂无已配置的面板"}</strong><span>可直接在手机添加面板，也可以导入电脑中的加密配置。</span><button type="button" className="mobile-primary" onClick={addPanel}>添加运维面板</button><button type="button" className="mobile-domain-back" onClick={() => setTab("sync")}>导入电脑配置</button></div> : <><div className={`mobile-domain-list mobile-panel-list${panelDragMode ? " is-sorting" : ""}`}>{pagedPanels.map((panel) => { const cloudType = panelCloudType(panel, accounts); const panelIp = mobilePanelIp(panel.panel_url); const panelEdition = panelEditionInfo(panel.summary); const panelProxyBadge = resolveAccountProxyBadge({ proxy_id: panel.proxy_id }, proxyPool); const linkedServer = servers.find((asset) => asset.account_id === panel.source_account_id && asset.asset_key === panel.source_asset_key && (asset.resource_type === "ecs" || asset.resource_type === "swas")) ?? null; return <article className="mobile-domain-card mobile-panel-card mobile-panel-compact-card" data-panel-card="" data-panel-sort-id={String(panel.id)} key={panel.id}>
+          {panelLoading && filteredPanels.length === 0 ? <div className="mobile-empty">正在读取面板配置…</div> : filteredPanels.length === 0 ? <div className="mobile-empty"><Monitor size={28} /><strong>{resourceSearch.panels ? "没有匹配的面板" : "暂无已配置的面板"}</strong><span>可直接在手机添加面板，也可以导入电脑中的加密配置。</span><button type="button" className="mobile-primary" onClick={addPanel}>添加运维面板</button><button type="button" className="mobile-domain-back" onClick={() => setTab("sync")}>导入电脑配置</button></div> : <><div className={`mobile-domain-list mobile-panel-list${panelDragMode ? " is-sorting" : ""}`}>{pagedPanels.map((panel) => { const cloudType = panelCloudType(panel, accounts); const panelIp = mobilePanelIp(panel.panel_url); const panelEdition = panelEditionInfo(panel.summary); const panelProxyBadge = resolveAccountProxyBadge({ proxy_id: panel.proxy_id }, proxyPool); const serverPool = servers.length ? servers : mobileAssetRows; const linkedServer = (panel.source_account_id && panel.source_asset_key ? serverPool.find((asset) => asset.account_id === panel.source_account_id && asset.asset_key === panel.source_asset_key && (asset.resource_type === "ecs" || asset.resource_type === "swas")) : undefined) ?? (panelIp ? matchCloudServersByIps([panelIp], accounts, serverPool)[0]?.asset : undefined) ?? null; return <article className="mobile-domain-card mobile-panel-card mobile-panel-compact-card" data-panel-card="" data-panel-sort-id={String(panel.id)} key={panel.id}>
   <div className="mobile-panel-card-heading">
     <div className="mobile-panel-title-row">
       {panelDragMode && <ListSortHandle id={String(panel.id)} name={panel.name} ids={pagedPanels.map((item) => String(item.id))} disabled={false} onStart={panelCardDrag.startDrag} onMove={movePanelCard} />}
@@ -2628,8 +3079,8 @@ export function MobileApp() {
   <div className="mobile-panel-actions">
     <button type="button" className="primary" aria-label={`打开面板 ${panel.name}`} title="在浏览器中打开面板" disabled={panelOpeningIds.has(panel.id) || !panel.api_key_saved || panel.status === "offline"} onClick={() => void openPanel(panel)}><Globe2 size={15} /><span>{panelOpeningIds.has(panel.id) ? "打开中" : "面板"}</span></button>
     <button type="button" aria-label={`通过 SSH 连接 ${panel.name}`} title="SSH 终端" onClick={() => connectPanelTerminal(panel)}><Terminal size={15} /><span>SSH</span></button>
-    <button type="button" className="panel-reboot-button" aria-label={`重启关联服务器 ${panel.name}`} title={linkedServer ? "重启关联服务器" : "未关联云服务器，无法重启"} disabled={!linkedServer || activeAction !== null} onClick={() => { if (linkedServer) setServerActionConfirmation({ server: linkedServer, action: "reboot", forceStop: false }); }}><RefreshCw size={15} /><span>重启</span></button>
-    <button type="button" className="danger mobile-panel-delete-icon" aria-label={`删除面板 ${panel.name}`} title="删除面板" disabled={panelActionIds.has(panel.id)} onClick={() => void removePanel(panel)}><Trash2 size={15} aria-hidden="true" /></button>
+    <button type="button" className={`panel-reboot-button${linkedServer ? "" : " is-unlinked"}`} aria-label={`重启关联服务器 ${panel.name}`} title={linkedServer ? "重启关联服务器" : "未关联云服务器，无法重启"} disabled={activeAction !== null} onClick={() => { if (linkedServer) setServerActionConfirmation({ server: linkedServer, action: "reboot", forceStop: false }); else setNotice("该面板未匹配到已接入的云服务器（请先添加对应云账号并同步服务器资产），无法远程重启。"); }}><RefreshCw size={15} /><span>重启</span></button>
+    <button type="button" className="danger" aria-label={`删除面板 ${panel.name}`} title="删除面板" disabled={panelActionIds.has(panel.id)} onClick={() => void removePanel(panel)}><Trash2 size={15} aria-hidden="true" /><span>删除</span></button>
   </div>
 </article>; })}</div><PaginationBar className="store-pagination" page={safePanelListPage} pageSize={panelListPageSize} total={filteredPanels.length} onPageChange={setPanelListPage} onPageSizeChange={(size) => { setPanelListPageSize(size); setPanelListPage(1); }} /></>}
 
@@ -2828,8 +3279,8 @@ export function MobileApp() {
         <section className="mobile-content mobile-settings-menu-page-content">{renderSettingsMenuContent()}</section>
       </div>}
 
-      {tab === "petChat" ? <Suspense fallback={<MobileLoadingSkeleton label="正在打开小小驼" />}><MobilePetChat onBack={() => setTab("more")} onOpenAbout={() => setTab("about")} toolLink={petToolLink} alerts={{ count: mobileActiveAlertCount ?? 0, page: <MobileMonitorAlertsPage compact accounts={accounts} cachedAssets={mobileAssetRows} onActiveCount={setMobileActiveAlertCount} onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} /> }} /></Suspense> : <section ref={mobileContentRef} className={(resourceConfig && !productDialog ? "mobile-content mobile-resource-page" : "mobile-content") + (settingsPageOpen ? " mobile-settings-page-content" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-page-content${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "")}>
-        <MobilePullRefresh containerRef={mobileContentRef} actionRef={pullRefreshActionRef} scopeKey={`${tab}:${selectedAccountId}:${selectedDomain?.asset_key ?? ""}:${selectedBucket?.asset_key ?? ""}:${objectPrefix}:${selectedDatabase?.asset_key ?? ""}:${selectedRedis?.asset_key ?? ""}`} disabled={!!productDialog || tab === "settingsMenu"} onError={setNotice}>
+      {tab === "petChat" ? <Suspense fallback={<MobileLoadingSkeleton label="正在打开小小驼" />}><MobilePetChat onBack={() => setTab("more")} onOpenAbout={() => setTab("about")} toolLink={petToolLink} alerts={{ count: mobileActiveAlertCount ?? 0, page: <MobileMonitorAlertsPage compact accounts={accounts} cachedAssets={mobileAssetRows} onActiveCount={setMobileActiveAlertCount} onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} /> }} /></Suspense> : <section ref={mobileContentRef} className={(resourceConfig && !productDialog ? "mobile-content mobile-resource-page" : "mobile-content") + (settingsPageOpen ? " mobile-settings-page-content" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-page-content${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "") + (tab === "ssh" && sshSessionId ? " mobile-ssh-session-content" : "")}>
+        <MobilePullRefresh containerRef={mobileContentRef} actionRef={pullRefreshActionRef} scopeKey={`${tab}:${selectedAccountId}:${selectedDomain?.asset_key ?? ""}:${selectedBucket?.asset_key ?? ""}:${objectPrefix}:${selectedDatabase?.asset_key ?? ""}:${selectedRedis?.asset_key ?? ""}`} disabled={!!productDialog || tab === "settingsMenu" || (tab === "ssh" && !!sshSessionId)} onError={setNotice}>
 
         {mobileUpdate.info?.available && tab !== "about" && tab !== "settingsMenu" && <button type="button" className="mobile-update-banner" onClick={() => setTab("about")}><ArrowDownToLine size={15} aria-hidden="true" />发现新版 v{mobileUpdate.info.version} · 查看更新</button>}
         {initialPageLoading && !productDialog ? <MobileLoadingSkeleton variant={initialSkeletonVariant} label={tab === "home" ? "正在准备首页数据" : "正在加载页面内容"} /> : tab === "home" ? <MobileHomePage assetError={mobileAssetsError} accounts={accounts} assets={mobileAssetRows} search={homeSearch} favoriteCount={mobileAssetRows.filter(asset => mobileFavoriteKeys.includes(assetFavoriteKey(asset))).length} panelCount={panelConnections.length} sshCount={managedHosts.length} applicationSettings={applicationSettings} onActiveAlertCount={setMobileActiveAlertCount} onNavigate={setTab} onOpenSoftware={openHomeApplication} refreshRef={monitorRefreshRef} /> : tab === "monitorAlerts" ? <MobileMonitorAlertsPage onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} accounts={accounts} onActiveCount={setMobileActiveAlertCount} refreshRef={monitorRefreshRef} cachedAssets={mobileAssetRows} /> : tab === "softwareStore" ? <OfficialPluginsPage mobile key={storePluginId ?? "catalog"} initialPluginId={storePluginId ?? undefined} forceInitialPageMode={!!storePluginId} applicationSettings={applicationSettings} accounts={accounts} localAssets={mobileAssetRows} onStatus={setNotice} onConfirm={message => confirm({ message })} refreshActionRef={storeRefreshRef} onOpenSection={openApplicationSection} onOpenPlugin={() => setNotice("")} onReturnCatalog={() => { setStorePluginId(null); setTab("softwareStore"); }} /> : productDialog || tab === "accounts" ? accountPage : resourcePage}
@@ -3077,39 +3528,15 @@ export function MobileApp() {
           </SharedDialog>
         );
       })()}
-      {mobileQrDebugOpen && (
-        <SharedDialog
-          title="扫一扫（网页调试输入）"
-          subtitle="浏览器未接入原生相机，可直接粘贴二维码内容测试完整识别流程"
-          size="small"
-          showResize={false}
-          className="mobile-qr-result-dialog"
-          onClose={() => setMobileQrDebugOpen(false)}
-          footer={<>
-            <button type="button" className="secondary" onClick={() => setMobileQrDebugOpen(false)}>取消</button>
-            <button
-              type="button"
-              className="primary"
-              disabled={!mobileQrDebugValue.trim()}
-              onClick={() => {
-                const content = mobileQrDebugValue.trim();
-                if (!content) return;
-                setMobileQrDebugOpen(false);
-                setMobileQrResult(content);
-              }}
-            >
-              识别内容
-            </button>
-          </>}
-        >
-          <textarea
-            className="mobile-qr-debug-textarea"
-            rows={4}
-            value={mobileQrDebugValue}
-            onChange={(event) => setMobileQrDebugValue(event.currentTarget.value)}
-            placeholder="粘贴 otpauth:// 验证码链接、配置迁移二维码内容或任意网页链接…"
-          />
-        </SharedDialog>
+      {mobileQrScannerOpen && (
+        <MobileQrScannerOverlay
+          onDecoded={(content) => {
+            setMobileQrScannerOpen(false);
+            setMobileQrResult(content);
+          }}
+          onClose={() => setMobileQrScannerOpen(false)}
+          onNotice={setNotice}
+        />
       )}
       {mobileQrResult && <SharedDialog title="识别到二维码" subtitle="请选择接下来要执行的操作" size="small" showResize={false} className="mobile-qr-result-dialog" onClose={closeMobileQrResult} footer={<button type="button" className="secondary" onClick={closeMobileQrResult}>取消</button>}>
         {mobileQrKind(mobileQrResult) === "authenticator" ? <>

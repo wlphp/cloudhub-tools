@@ -53,12 +53,17 @@ if (command !== "dev" && command !== "build") {
     }
 
     if (command === "build") {
-      // Android init can retain the template launcher. Copy the maintained icon
-      // resources before packaging instead of editing generated manifests.
+      // Android/iOS init can retain the template launcher. Copy the maintained
+      // icon resources before packaging instead of editing generated manifests.
       const androidResources = resolve("src-tauri/gen/android/app/src/main/res");
       if (existsSync(androidResources)) {
         cpSync(resolve("src-tauri/icons/android"), androidResources, { recursive: true });
         console.log("Android 桌面图标已同步为 CloudHub 图标。");
+      }
+      const iosIconSet = resolve("src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset");
+      if (existsSync(iosIconSet)) {
+        cpSync(resolve("src-tauri/icons/ios"), iosIconSet, { recursive: true });
+        console.log("iOS 桌面图标已同步为 CloudHub 图标。");
       }
     }
 

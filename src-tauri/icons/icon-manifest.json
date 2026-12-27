@@ -1,4 +1,7 @@
 {
   "default": "yunshu-tools-source.svg",
-  "bg_color": "#F1F5FA"
+  "bg_color": "#F5F8FC",
+  "android_bg": "yunshu-tools-android-bg.svg",
+  "android_fg": "yunshu-tools-android-fg.svg",
+  "android_fg_scale": 72
 }

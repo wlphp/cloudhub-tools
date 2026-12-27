@@ -179,17 +179,17 @@ body.theme-light .startup-splash-aura-primary {
   place-items: center;
   width: 78px;
   height: 78px;
-  border-radius: 22px;
-  border: 1px solid var(--splash-emblem-border);
-  background: var(--splash-emblem-bg);
-  box-shadow: var(--splash-emblem-shadow);
+  border-radius: 20px;
+  border: 0;
+  background: transparent;
+  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.22));
   overflow: hidden;
   animation: startup-emblem-enter 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .startup-splash-logo {
-  width: 52px;
-  height: 52px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   display: block;
   position: relative;
@@ -307,8 +307,8 @@ body.theme-light .startup-splash-aura-primary {
   }
 
   .startup-splash-logo {
-    width: 58px;
-    height: 58px;
+    width: 100%;
+    height: 100%;
   }
 
   .startup-splash-title {

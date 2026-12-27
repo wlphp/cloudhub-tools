@@ -8322,6 +8322,27 @@ function App() {
               linkedHost={linkedHost}
               onClose={() => setSshPreflight(null)}
               onProceedConnect={(host, port) => void proceedDetachedTerminalForAsset(sshPreflight.asset, sshPreflight.account, host, port)}
+              onOpenSecurityManager={({ account: targetAccount, asset: targetAsset, adapter: targetAdapter, port, instanceName }) => {
+                const targetPayload = targetAsset.payload || {};
+                const regionId = String(targetAsset.region_id || targetPayload._region_id || targetPayload.RegionId || targetAccount.region_id || "");
+                const instanceId = String(targetPayload.InstanceId || targetAsset.asset_key || "");
+                setPanelSecurityDialog({
+                  scene: "ssh",
+                  key: `preflight:${targetAccount.id}:${targetAsset.asset_key}`,
+                  targetName: instanceName,
+                  defaultPort: port,
+                  target: {
+                    account: targetAccount,
+                    asset: targetAsset,
+                    providerLabel: getCloudProvider(targetAccount.cloud_type).label,
+                    regionId,
+                    instanceId,
+                    instanceName,
+                    adapter: targetAdapter,
+                    matchedBy: "linked",
+                  },
+                });
+              }}
               onNotice={setStatus}
             />
           );

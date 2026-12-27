@@ -1,4 +1,12 @@
 /* Mobile presentation for SharedDialog. Desktop keeps its existing appearance. */
+@keyframes mobile-dialog-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes mobile-dialog-pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.965); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 body:has(.mobile-shell) .shared-dialog-backdrop {
   --dialog-surface: var(--mobile-surface);
   --dialog-row: var(--mobile-raised);
@@ -8,15 +16,17 @@ body:has(.mobile-shell) .shared-dialog-backdrop {
   --dialog-border: var(--mobile-border);
   --dialog-accent: var(--mobile-accent-strong);
   --dialog-accent-soft: color-mix(in srgb, var(--mobile-accent) 14%, var(--mobile-surface));
-  --dialog-primary: color-mix(in srgb, var(--mobile-accent) 85%, black);
+  --dialog-primary: color-mix(in srgb, var(--mobile-accent) 88%, black);
   --dialog-primary-end: var(--dialog-primary);
-  padding: max(12px, env(safe-area-inset-top, 0px)) 12px max(12px, env(safe-area-inset-bottom, 0px));
-  background: #1515157d;
-  backdrop-filter: blur(8px);
+  padding: max(14px, env(safe-area-inset-top, 0px)) 14px max(14px, env(safe-area-inset-bottom, 0px));
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: mobile-dialog-fade-in 180ms cubic-bezier(.22, .8, .3, 1);
 }
 body.theme-light:has(.mobile-shell) .shared-dialog-backdrop {
   --dialog-accent-soft: color-mix(in srgb, var(--mobile-accent) 10%, var(--mobile-surface));
-  background: #18181870;
+  background: rgba(15, 23, 42, 0.34);
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog {
   --mobile-bg: var(--dialog-row);
@@ -38,20 +48,31 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog {
   --jb-border-strong: var(--dialog-border);
   --jb-accent: var(--dialog-accent);
   --jb-accent-soft: var(--dialog-accent-soft);
-  width: min(760px, calc(100vw - 24px));
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
+  width: min(760px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 28px);
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--dialog-border) 80%, transparent);
-  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--dialog-border) 55%, transparent);
+  border-radius: 20px;
   background: var(--dialog-surface);
   color: var(--dialog-text);
-  box-shadow: 0 20px 60px #0004;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42), 0 4px 16px rgba(0, 0, 0, 0.22);
+  animation: mobile-dialog-pop-in 220ms cubic-bezier(.2, .85, .25, 1);
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-dialog-small { width: min(520px, calc(100vw - 24px)); }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-confirm-dialog { width: min(440px, calc(100vw - 24px)); }
+body.theme-light:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog {
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 22px 56px rgba(15, 23, 42, 0.16), 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(.mobile-shell) .shared-dialog-backdrop,
+  body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog {
+    animation: none;
+  }
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-dialog-small { width: min(520px, calc(100vw - 28px)); }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-confirm-dialog { width: min(440px, calc(100vw - 28px)); }
 /* Identity cards follow the member-center reference while retaining SharedDialog focus and Escape behavior. */
 body:has(.mobile-shell) .shared-dialog-backdrop .mobile-member-identity-dialog {
   position: relative;
@@ -236,29 +257,36 @@ body:has(.mobile-shell) .shared-dialog-backdrop .mobile-identity-card-error + .m
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog > .modal-head {
   position: relative;
   top: auto;
-  min-height: 52px;
-  gap: 10px;
+  min-height: 58px;
+  gap: 11px;
   margin: 0;
-  padding: 14px 16px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dialog-border) 70%, transparent);
+  padding: 16px 16px 10px;
+  border-bottom: 0;
   background: transparent;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .shared-dialog-heading h2 { font-size: var(--mobile-fs-title); font-weight: 600; letter-spacing: -.2px; line-height: 1.35; }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .shared-dialog-heading p { font-size: var(--mobile-fs-body); line-height: 1.45; color: var(--mobile-muted); }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .shared-dialog-heading { gap: 2px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .shared-dialog-heading h2 { font-size: 16px; font-weight: 650; letter-spacing: -.015em; line-height: 1.32; color: var(--dialog-text); }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .shared-dialog-heading p { font-size: 12px; line-height: 1.4; color: var(--mobile-muted); }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog > .modal-head > svg,
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-dialog-mobile-icon {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
   box-sizing: border-box;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--mobile-accent-soft);
-  color: var(--mobile-accent);
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-accent) 11%, transparent);
+  color: var(--mobile-accent-strong);
+}
+body.theme-light:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog > .modal-head > svg,
+body.theme-light:has(.mobile-shell) .shared-dialog-backdrop .shared-dialog-mobile-icon {
+  background: color-mix(in srgb, var(--mobile-accent) 9%, transparent);
+  color: var(--mobile-accent-strong);
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog > .modal-head > svg { padding: 8px; }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-dialog-mobile-icon > svg { width: 18px; height: 18px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-dialog-mobile-icon > svg { width: 17px; height: 17px; stroke-width: 1.85; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog > .modal-head > .lucide-cloud { fill: var(--dialog-primary-end); stroke: var(--dialog-primary-end); }
 body:has(.mobile-shell) .shared-dialog-backdrop .dialog-header-actions { gap: 6px; align-self: center; flex-wrap: nowrap; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .dialog-header-actions > button {
@@ -266,36 +294,40 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .dialog-h
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  height: 34px;
-  min-height: 34px;
+  height: 32px;
+  min-height: 32px;
   width: auto !important;
   min-width: 0 !important;
   gap: 5px;
-  padding: 0 12px !important;
-  border: 1px solid var(--mobile-border) !important;
-  border-radius: 8px !important;
-  background: var(--mobile-surface) !important;
+  padding: 0 11px !important;
+  border: 1px solid color-mix(in srgb, var(--mobile-border) 75%, transparent) !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--mobile-raised) 70%, transparent) !important;
   color: var(--mobile-text) !important;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .dialog-header-actions > button.close {
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
-  padding: 0;
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
   border: 0 !important;
   border-radius: 999px !important;
-  background: color-mix(in srgb, var(--mobile-raised) 85%, transparent) !important;
+  background: color-mix(in srgb, var(--mobile-text) 6%, transparent) !important;
   color: var(--mobile-muted) !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .dialog-header-actions > button.close:hover {
+  background: color-mix(in srgb, var(--mobile-text) 10%, transparent) !important;
+  color: var(--mobile-text) !important;
 }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .dialog-size-button { display: none !important; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(.modal-body, .modal-form-content) { min-width: 0; min-height: 0; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body {
-  padding: 14px 16px;
+  padding: 8px 16px 14px;
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-block: 16px;
@@ -451,14 +483,56 @@ body:has(.mobile-shell) .shared-dialog-backdrop .dialog-field {
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog label:has(> input[type="checkbox"]) { flex-direction: row; align-items: flex-start; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog label.auth-pin-toggle { align-items: center; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog label.auth-pin-toggle > input[type="checkbox"] { margin: 0; }
-/* Search labels contain an inset icon rather than a stacked field caption. */
+/* Search labels use flex layout with an inline icon so icon and text never overlap. */
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(label.cloud-sync-history-search, label.cloud-backup-search) {
-  display: block;
-  margin: 0 0 16px;
-  padding: 0;
-  background: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  height: 40px;
+  margin: 0 0 10px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mobile-text) 5.5%, transparent);
+  color: var(--mobile-muted);
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(.cloud-sync-history-search, .cloud-backup-search) > input[type="search"] { padding-left: 36px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(.cloud-sync-history-search, .cloud-backup-search) > svg {
+  position: static;
+  transform: none;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(.cloud-sync-history-search, .cloud-backup-search) > input[type="search"] {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--mobile-text);
+  font-size: 13px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(.cloud-sync-history-search, .cloud-backup-search) > input[type="search"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-body :is(label.cloud-sync-history-search, label.cloud-backup-search):focus-within {
+  border-color: color-mix(in srgb, var(--mobile-accent) 45%, transparent);
+  background: var(--mobile-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mobile-accent) 10%, transparent);
+  outline: none;
+}
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .cloud-backup-toolbar > label.cloud-backup-search { margin-bottom: 0; }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog input[type="checkbox"] { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--mobile-accent); }
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -502,8 +576,8 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog :is(.moda
   gap: 10px;
   margin: 0;
   /* 底部安全区由 .shared-dialog-backdrop 的内边距统一预留，这里不再叠加，否则按钮下方出现双倍空白。 */
-  padding: 12px 16px 14px;
-  border-top: 1px solid color-mix(in srgb, var(--dialog-border) 70%, transparent);
+  padding: 12px 16px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--dialog-border) 45%, transparent);
   background: var(--dialog-surface);
   box-shadow: none;
 }
@@ -515,20 +589,35 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-ac
   gap: 6px;
   width: auto;
   min-width: 0;
-  min-height: 44px;
+  height: 42px;
+  min-height: 42px;
   margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--dialog-border);
-  border-radius: 10px !important;
-  background: var(--dialog-row) !important;
+  padding: 0 14px;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: color-mix(in srgb, var(--mobile-text) 6.5%, transparent) !important;
   color: var(--mobile-text);
   font: inherit;
-  font-size: var(--mobile-fs-control);
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1;
+  box-shadow: none;
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]):not(:disabled) { flex-grow: 1.6; border-color: var(--dialog-primary) !important; background: var(--dialog-primary) !important; color: #fff !important; box-shadow: 0 3px 8px color-mix(in srgb, var(--dialog-primary) 12%, transparent); }
-body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]):disabled { flex-grow: 1.6; border-color: var(--dialog-border) !important; background: var(--dialog-row) !important; color: var(--mobile-muted) !important; box-shadow: none !important; opacity: .78; }
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]):not(:disabled) {
+  flex-grow: 1.5;
+  border: 0 !important;
+  background: var(--dialog-primary) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--dialog-primary) 26%, transparent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > :is(.primary, .ai-primary, button[type="submit"]):disabled {
+  flex-grow: 1.5;
+  border: 0 !important;
+  background: color-mix(in srgb, var(--mobile-text) 6%, transparent) !important;
+  color: var(--mobile-muted) !important;
+  box-shadow: none !important;
+  opacity: .72;
+}
 /* 页脚只有一个按钮（包含前面有共 N 条等统计 span 的情况）时不再拉伸成整行巨条，右对齐紧凑展示。 */
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-actions > button:only-of-type { flex: 0 0 auto; min-width: 112px; margin-left: auto; }
 /* 弹层正文里的功能页脚（回收站关闭栏等 footer 元素）会命中通用页脚规则，其底部安全区同样交给 backdrop 预留。 */

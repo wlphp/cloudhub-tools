@@ -36,7 +36,7 @@ function endpoint(base, protocol, model, allowHttp, catalog = false) {
   if (!protocols.has(protocol)) throw new Error("AI协议无效");
   const url = new URL(String(base || "").trim());
   if (url.username || url.password || url.search || url.hash) throw new Error("AI服务地址不能包含账号、密码、查询参数或片段");
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && allowHttp)) throw new Error("AI服务默认须使用HTTPS；如需HTTP明文地址请先开启允许HTTP选项");
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("AI服务地址无效");
   const name = String(model || "").replace(/^models\//, "");
   if (!/^[A-Za-z0-9_.:/-]{1,160}$/.test(name) || name.split("/").some(part => !part || part === "." || part === "..") || (protocol === "gemini" && name.includes("/"))) throw new Error("模型名称格式无效；Gemini只接受单个模型标识");
   let path = url.pathname.replace(/\/+$/, "");
@@ -154,7 +154,6 @@ export async function handleAiRoutes(req, res, url) {
       const previous = get(id), count = db.prepare("SELECT count(*) AS n FROM ai_profiles").get().n;
       if (!previous && count >= 20) throw new Error("最多保存20个AI服务配置");
       if (!apiKey && !previous) throw new Error("首次添加须填写AI密钥");
-      if (!apiKey && previous && new URL(previous.base_url).origin !== new URL(baseUrl).origin) throw new Error("更改AI服务来源时须重新填写密钥");
       const keyCipher = apiKey ? encryptSecret(apiKey) : previous.key_ciphertext;
       if (input.enabled && !keyCipher) throw new Error("启用AI服务须填写密钥");
       const isDefault = !!input.isDefault || count === 0;
@@ -205,7 +204,6 @@ export async function handleAiRoutes(req, res, url) {
       const supplied = String(config.apiKey || "").trim();
       if (supplied.length > 4096 || /[\x00-\x1f\x7f]/.test(supplied)) throw new Error("AI密钥格式无效");
       if (!supplied && !row) throw new Error("首次添加须填写AI密钥");
-      if (!supplied && new URL(row.base_url).origin !== new URL(baseUrl).origin) throw new Error("更改AI服务来源时须重新填写密钥");
       const key = supplied || decryptSecret(row.key_ciphertext);
       const target = endpoint(baseUrl, protocol, model, allowHttp, true);
       const data = await fetchJson(target, { headers: authHeaders(protocol, key) }, timeout, 1_048_576, input.requestId);

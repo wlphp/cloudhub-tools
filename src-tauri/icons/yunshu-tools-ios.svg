@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef3f8"/>
+    </linearGradient>
+    <linearGradient id="cloud" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#ff9b42"/>
+      <stop offset="0.5" stop-color="#f76314"/>
+      <stop offset="1" stop-color="#dc4405"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed porcelain background for iOS system superellipse mask -->
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#bg)"/>
+
+  <path d="M 320 716
+           H 712
+           C 800 716 864 652 864 568
+           C 864 488 804 428 728 420
+           C 700 308 604 236 492 236
+           C 376 236 280 312 256 424
+           C 188 440 144 496 144 568
+           C 144 652 212 716 320 716
+           Z"
+        fill="url(#cloud)"/>
+  <path d="M 368 480 L 456 544 L 368 608"
+        fill="none" stroke="#ffffff" stroke-width="56"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="512" y1="608" x2="632" y2="608"
+        stroke="#ffffff" stroke-width="56" stroke-linecap="round"/>
+</svg>

@@ -401,21 +401,18 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
       {draft && <SharedDialog sizeStorageKey="features/ai/ai-settings/ai-settings" title={draft.id ? "编辑模型供应商" : "添加模型供应商"} className="ai-config-form ai-config-dialog ai-workbench" bodyClassName="ai-config-dialog-body" initialFocus={"input[maxlength='120']"} noValidate onSubmit={event => void save(event)} onClose={closeEditor} closeLabel="取消编辑模型供应商" closeDisabled={saving} footerClassName="ai-actions ai-workbench-footer" footer={<>{!draft.id && <button type="button" className="ai-reselect-preset" disabled={saving || fetchingModels} onClick={() => { clearKeyDisplay(); setDraft(null); setPickerModels(null); setModelPickerOpen(false); setPickerMessage(""); setMessage(""); setPresetPickerOpen(true); }}>重选厂商</button>}<button type="button" disabled={saving} onClick={closeEditor}>取消</button><button type="submit" className="ai-primary" disabled={saving || fetchingModels}><Save size={15} />{saving ? "处理中…" : "保存配置"}</button></>}>
         <label>配置名称<input autoFocus required maxLength={120} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="例如：我的运维模型" /></label>
         <label>接口协议<select disabled={saving || fetchingModels} value={draft.protocol} onChange={e => { const next = protocols.find(p => p.value === e.target.value)!; setPickerModels(null); setPickerMessage(""); setDraft({ ...draft, protocol: next.value, baseUrl: protocols.some(p => p.url === draft.baseUrl) ? next.url : draft.baseUrl }); }}>{protocols.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
-        <label>服务地址<input disabled={saving || fetchingModels} required maxLength={512} value={draft.baseUrl} onChange={e => { setPickerModels(null); setPickerMessage(""); setDraft({ ...draft, baseUrl: e.target.value }); }} placeholder="HTTPS地址，可包含网关路径前缀" /></label>
-        {/^http:\/\//i.test(draft.baseUrl.trim()) && !draft.allowLoopbackHttp && (
-          <label className="ai-http-inline-warning">
-            <input type="checkbox" checked={draft.allowLoopbackHttp} onChange={e => { setMessage(""); setPickerMessage(""); setDraft({ ...draft, allowLoopbackHttp: e.target.checked }); }} />
-            <span>检测到非 HTTPS 地址：勾选以允许 HTTP 明文服务（本地网关或自建中转站）</span>
-          </label>
-        )}
+        <label>服务地址<input disabled={saving || fetchingModels} required maxLength={512} value={draft.baseUrl} onChange={e => { setPickerModels(null); setPickerMessage(""); setDraft({ ...draft, baseUrl: e.target.value }); }} placeholder="HTTP 或 HTTPS 地址，可包含网关路径前缀" /></label>
         <div className="ai-key-field"><label htmlFor="ai-api-key">API Key</label><div className="ai-key-input"><input id="ai-api-key" disabled={saving || revealing || fetchingModels} type={keyVisible ? "text" : "password"} autoComplete="new-password" spellCheck={false} required={!draft.id || (draft.enabled && !profiles.find(p=>p.id===draft.id)?.hasKey)} maxLength={4096} value={draft.apiKey || revealedKey} onChange={e => { keyRequest.current++; setRevealedKey(""); setDraft({ ...draft, apiKey: e.target.value }); }} placeholder={draft.id ? "留空保留已保存密钥；未携带密钥的导入配置需补填" : "本地加密保存"} /><button type="button" disabled={saving || revealing} aria-label={keyVisible ? "隐藏 API Key" : "查看 API Key"} aria-pressed={keyVisible} title={revealing ? "正在读取…" : keyVisible ? "隐藏密钥" : "查看密钥"} onClick={() => void toggleKey()}>{keyVisible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></div>
         {(() => {
           const entries = draft.models?.length ? draft.models : [draft.model];
+          const nonEmptyModels = [...new Set(entries.map(item => item.trim()).filter(Boolean))];
+          const enabledVisionSet = new Set(draft.visionModels || []);
+          const allVisionEnabled = nonEmptyModels.length > 0 && nonEmptyModels.every(item => enabledVisionSet.has(item));
           const canQueryModels = Boolean(draft.baseUrl.trim() && (draft.apiKey?.trim() || profiles.find(p => p.id === draft.id)?.hasKey));
           const activeDefaultIndex = entries.indexOf(draft.model) >= 0 ? entries.indexOf(draft.model) : 0;
           return (
             <fieldset className="ai-models-fieldset" aria-label="模型ID配置">
-              <legend>可用模型 <span className="ai-model-count-badge">{entries.filter(item => item.trim()).length}</span></legend>
+              <legend>可用模型 <span className="ai-model-count-badge">{nonEmptyModels.length}</span></legend>
               <div className="ai-models-toolbar">
                 <button
                   type="button"
@@ -426,6 +423,16 @@ export function AiSettings({ embedded = false }: { embedded?: boolean }) {
                 >
                   {fetchingModels ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : <ArrowDownToLine size={13} aria-hidden="true" />}
                   {fetchingModels ? "正在获取…" : "获取模型列表"}
+                </button>
+                <button
+                  type="button"
+                  className={`ai-model-query-button${allVisionEnabled ? " is-active" : ""}`}
+                  disabled={saving || fetchingModels || nonEmptyModels.length === 0}
+                  title={allVisionEnabled ? "关闭当前全部模型的视觉能力" : "一键为当前全部模型开启视觉能力"}
+                  onClick={() => setDraft({ ...draft, visionModels: allVisionEnabled ? [] : nonEmptyModels })}
+                >
+                  <Eye size={13} aria-hidden="true" />
+                  {allVisionEnabled ? "全部关闭视觉" : "全部开启视觉"}
                 </button>
                 {fetchingModels && modelQueryRequest.current && (
                   <button

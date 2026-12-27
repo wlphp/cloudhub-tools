@@ -20,9 +20,12 @@ body .shared-dialog-backdrop .cloud-backup-versions.cloud-backup-versions .cloud
 .cloud-backup-versions .cloud-backup-device { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cloud-backup-versions .cloud-backup-device strong { font-size: 13px; font-weight: 600; }
 .cloud-backup-versions .cloud-backup-device .data-settings-badge { padding: 1px 6px; border-radius: 4px; background: var(--jb-accent-soft); color: var(--jb-accent-strong); font-size: 11px; line-height: 18px; }
-.cloud-backup-versions .cloud-backup-id { margin-top: 2px; color: var(--jb-muted); font-size: 11px; }
-.cloud-backup-versions .cloud-backup-id summary { width: fit-content; cursor: pointer; padding-block: 3px; }
-.cloud-backup-versions .cloud-backup-id > span { display: block; padding-block: 4px; overflow-wrap: anywhere; user-select: text; }
+.cloud-backup-versions .cloud-backup-id { margin-top: 3px; color: var(--jb-muted); font-size: 11px; }
+.cloud-backup-versions .cloud-backup-id summary { display: inline-flex; align-items: center; gap: 4px; width: fit-content; cursor: pointer; padding-block: 2px; list-style: none; }
+.cloud-backup-versions .cloud-backup-id summary::-webkit-details-marker { display: none; }
+.cloud-backup-versions .cloud-backup-id summary > svg { transition: transform 0.16s ease; opacity: 0.72; }
+.cloud-backup-versions .cloud-backup-id[open] summary > svg { transform: rotate(180deg); }
+.cloud-backup-versions .cloud-backup-id > span { display: block; padding-block: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; user-select: text; }
 .cloud-backup-versions .cloud-backup-last-download { display: block; color: var(--jb-muted); font-size: 11px; }
 .cloud-backup-versions .cloud-backup-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 body .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--jb-border-strong); border-radius: 6px; background: var(--jb-surface-2); box-shadow: none; color: var(--jb-text); font: inherit; font-size: 12px; min-height: 32px; transform: none; cursor: pointer; }
@@ -59,42 +62,185 @@ body .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions .c
   .cloud-backup-versions .cloud-backup-id summary { min-height: 24px; padding-block: 2px; line-height: 24px; }
   .cloud-backup-versions .cloud-backup-total { flex: 1 0 100%; }
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions.cloud-backup-versions > .modal-body { padding: 16px; }
-
-/* Mobile version picker keeps the desktop table hierarchy in readable cards. */
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions.cloud-backup-versions > .modal-body { padding: 14px; }
+/* Mobile version picker: grouped list inside a single refined surface, borderless badges, clean actions. */
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions.cloud-backup-versions > .modal-body { padding: 8px 16px 14px; }
 body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-toolbar { gap: 10px; margin-bottom: 12px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-search { overflow: visible; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-search input[type="search"] { border-radius: 11px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-sort { justify-content: flex-start; gap: 9px; padding-inline: 2px; color: var(--mobile-muted); }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-sort select { flex: 1 1 auto; border-radius: 10px; background: var(--mobile-surface); color: var(--mobile-text); }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-sort { justify-content: space-between; align-items: center; gap: 8px; padding-inline: 2px; color: var(--mobile-muted); font-size: 12px; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-sort select {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 180px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 28px 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--mobile-text) 5.5%, transparent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238c8c94' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 13px;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--mobile-text);
+  font-size: 12px;
+  font-weight: 500;
+}
 body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-table { min-height: 0; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list tr { gap: 7px 10px; margin-bottom: 9px; padding: 12px; border: 1px solid var(--mobile-border); border-radius: 12px; background: var(--mobile-bg); }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list tr:last-child { margin-bottom: 0; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--mobile-border) 55%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--mobile-raised) 55%, var(--mobile-surface));
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list tbody { display: block; width: 100%; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--mobile-border) 60%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list tr:last-child { border-bottom: 0; }
 body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device { gap: 6px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device strong { color: var(--mobile-text); font-size: 14px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device .data-settings-badge { padding: 2px 7px; border: 1px solid color-mix(in srgb,var(--mobile-accent) 20%,var(--mobile-border)); border-radius: 999px; background: color-mix(in srgb,var(--mobile-accent) 8%,var(--mobile-surface)); color: var(--mobile-accent-strong); font-size: 10px; line-height: 1.4; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-id { margin: 0; color: var(--mobile-muted); }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-id summary { min-height: 28px; padding-block: 2px; line-height: 24px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list td:nth-child(2) { color: var(--mobile-muted); font-size: 12px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list td:nth-child(3) { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; color: var(--mobile-muted); font-size: 11px; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device strong { color: var(--mobile-text); font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device .data-settings-badge {
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-accent) 11%, transparent);
+  color: var(--mobile-accent-strong);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device .data-settings-badge.is-latest {
+  background: color-mix(in srgb, #16a34a 13%, transparent);
+  color: #15803d;
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device .data-settings-badge.is-encrypted {
+  background: color-mix(in srgb, #d97706 13%, transparent);
+  color: #b45309;
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-device .data-settings-badge.is-plain {
+  background: color-mix(in srgb, var(--mobile-text) 6%, transparent);
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-id { margin-top: 3px; color: var(--mobile-muted); }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-id summary {
+  min-height: 20px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-id > span {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mobile-text) 5%, transparent);
+  font-size: 10.5px;
+  color: var(--mobile-text);
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list td:nth-child(2) {
+  grid-column: 1;
+  color: var(--mobile-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list td:nth-child(3) {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  color: var(--mobile-muted);
+  font-size: 11px;
+}
 body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-last-download { display: inline; margin: 0; color: var(--mobile-muted); }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list td:last-child { margin-top: 2px; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-row-actions { justify-content: flex-end; gap: 8px; }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions button { min-width: 76px; min-height: 44px; padding: 0 12px; border-color: var(--mobile-border); border-radius: 6px; background: var(--mobile-surface); color: var(--mobile-text); font-weight: 500; box-shadow: none; }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions button:first-child { border-color: color-mix(in srgb,var(--mobile-accent) 28%,var(--mobile-border)); background: color-mix(in srgb,var(--mobile-accent) 7%,var(--mobile-surface)); color: var(--mobile-accent-strong); }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions .cloud-backup-delete { min-width: 44px; width: 44px; padding: 0; border-color: transparent; background: transparent; color: var(--mobile-muted); gap: 0; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-sync-version-list td:last-child { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin-top: 0; }
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-row-actions { justify-content: flex-end; gap: 6px; flex-wrap: nowrap; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions button {
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 0 !important;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+  gap: 4px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions button svg { width: 13px; height: 13px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions button:first-child {
+  background: color-mix(in srgb, var(--mobile-accent) 12%, transparent) !important;
+  color: var(--mobile-accent-strong) !important;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-row-actions .cloud-backup-delete {
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+  background: color-mix(in srgb, var(--mobile-danger, #dc2626) 9%, transparent) !important;
+  color: var(--mobile-danger, #dc2626) !important;
+  gap: 0;
+}
 body:has(.mobile-shell) .cloud-backup-delete-label { display: none; }
-.cloud-backup-download-details summary { min-height: 44px; align-content: center; cursor: pointer; }
+.cloud-backup-download-details summary { min-height: 28px; align-content: center; cursor: pointer; }
 body:has(.mobile-shell) .cloud-backup-versions td[data-label="本机下载记录"]:empty { display: none; }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-expand { display: block; width: 100%; min-height: 44px; margin-top: 10px; border: 1px solid var(--mobile-border); border-radius: 6px; background: var(--mobile-surface); color: var(--mobile-accent-strong); font: inherit; font-size: 13px; box-shadow: none; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-search { display: flex; align-items: center; border: 1px solid var(--mobile-border); border-radius: 8px; background: var(--mobile-surface); }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-search:focus-within { border-color: var(--mobile-accent); outline: 2px solid var(--mobile-accent); outline-offset: 1px; }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions.cloud-backup-versions .cloud-backup-search input[type="search"] { border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; }
-body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-total { flex: 1 0 100%; margin: 0; padding: 0 2px 2px; color: var(--mobile-muted); }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions > .modal-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions > .modal-actions > .cloud-backup-total { grid-column: 1 / -1; }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions > .modal-actions > button { min-height: 44px; border-radius: 10px; font-weight: 600; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions .cloud-backup-expand {
+  display: block;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mobile-text) 5%, transparent);
+  color: var(--mobile-accent-strong);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  box-shadow: none;
+}
+body:has(.mobile-shell) .cloud-backup-versions .cloud-backup-total {
+  flex: 1 1 auto;
+  margin: 0 auto 0 0;
+  padding: 0;
+  color: var(--mobile-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions > .modal-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px 14px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-versions > .modal-actions > button {
+  flex: 0 0 auto;
+  min-width: 72px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px !important;
+  font-size: 13px;
+}
 
 body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-download-dialog { width: min(520px,calc(100vw - 24px)); }
 body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-download-dialog > .cloud-backup-download-body { display: grid; gap: 14px; padding: 16px; }
@@ -150,4 +296,15 @@ body .shared-dialog-backdrop .cloud-sync-history-dialog.cloud-sync-history-dialo
   .cloud-sync-history-table td:last-child { grid-column: 1 / -1; color: var(--jb-muted); }
   .cloud-sync-history-pagination button { min-width: 44px; min-height: 44px; }
 }
-body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog.cloud-sync-history-dialog > .modal-body { padding: 16px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog.cloud-sync-history-dialog > .modal-body { padding: 12px 14px 14px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table-wrap { min-height: 80px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table, body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table tbody { display: block; width: 100%; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table thead { display: none; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--mobile-border); border-radius: 11px; background: var(--mobile-surface); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table tr:last-child { margin-bottom: 0; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table td { display: block; padding: 0; border: 0; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table td:first-child { grid-column: 1; color: var(--mobile-text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table td:nth-child(2) { grid-column: 2; grid-row: 1; padding: 1px 7px; border: 1px solid var(--mobile-border); border-radius: 999px; background: var(--mobile-raised); color: var(--mobile-muted); font-size: 10.5px; font-weight: 600; line-height: 1.5; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog .cloud-sync-history-table td:last-child { grid-column: 1 / -1; padding: 5px 8px; border-radius: 7px; background: var(--mobile-raised); color: var(--mobile-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; line-height: 1.45; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog > .modal-actions { padding: 10px 14px 12px; }
+body:has(.mobile-shell) .shared-dialog-backdrop .cloud-sync-history-dialog > .modal-actions > button { height: 36px; min-height: 36px; border-radius: 9px; font-size: 13px; font-weight: 600; }
