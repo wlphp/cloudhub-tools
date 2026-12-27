@@ -13,6 +13,7 @@ import { petAppearances } from "./appearances";
 import { PetPortrait } from "./PetPortrait";
 import { PetChatSettings, type PetChatPage } from "./PetChatSettings";
 import { petComputerCommand, requestsDesktopWorkbook, type PetComputerCommand } from "./petComputerCommand";
+import { extractPetDomainTarget, runPetAliyunDomainCheck } from "./petDomainCheck";
 import { PetChatModelDialog, petChatModels } from "./PetChatModelDialog";
 
 const RECORD_RATE = 16000;
@@ -50,9 +51,13 @@ function pcmToBase64(pcm: Int16Array): string {
   for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
   return btoa(binary);
 }
-function microphoneError(error: unknown): string {
+function microphoneError(error: unknown, mobile = false): string {
   const name = (error as DOMException)?.name || "";
-  if (name === "NotAllowedError" || name === "SecurityError") return "麦克风权限被拒绝，请在系统设置中允许桌面应用使用麦克风后重试。";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return mobile
+      ? "麦克风权限未开启，请在手机「设置 → 应用管理 → 云枢工具箱 → 权限」中允许麦克风后重试。"
+      : "麦克风权限被拒绝，请在系统设置中允许桌面应用使用麦克风后重试。";
+  }
   if (name === "NotFoundError" || name === "OverconstrainedError") return "未检测到可用麦克风，请连接麦克风后重试。";
   if (name === "NotReadableError") return "麦克风被其他应用占用，请关闭占用后重试。";
   return "麦克风启动失败，请检查设备后重试。";
@@ -786,10 +791,17 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
         return;
       }
       const command = !mobile && typeof voiceTurn?.localReply !== "string" && !sentImage ? petComputerCommand(userMessage.text) : null;
+      const domainTarget = !sentAttachment && !sentImage && !command && voiceTurn?.localReply === undefined
+        ? extractPetDomainTarget(userMessage.text)
+        : null;
       const useMobileAgent = mobile && !preview && !!service && !/^查云枢即将到期的证书[。？?！!]*$/.test(userMessage.text);
-      const localReply = sentAttachment || useMobileAgent ? null : command ? await onComputerCommand(command) : voiceTurn?.localReply === undefined
-        ? await client.chatLookup(userMessage.text, !!sentImage)
-        : voiceTurn.localReply;
+      const localReply = sentAttachment ? null : command ? await onComputerCommand(command) : domainTarget
+        ? await runPetAliyunDomainCheck(domainTarget.domain, domainTarget.displayTarget).catch(() =>
+            client.chatLookup(userMessage.text, false, useMobileAgent)
+          )
+        : voiceTurn?.localReply === undefined
+          ? await client.chatLookup(userMessage.text, !!sentImage, useMobileAgent)
+          : voiceTurn.localReply;
       if (!mounted.current || request.current !== id) return;
       lookupRequest.current = null;
       if (localReply !== null) {
@@ -924,7 +936,8 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
     try {
       // 手机 WebView 使用设备采样率，采集后的音频由 mergePcm 转为 16 kHz。
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current || !visibleRef.current || (mobile && document.visibilityState !== "visible")) return;
+      // Android 系统权限弹窗刚关闭瞬间 visibilityState 可能尚未切回 visible，避免首次授权后误中断录音。
+      if (!mounted.current || !visibleRef.current) return;
       context = new AudioContext(mobile ? undefined : { sampleRate: RECORD_RATE });
       if (context.state === "suspended") await context.resume().catch(() => {});
       const source = context.createMediaStreamSource(stream);
@@ -945,7 +958,7 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       recordingStarted = true;
       setRecording(true); setRecordSeconds(0);
     } catch (e) {
-      if (mounted.current && visibleRef.current) setError(microphoneError(e));
+      if (mounted.current && visibleRef.current) setError(microphoneError(e, mobile));
     } finally {
       if (!recordingStarted) {
         stream?.getTracks().forEach(track => track.stop());
@@ -1185,7 +1198,9 @@ export function PetChat({ settings, settingsReady, onSettingsSave, page, onPageC
       <input type="text" className="pet-chat-approval-reason" value={approvalDenyReason} disabled={approvalBusy} maxLength={200} placeholder="拒绝原因（可选，点击拒绝后将反馈给模型调整方案）" onChange={e => setApprovalDenyReason(e.target.value)} />
       <div className="pet-chat-tool-actions">
         <button type="button" disabled={approvalBusy} onClick={() => void resolveAgentApproval("deny")}>拒绝</button>
-        <button type="button" disabled={approvalBusy} onClick={() => void resolveAgentApproval("allow_session")}>本轮允许同类</button>
+        {pendingApproval.tool !== "cloudhub_open_security_group_port" && (
+          <button type="button" disabled={approvalBusy} onClick={() => void resolveAgentApproval("allow_session")}>本轮允许同类</button>
+        )}
         <button type="button" className="primary" disabled={approvalBusy} onClick={() => void resolveAgentApproval("allow_once")}>允许本次</button>
       </div>
     </div>}

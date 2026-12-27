@@ -29,6 +29,7 @@ const actions: Readonly<Record<string, PetComputerAction>> = {
   重启: "restart", 重启电脑: "restart", 重新启动电脑: "restart",
   锁屏: "lock", 锁定电脑: "lock", 打开任务管理器: "taskManager",
   打开文件资源管理器: "explorer", 打开资源管理器: "explorer",
+  重启资源管理器: "restartExplorer", 重启文件资源管理器: "restartExplorer",
   "shutdown /s /t 0": "shutdown", "shutdown /r /t 0": "restart",
   "taskmgr": "taskManager", "explorer": "explorer",
 };

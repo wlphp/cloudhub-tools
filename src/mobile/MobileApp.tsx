@@ -92,10 +92,11 @@ import { InstanceApiLogsDialog } from "../features/servers/InstanceApiLogsDialog
 import { MemberAvatar } from "../features/member/MemberDialog";
 import { memberClient, memberHasExperienceOfficerIdentity, type Member } from "../platform/clients/member";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { CacheCleanupPage, formatCacheBytes, loadCombinedCacheSummary } from "../features/settings/CacheCleanupPage";
 
 const MobilePetChat = lazy(() => import("./MobilePetChat"));
 
-type MobileTab = MobileMigrationDestination | "accounts" | "servers" | "domains" | "assets" | "favorites" | "storage" | "databases" | "redis" | "certificates" | "ssh" | "panels" | "sync" | "settings" | "settingsMenu" | "networkSettings" | "appLock" | "appLockPin" | "appLockPattern" | "operationLogs" | "apiLogs" | "about" | "flow" | "authenticator" | "personalProfile" | "member" | "more" | "home" | "monitorAlerts" | "softwareStore" | "petChat";
+type MobileTab = MobileMigrationDestination | "accounts" | "servers" | "domains" | "assets" | "favorites" | "storage" | "databases" | "redis" | "certificates" | "ssh" | "panels" | "sync" | "cacheCleanup" | "settings" | "settingsMenu" | "networkSettings" | "appLock" | "appLockPin" | "appLockPattern" | "operationLogs" | "apiLogs" | "about" | "flow" | "authenticator" | "personalProfile" | "member" | "more" | "home" | "monitorAlerts" | "softwareStore" | "petChat";
 
 const petToolDestinations = new Map<string, { label: string; tab: MobileTab | "notes" }>([
   ["assets", { label: "资产", tab: "assets" }],
@@ -602,6 +603,15 @@ export function MobileApp() {
   const [accountActionMenu, setAccountActionMenu] = useState<{ account: Account; x: number; y: number } | null>(null);
   const [newAccountCloud, setNewAccountCloud] = useState("aliyun");
   const [notice, setNotice] = useState("");
+  const [mobileCacheBytes, setMobileCacheBytes] = useState<number | null>(null);
+  useEffect(() => {
+    if (tab !== "settingsMenu") return;
+    let active = true;
+    void loadCombinedCacheSummary().then(summary => {
+      if (active) setMobileCacheBytes(summary.cleanableBytes);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [tab]);
   const [appLockStatus, setAppLockStatus] = useState<AppLockStatus | null>(null);
   const [appLockLocked, setAppLockLocked] = useState(false);
   const appLockStatusRef = useRef<AppLockStatus | null>(null);
@@ -1116,6 +1126,11 @@ export function MobileApp() {
     catch { setNotice("读取 API 日志失败"); }
     finally { setApiLogsLoading(false); }
   }, []);
+
+  useEffect(() => {
+    if (tab === "operationLogs") void refreshOperationLogs();
+    else if (tab === "apiLogs") void refreshApiLogs();
+  }, [tab, refreshOperationLogs, refreshApiLogs]);
 
   async function clearMobileLogs(kind: "operation" | "api") {
     const label = kind === "operation" ? "操作日志" : "API 日志";
@@ -2621,6 +2636,7 @@ export function MobileApp() {
     syncReceive: "扫码接收",
     syncBackup: "导入本地备份",
     syncCloud: "云同步",
+    cacheCleanup: "清理缓存",
     authenticator: "身份验证器",
     operationLogs: "操作日志",
     apiLogs: "API 日志",
@@ -2978,6 +2994,7 @@ export function MobileApp() {
     </section>
     <section className="mobile-settings-group" aria-label="数据与工具">
       <button type="button" onClick={() => openSettingsTab("sync")}><span>数据导入与迁移</span><ChevronRight size={18} aria-hidden="true" /></button>
+      <button type="button" onClick={() => openSettingsTab("cacheCleanup")}><span>清理缓存</span>{mobileCacheBytes !== null && <span className="mobile-settings-cache-badge">{formatCacheBytes(mobileCacheBytes)}</span>}<ChevronRight size={18} aria-hidden="true" /></button>
     </section>
     <section className="mobile-settings-group" aria-label="关于与支持">
       <button type="button" onClick={() => openSettingsTab("about")}><span>更新与关于</span><ChevronRight size={18} aria-hidden="true" /></button>
@@ -3317,6 +3334,9 @@ export function MobileApp() {
         </> : tab === "syncReceive" || tab === "syncBackup" || tab === "syncCloud" ? <>
           <div className="mobile-page-title"><div><p>数据导入与迁移</p><h1>{settingsPageTitle[tab]}</h1></div></div>
           <SyncTransferPanel key={tab} mode="mobile" mobilePage mobileSection={tab === "syncReceive" ? "receive" : tab === "syncBackup" ? "backup" : "cloud"} accounts={accounts} managedHosts={managedHosts} panels={panelConnections} initialPairingUrl={tab === "syncReceive" ? pendingTransferQr ?? undefined : undefined} onInitialPairingHandled={() => setPendingTransferQr(null)} onImported={() => { void refreshAccounts(); void refreshManagedHosts(); void refreshPanelConnections(); }} />
+        </> : tab === "cacheCleanup" ? <>
+          <div className="mobile-page-title"><div><p>系统设置</p><h1>清理缓存</h1></div></div>
+          <CacheCleanupPage mobile onSummaryChange={(summary) => setMobileCacheBytes(summary.cleanableBytes)} onStatus={setNotice} />
         </> : tab === "networkSettings" ? <>
           <div className="mobile-page-title mobile-network-page-title"><div><p>系统设置</p><h1>网络设置</h1></div></div>
           <NetworkSettingsPage mobile />

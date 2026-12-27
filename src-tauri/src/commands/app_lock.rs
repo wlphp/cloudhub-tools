@@ -190,6 +190,9 @@ pub(crate) fn require_unlocked(app: &tauri::AppHandle, db: &rusqlite::Connection
     let config = saved.as_deref().map(serde_json::from_str::<AppLockConfig>)
         .transpose().map_err(|_| "应用锁配置无效")?.unwrap_or_default();
     if app.state::<AppLockStore>().refresh_locked(&config) {
+        #[cfg(mobile)]
+        return Err("应用已锁定，请先解锁后再查询本地资料。".into());
+        #[cfg(not(mobile))]
         return Err("请先在云枢主窗口解锁，再查询本地资料。".into());
     }
     Ok(())
@@ -223,15 +226,22 @@ struct LockState {
 }
 
 impl AppLockStore {
+    /// 移动端切回前台或收到前台操作时结算一次切后台时长，并清空切后台时间戳，
+    /// 防止短时切后台返回后持续在前台聊天/操作时被旧时间戳误判超时锁住。
+    #[cfg(any(mobile, test))]
+    fn settle_background_timeout(state: &mut LockState, auto_lock_seconds: u32, now: Instant) {
+        if let Some(background_since) = state.background_since.take() {
+            if state.unlocked && now.saturating_duration_since(background_since).as_secs() >= u64::from(auto_lock_seconds) {
+                state.unlocked = false;
+            }
+        }
+    }
+
     /// 返回当前是否处于锁定态；移动端按切后台时长把过期会话重新上锁，桌面端仅在启动后首次解锁前锁定。
     fn refresh_locked(&self, config: &AppLockConfig) -> bool {
         let mut state = match self.state.lock() { Ok(state) => state, Err(_) => return config.enabled };
         #[cfg(mobile)]
-        if let Some(background_since) = state.background_since {
-            if state.unlocked && background_since.elapsed().as_secs() >= u64::from(config.auto_lock_seconds) {
-                state.unlocked = false;
-            }
-        }
+        Self::settle_background_timeout(&mut state, config.auto_lock_seconds, Instant::now());
         #[cfg(not(mobile))]
         {
             let _ = &mut state;
@@ -600,5 +610,27 @@ mod tests {
         store.unlock();
         store.note_background();
         assert!(!store.refresh_locked(&config));
+    }
+
+    #[test]
+    fn mobile_foreground_resume_clears_background_timer() {
+        use std::time::Duration;
+
+        let t0 = Instant::now();
+        let mut state = LockState { unlocked: true, background_since: Some(t0) };
+        // 切后台 10 秒后回到前台（小于 60 秒自动锁定阈值）：保持解锁，且清空切后台时间戳。
+        AppLockStore::settle_background_timeout(&mut state, 60, t0 + Duration::from_secs(10));
+        assert!(state.unlocked);
+        assert!(state.background_since.is_none());
+
+        // 之后一直停留在前台继续聊天超过 60 秒，不应被之前的切后台时间戳误锁。
+        AppLockStore::settle_background_timeout(&mut state, 60, t0 + Duration::from_secs(120));
+        assert!(state.unlocked);
+
+        // 真正切后台超过 60 秒后返回，正常触发上锁并清空时间戳。
+        state.background_since = Some(t0);
+        AppLockStore::settle_background_timeout(&mut state, 60, t0 + Duration::from_secs(60));
+        assert!(!state.unlocked);
+        assert!(state.background_since.is_none());
     }
 }

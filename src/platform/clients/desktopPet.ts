@@ -5,7 +5,7 @@ import type { AiImage } from "./ai";
 import { monitorSeverityLabel, sortMonitorAlerts, type MonitorAlert, type MonitorSnapshot } from "./monitorAlerts";
 export type PetAlert = MonitorAlert;
 export type PetSnapshot = MonitorSnapshot;
-export type PetComputerAction = "shutdown" | "restart" | "taskManager" | "lock" | "explorer";
+export type PetComputerAction = "shutdown" | "restart" | "taskManager" | "lock" | "explorer" | "restartExplorer";
 export type PetMonitor = { index: number; name: string; supported: boolean; current: number | null };
 export type PetActivityKind = "operation" | "voice" | "tts";
 export interface PetActivityEntry {
@@ -105,7 +105,7 @@ export const defaultPetSettings: PetSettings = {
   appearance: "alpaca",
   enabled: false, monitoring: false, panels: false, panelDisk: false, panelServices: false, panelAccess: true, certificates: true, servers: true,
   lightServers: true, domains: true, databases: true, redis: true, excludedAssetAlerts: [],
-  size: 120, roam: "edge", activity: 1, sound: false, reducedMotion: false, quiet: false,
+  size: 80, roam: "edge", activity: 1, sound: false, reducedMotion: false, quiet: false,
   intervalSeconds: 300, expiryDays: 30, cpuThreshold: 90, diskThreshold: 90, keepInTray: false,
   voice: defaultPetVoice,
 };
@@ -126,9 +126,9 @@ export const desktopPetClient = {
   voiceDownloadModel: (name: string, onProgress: (progress: PetVoiceDownloadProgress) => void) => nativeOnly<PetVoiceStatus>("pet_voice_download_model", { name, onProgress: new Channel<PetVoiceDownloadProgress>(onProgress) }),
   voiceCancelModelDownload: () => nativeOnly<void>("pet_voice_cancel_model_download"),
   chatServices: () => nativeOnly<PetChatService[]>("pet_chat_services"),
-  chatLookup: async (message: string, hasImage = false) => {
-    const reply = await nativeOnly<string | null>("pet_chat_lookup", { message, hasImage });
-    if (reply !== null || hasImage) return reply;
+  chatLookup: async (message: string, hasImage = false, directOnly = false) => {
+    const reply = await nativeOnly<string | null>("pet_chat_lookup", { message, hasImage, directOnly });
+    if (reply !== null || hasImage || directOnly) return reply;
 
     const request = message.trim().replace(/[。？?！!]+$/, "")
       .replace(/^小小驼[，,\s]*/, "").replace(/^(?:请|帮我)+/, "").trim();

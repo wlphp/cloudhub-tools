@@ -34,7 +34,7 @@ pub enum ToolRisk {
 
 pub fn tool_risk(name: &str) -> ToolRisk {
     match name {
-        "write_file" | "edit_file" | "create_desktop_text_file" => ToolRisk::Write,
+        "write_file" | "edit_file" | "create_desktop_text_file" | "cloudhub_open_security_group_port" => ToolRisk::Write,
         "run_shell" => ToolRisk::Execute,
         _ => ToolRisk::ReadOnly,
     }
@@ -52,6 +52,9 @@ pub fn tool_display_title(name: &str) -> &'static str {
         "edit_file" => "修改文件",
         "run_shell" => "执行命令",
         "cloudhub_lookup" => "查询云枢资产",
+        "cloudhub_current_public_ip" => "查询当前公网 IP",
+        "cloudhub_list_server_security_groups" => "查询服务器安全组",
+        "cloudhub_open_security_group_port" => "开放安全组端口",
         "dev_toolbox_domain_check" => "域名与备案检测",
         "dev_toolbox_port_scan" => "端口扫描",
         "dev_toolbox_tls_cert" => "TLS 证书检测",
@@ -91,6 +94,7 @@ pub fn tool_definitions(local_access: bool, has_workspace: bool) -> Vec<Value> {
         }),
         super::cloudhub::definition(),
     ];
+    tools.extend(super::security_group::definitions());
     tools.extend(super::dev_toolbox::definitions());
 
     if local_access || has_workspace {
@@ -208,6 +212,13 @@ pub async fn execute(
 ) -> Result<Value, String> {
     match name {
         "cloudhub_lookup" => super::cloudhub::lookup(app, input).await,
+        "cloudhub_current_public_ip" => super::security_group::current_public_ip().await,
+        "cloudhub_list_server_security_groups" => {
+            super::security_group::list_server_security_groups(app, input).await
+        }
+        "cloudhub_open_security_group_port" => {
+            super::security_group::open_security_group_port(app, input).await
+        }
         "dev_toolbox_domain_check" => super::dev_toolbox::domain_check(input).await,
         "dev_toolbox_port_scan" => super::dev_toolbox::port_scan(input).await,
         "dev_toolbox_tls_cert" => super::dev_toolbox::tls_cert(input).await,

@@ -48,7 +48,7 @@ const SCOPES: &[(&str, &str)] = &[
     ("宝塔面板", "panels"),
     ("面板", "panels"),
 ];
-const HELP: &str = "用法：查备忘录 项目交接、查身份验证器、查多云账号、查余额 账号名称、查证书、查域名 example.com、查云服务器、查云资源。验证器查询仅显示条目名称，验证码请在验证器中查看。";
+const HELP: &str = "用法：直接发账号或「验证码 账号」获取身份验证器实时验证码（多厂商一并返回）、直接发域名（如 example.com）走阿里云域名检测；也支持查备忘录、查多云账号、查余额、查证书、查云服务器、查云资源。";
 
 fn balance_query(message: &str) -> Option<&str> {
     let (before, after) = message.split_once("余额")?;
@@ -94,8 +94,178 @@ fn domain_asset_query(message: &str) -> Option<&str> {
     Some(domain)
 }
 
-fn query(message: &str) -> Option<(&'static str, &str)> {
-    let message = message
+fn is_valid_standalone_domain(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('@')
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return false;
+    }
+    let without_scheme = trimmed
+        .split_once("://")
+        .map(|(scheme, rest)| {
+            if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+                Some(rest)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(Some(trimmed));
+    let Some(without_scheme) = without_scheme else {
+        return false;
+    };
+    let host_port = without_scheme.split('/').next().unwrap_or("");
+    let host = if let Some((h, p)) = host_port.rsplit_once(':') {
+        if !h.is_empty() && p.chars().all(|c| c.is_ascii_digit()) {
+            h
+        } else {
+            return false;
+        }
+    } else {
+        host_port
+    };
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let Some((_, tld)) = host.rsplit_once('.') else {
+        return false;
+    };
+    if host.len() > 253
+        || tld.len() < 2
+        || !tld.bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+fn domain_check_query<'a>(raw: &'a str, normalized: &'a str) -> Option<&'a str> {
+    let raw_trimmed = raw.trim();
+    if is_valid_standalone_domain(raw_trimmed) {
+        return Some(raw_trimmed);
+    }
+    let stripped = [
+        "阿里云域名检测",
+        "域名检测",
+        "检测域名",
+        "检测一下域名",
+        "查一下域名检测",
+        "测一下域名",
+        "测一下",
+        "检测一下",
+        "检测",
+    ]
+    .into_iter()
+    .find_map(|prefix| normalized.strip_prefix(prefix))
+    .map(|rest| rest.trim_start_matches([' ', ':', '：']).trim());
+    if let Some(target) = stripped {
+        if is_valid_standalone_domain(target) {
+            return Some(target);
+        }
+    }
+    for suffix in ["阿里云域名检测", "域名检测", "检测一下", "检测"] {
+        if let Some(before) = normalized.strip_suffix(suffix) {
+            let target = before.trim().trim_end_matches(['的', ' ']);
+            if is_valid_standalone_domain(target) {
+                return Some(target);
+            }
+        }
+    }
+    None
+}
+
+fn otp_code_query(message: &str) -> Option<&str> {
+    let stripped_verb = [
+        "查一下",
+        "查查",
+        "查询",
+        "查看",
+        "获取",
+        "发一下",
+        "发给我",
+        "发我",
+        "给我",
+        "找一下",
+        "看看",
+        "查",
+        "找",
+    ]
+    .into_iter()
+    .find_map(|prefix| message.strip_prefix(prefix))
+    .unwrap_or(message)
+    .trim_start();
+    let stripped_owner = stripped_verb
+        .strip_prefix("我的")
+        .unwrap_or(stripped_verb)
+        .trim_start();
+
+    let keywords = [
+        "身份验证器验证码",
+        "验证器验证码",
+        "身份验证器",
+        "验证器",
+        "动态验证码",
+        "动态码",
+        "验证码",
+        "totp",
+        "2fa",
+        "otp",
+    ];
+    let lower = stripped_owner.to_ascii_lowercase();
+    for kw in keywords {
+        if lower.starts_with(kw) {
+            let term = stripped_owner[kw.len()..]
+                .trim_start_matches([' ', ':', '：', '的'])
+                .trim();
+            return Some(term);
+        }
+        if lower.ends_with(kw) {
+            let before = stripped_owner[..stripped_owner.len() - kw.len()]
+                .trim()
+                .trim_end_matches(['的', ' ', ':', '：']);
+            if !before.is_empty()
+                && !before.contains("怎么")
+                && !before.contains("如何")
+                && !before.contains("为什么")
+            {
+                return Some(before);
+            }
+        }
+    }
+    None
+}
+
+fn bare_account_candidate(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let char_count = trimmed.chars().count();
+    if !(2..=120).contains(&char_count) {
+        return None;
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if trimmed.ends_with(['。', '？', '?', '！', '!', '，', ',']) {
+        return None;
+    }
+    if trimmed.contains("怎么")
+        || trimmed.contains("如何")
+        || trimmed.contains("为什么")
+        || trimmed.contains("什么")
+    {
+        return None;
+    }
+    Some(trimmed)
+}
+
+fn query(raw_message: &str) -> Option<(&'static str, &str)> {
+    let message = raw_message
         .trim()
         .trim_end_matches(['。', '？', '?', '！', '!']);
     let message = message
@@ -103,13 +273,22 @@ fn query(message: &str) -> Option<(&'static str, &str)> {
         .unwrap_or(message)
         .trim_start_matches(['，', ',', ' ']);
     let message = message.strip_prefix("请").unwrap_or(message).trim_start();
-    let message = message.strip_prefix("你帮我").or_else(|| message.strip_prefix("帮我"))
-        .unwrap_or(message).trim_start();
+    let message = message
+        .strip_prefix("你帮我")
+        .or_else(|| message.strip_prefix("帮我"))
+        .unwrap_or(message)
+        .trim_start();
     if let Some(domain) = domain_asset_query(message) {
         return Some(("domain_assets", domain));
     }
+    if let Some(domain) = domain_check_query(raw_message, message) {
+        return Some(("domain_check", domain));
+    }
     if let Some(name) = balance_query(message) {
         return Some(("balance", name));
+    }
+    if let Some(term) = otp_code_query(message) {
+        return Some(("authenticator", term));
     }
     let lower = message.to_ascii_lowercase();
     if matches!(
@@ -140,7 +319,7 @@ fn query(message: &str) -> Option<(&'static str, &str)> {
             .unwrap_or(rest);
         return Some(("notes", rest.trim()));
     }
-    let rest = [
+    if let Some(rest) = [
         "查看",
         "读取",
         "查一下",
@@ -154,23 +333,77 @@ fn query(message: &str) -> Option<(&'static str, &str)> {
         "搜",
     ]
     .into_iter()
-    .find_map(|prefix| message.strip_prefix(prefix))?
-    .trim_start();
-    let rest = rest.strip_prefix("我的").unwrap_or(rest).trim_start();
-    let rest = rest
-        .strip_prefix("云枢")
-        .unwrap_or(rest)
-        .trim_start_matches([' ', '里', '的']);
-    let lower = rest.to_ascii_lowercase();
-    for &(label, scope) in SCOPES {
-        if lower.starts_with(&label.to_ascii_lowercase()) {
-            let term = rest[label.len()..]
-                .trim_start_matches([' ', ':', '：'])
-                .trim();
-            return Some((scope, term));
+    .find_map(|prefix| message.strip_prefix(prefix))
+    {
+        let rest = rest.trim_start();
+        let rest = rest.strip_prefix("我的").unwrap_or(rest).trim_start();
+        let rest = rest
+            .strip_prefix("云枢")
+            .unwrap_or(rest)
+            .trim_start_matches([' ', '里', '的']);
+        let lower = rest.to_ascii_lowercase();
+        for &(label, scope) in SCOPES {
+            if lower.starts_with(&label.to_ascii_lowercase()) {
+                let term = rest[label.len()..]
+                    .trim_start_matches([' ', ':', '：'])
+                    .trim();
+                return Some((scope, term));
+            }
+        }
+        if matches!(rest, "" | "本地资料" | "资料") {
+            return Some(("help", ""));
         }
     }
-    matches!(rest, "" | "本地资料" | "资料").then_some(("help", ""))
+    if let Some(account) = bare_account_candidate(raw_message) {
+        return Some(("authenticator_auto", account));
+    }
+    None
+}
+
+fn sanitize_otp_cell(value: &str) -> String {
+    value
+        .replace('|', "／")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .to_string()
+}
+
+fn format_otp_reply(
+    keyword: &str,
+    matches: &[crate::commands::authenticator::PetOtpMatch],
+) -> String {
+    let mut out = String::new();
+    if keyword.is_empty() {
+        let _ = writeln!(
+            out,
+            "已找到 **{}** 个身份验证器验证码（点击验证码或复制按钮即可一键复制）：\n",
+            matches.len()
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "已找到 **{}** 个与 `{}` 匹配的身份验证器验证码（点击验证码或复制按钮即可一键复制）：\n",
+            matches.len(),
+            keyword.replace('`', "")
+        );
+    }
+    out.push_str("```otp\n");
+    for item in matches {
+        let issuer = sanitize_otp_cell(if item.issuer.trim().is_empty() {
+            "未分类厂商"
+        } else {
+            item.issuer.trim()
+        });
+        let account = sanitize_otp_cell(&item.account);
+        let ttl = if item.kind == "hotp" {
+            "HOTP".to_string()
+        } else {
+            format!("{}s", item.remaining)
+        };
+        let _ = writeln!(out, "{issuer} | {account} | {} | {ttl}", item.code);
+    }
+    out.push_str("```");
+    out
 }
 
 fn safe_text(text: &str, max: usize) -> String {
@@ -531,6 +764,7 @@ pub async fn pet_chat_lookup(
     app: AppHandle,
     message: String,
     has_image: Option<bool>,
+    direct_only: Option<bool>,
 ) -> PlatformResult<Option<String>> {
     chat_caller(&window)?;
     if message.len() > 8000 {
@@ -539,11 +773,36 @@ pub async fn pet_chat_lookup(
     let Some((scope, term)) = query(&message) else {
         return Ok(None);
     };
+    if direct_only.unwrap_or(false)
+        && !matches!(
+            scope,
+            "authenticator" | "authenticator_auto" | "domain_check" | "expiry"
+        )
+    {
+        return Ok(None);
+    }
     if has_image.unwrap_or(false) {
+        if scope == "authenticator_auto" {
+            return Ok(None);
+        }
         return Err("本地查询使用文字关键词，请先移除待发送的图片。".into());
     }
     if term.chars().count() > 160 {
+        if scope == "authenticator_auto" {
+            return Ok(None);
+        }
         return Err("查询关键词过长，请缩短至 160 个字符以内。".into());
+    }
+    if scope == "domain_check" {
+        let app_for_lock = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let db = open_db().map_err(|_| "无法打开云枢本地资料".to_string())?;
+            crate::commands::app_lock::require_unlocked(&app_for_lock, &db)
+        })
+        .await
+        .map_err(|_| "本地校验任务执行失败")??;
+        let report = crate::core::pet_agent::dev_toolbox::format_domain_check_report(term).await?;
+        return Ok(Some(report));
     }
     if scope == "time" {
         return Ok(Some(
@@ -559,39 +818,56 @@ pub async fn pet_chat_lookup(
     if scope == "icp_module" {
         return Ok(Some("【云枢模块指引 · 域名管理】\n选择域名后打开「备案查询」，即可查询备案详情。此次未读取记录。".into()));
     }
-    let term = term.to_ascii_lowercase();
+    let raw_term = term.trim().to_string();
+    let term = raw_term.to_ascii_lowercase();
     let response = tauri::async_runtime::spawn_blocking(move || {
-        let db = open_db().map_err(|_| "无法打开云枢本地资料")?;
+        let db = open_db().map_err(|_| "无法打开云枢本地资料".to_string())?;
         crate::commands::app_lock::require_unlocked(&app, &db)?;
+        if scope == "authenticator" || scope == "authenticator_auto" {
+            use tauri::Manager;
+            let store = app.state::<crate::core::authenticator::vault::VaultStore>();
+            let account_only = scope == "authenticator_auto";
+            let matched = match crate::commands::authenticator::pet_entry_codes(
+                &store,
+                &raw_term,
+                account_only,
+            ) {
+                Ok(items) => items,
+                Err(_) if account_only => return Ok(None),
+                Err(err) => return Err(err),
+            };
+            crate::commands::app_lock::require_unlocked(&app, &db)?;
+            if matched.is_empty() {
+                if account_only {
+                    return Ok(None);
+                }
+                let hint = if raw_term.is_empty() {
+                    "【身份验证器】\n本地身份验证器暂无条目。".to_string()
+                } else {
+                    format!("【身份验证器】\n没有找到与 `{}` 匹配的验证码条目。", raw_term.replace('`', ""))
+                };
+                return Ok(Some(hint));
+            }
+            return Ok(Some(format_otp_reply(&raw_term, &matched)));
+        }
         if scope == "balance" {
             let reply = account_balance(&db, &term).map_err(|_| "无法读取本地余额缓存")?;
             crate::commands::app_lock::require_unlocked(&app, &db)?;
-            return Ok(format!("【本地来源 · 多云账号与余额缓存】\n{reply}"));
+            return Ok(Some(format!("【本地来源 · 多云账号与余额缓存】\n{reply}")));
         }
         if scope == "domain_assets" {
             let reply = domain_assets(&db, &term)?;
             crate::commands::app_lock::require_unlocked(&app, &db)?;
-            return Ok(reply);
+            return Ok(Some(reply));
         }
         let items = match scope {
             "notes" => notes(&db, &term).map_err(|_| "无法查询备忘录")?,
-            "authenticator" => {
-                use tauri::Manager;
-                let store = app.state::<crate::core::authenticator::vault::VaultStore>();
-                crate::commands::authenticator::pet_entry_labels(&store)?
-                    .into_iter()
-                    .filter(|(issuer, account)| issuer.to_ascii_lowercase().contains(&term) || account.to_ascii_lowercase().contains(&term))
-                    .take(LIMIT + 1)
-                    .map(|(issuer, account)| format!("{} · {}", safe_text(&issuer, 100), safe_text(&account, 100)))
-                    .collect()
-            }
             "certificates" | "expiry" => certificates(&db, scope, &term)?,
             _ => summaries(&db, scope, &term).map_err(|_| "无法查询云枢本地资料")?,
         };
         crate::commands::app_lock::require_unlocked(&app, &db)?;
         let source = match scope {
             "notes" => "备忘录",
-            "authenticator" => "身份验证器",
             "certificates" | "expiry" => "证书管理",
             "accounts" => "多云账号",
             "hosts" => "受管主机",
@@ -601,11 +877,11 @@ pub async fn pet_chat_lookup(
         let mut reply = String::new();
         append_local_section(&mut reply, source, &items, "本地没有匹配的记录。可以换个关键词，或在云枢对应模块查看。");
         let reply = reply.trim_start().to_owned();
-        Ok::<_, String>(reply)
+        Ok::<_, String>(Some(reply))
     })
     .await
     .map_err(|_| "本地查询任务执行失败")??;
-    Ok(Some(response))
+    Ok(response)
 }
 
 /// 供桌宠内置 Agent 调用的只读云枢资产查询（强制校验应用锁，永不返回凭据/密钥）。
@@ -698,6 +974,11 @@ mod tests {
         assert_eq!(query("1.1.1.1 资产查询"), None);
         assert_eq!(query("查 Redis 生产"), Some(("redis", "生产")));
         assert_eq!(query("帮我读取我的身份验证器 GitHub"), Some(("authenticator", "GitHub")));
+        assert_eq!(query("验证码 admin@example.test"), Some(("authenticator", "admin@example.test")));
+        assert_eq!(query("admin@example.test 的验证码"), Some(("authenticator", "admin@example.test")));
+        assert_eq!(query("admin@example.test"), Some(("authenticator_auto", "admin@example.test")));
+        assert_eq!(query("example.test"), Some(("domain_check", "example.test")));
+        assert_eq!(query("阿里云域名检测 example.test"), Some(("domain_check", "example.test")));
         assert_eq!(query("查多云账号 生产"), Some(("accounts", "生产")));
         assert_eq!(query("我的阿里云 - 生产 余额还有多少啊"), Some(("balance", "我的阿里云 - 生产")));
         assert_eq!(query("帮我查一下阿里云的余额"), Some(("balance", "阿里云")));

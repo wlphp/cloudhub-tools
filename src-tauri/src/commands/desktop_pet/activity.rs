@@ -45,7 +45,7 @@ fn connection() -> Result<Connection, String> {
     Ok(db)
 }
 
-pub(in crate::commands) fn record(app: &AppHandle, kind: Kind, start: Instant, title: &str, status: &str, detail: Option<&str>) {
+pub(crate) fn record(app: &AppHandle, kind: Kind, start: Instant, title: &str, status: &str, detail: Option<&str>) {
     let detail = detail.map(|value| {
         if !crate::core::ai::preview(value).is_ok_and(|safe| safe.removed_lines == 0) {
             return "识别到疑似敏感内容，已隐藏文字。".into();

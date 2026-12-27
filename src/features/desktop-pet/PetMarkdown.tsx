@@ -1,9 +1,32 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 
 type Block =
   | { kind: "code"; lang: string; code: string }
   | { kind: "text"; content: string };
+
+async function copyTextReliable(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = value;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      textarea.style.pointerEvents = "none";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
 
 function splitBlocks(source: string): Block[] {
   const blocks: Block[] = [];
@@ -47,15 +70,119 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+function formatOtpDisplay(code: string): string {
+  const clean = code.replace(/\s+/g, "");
+  if (clean.length === 6) return `${clean.slice(0, 3)} ${clean.slice(3)}`;
+  if (clean.length === 8) return `${clean.slice(0, 4)} ${clean.slice(4)}`;
+  return clean;
+}
+
+interface ParsedOtpRow {
+  issuer: string;
+  account: string;
+  code: string;
+  ttlSeconds: number | null;
+  ttlLabel: string;
+}
+
+function parseOtpRows(raw: string): ParsedOtpRow[] {
+  return raw
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => {
+      const parts = line.split("|").map(part => part.trim());
+      if (parts.length < 3) return null;
+      const [issuer, account, code, ttlRaw = ""] = parts;
+      if (!code) return null;
+      const secMatch = /^(\d+)s$/i.exec(ttlRaw);
+      return {
+        issuer: issuer || "身份验证器",
+        account,
+        code: code.replace(/\s+/g, ""),
+        ttlSeconds: secMatch ? Number(secMatch[1]) : null,
+        ttlLabel: ttlRaw,
+      };
+    })
+    .filter((item): item is ParsedOtpRow => item !== null);
+}
+
+function OtpCodeList({ raw }: { raw: string }) {
+  const rows = parseOtpRows(raw);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    setElapsed(0);
+    if (!rows.some(r => r.ttlSeconds !== null)) return;
+    const timer = window.setInterval(() => {
+      setElapsed(prev => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [raw]);
+
+  if (!rows.length) {
+    return <CodeBlock lang="otp" code={raw} />;
+  }
+
+  async function handleCopy(code: string, index: number) {
+    if (await copyTextReliable(code)) {
+      setCopiedIdx(index);
+      window.setTimeout(() => {
+        setCopiedIdx(current => (current === index ? null : current));
+      }, 1600);
+    }
+  }
+
+  return (
+    <div className="pet-otp-list" role="list" aria-label="身份验证器验证码列表">
+      {rows.map((row, idx) => {
+        const remaining = row.ttlSeconds === null ? null : Math.max(0, row.ttlSeconds - elapsed);
+        const expired = remaining === 0;
+        const copied = copiedIdx === idx;
+        return (
+          <div key={`${row.issuer}-${row.account}-${idx}`} className={`pet-otp-card${expired ? " is-expired" : ""}`} role="listitem">
+            <div className="pet-otp-meta">
+              <div className="pet-otp-head">
+                <span className="pet-otp-issuer">{row.issuer}</span>
+                {remaining !== null ? (
+                  <span className={`pet-otp-ttl${remaining <= 5 ? " is-low" : ""}`}>
+                    {expired ? "已过期，请重发刷新" : `剩余 ${remaining}s`}
+                  </span>
+                ) : row.ttlLabel ? (
+                  <span className="pet-otp-ttl">{row.ttlLabel}</span>
+                ) : null}
+              </div>
+              {row.account && <div className="pet-otp-account">{row.account}</div>}
+            </div>
+            <div className="pet-otp-actions">
+              <button
+                type="button"
+                className={`pet-otp-code-btn${copied ? " is-copied" : ""}`}
+                onClick={() => void handleCopy(row.code, idx)}
+                title="点击一键复制验证码"
+                aria-label={`复制 ${row.issuer} 验证码 ${row.code}`}
+              >
+                <span className="pet-otp-code">{formatOtpDisplay(row.code)}</span>
+                <span className="pet-otp-copy-chip">
+                  {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                  <span>{copied ? "已复制" : "复制"}</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
+    if (await copyTextReliable(code)) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // ignore clipboard denial
     }
   }
   return (
@@ -205,7 +332,11 @@ export function PetMarkdown({ text }: { text: string }) {
     <div className="pet-md" data-pet-message-text>
       {blocks.map((block, index) =>
         block.kind === "code" ? (
-          <CodeBlock key={`cb-${index}`} lang={block.lang} code={block.code} />
+          block.lang.toLowerCase() === "otp" ? (
+            <OtpCodeList key={`otp-${index}`} raw={block.code} />
+          ) : (
+            <CodeBlock key={`cb-${index}`} lang={block.lang} code={block.code} />
+          )
         ) : (
           <div key={`tb-${index}`}>{renderTextBlock(block.content, index)}</div>
         )

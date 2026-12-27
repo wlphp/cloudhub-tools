@@ -62,6 +62,23 @@ export function PetWindow() {
   const [pose, setPose] = useState<Pose>("idle");
   const [frame, setFrame] = useState(0);
   const [panel, setPanel] = useState<"menu" | "chat" | null>(null);
+  const [quickMenuSize, setQuickMenuSize] = useState<{ width: number; height: number }>(() => {
+    try {
+      const raw = window.localStorage.getItem("cloudhub.pet.quickMenuSize");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { width?: number; height?: number };
+        if (typeof parsed.width === "number" && typeof parsed.height === "number") {
+          return {
+            width: Math.min(540, Math.max(280, Math.round(parsed.width))),
+            height: Math.min(620, Math.max(240, Math.round(parsed.height))),
+          };
+        }
+      }
+    } catch { /* ignore */ }
+    return { width: 344, height: 472 };
+  });
+  const quickMenuSizeRef = useRef(quickMenuSize);
+  quickMenuSizeRef.current = quickMenuSize;
   const [notice, setNotice] = useState<PetAlert | null>(null);
   const [focusedAlert, setFocusedAlert] = useState<PetAlert | null>(null);
   const [error, setError] = useState("");
@@ -229,7 +246,7 @@ export function PetWindow() {
   useEffect(() => { if (settings.quiet) setNotice(null); }, [settings.quiet]);
   const panelOpen = panel !== null || notice !== null || life.notice !== null || historyClearOpen || computerConfirm !== null || shellConfirm !== null;
   const chatVisible = panel === "chat" && !docked;
-  const largeLayout = computerConfirm !== null || historyClearOpen || shellConfirm !== null;
+  const largeLayout = panel === "menu" || computerConfirm !== null || historyClearOpen || shellConfirm !== null;
   const expandedLayout = chatVisible ? chatMaximized : largeLayout;
   const activePin = !chatVisible || chatPinned;
   useEffect(() => { if (!chatVisible) setChatMaximized(false); }, [chatVisible]);
@@ -410,7 +427,7 @@ export function PetWindow() {
       return command.action === "shutdown" ? "请在弹窗中确认是否关机。" : "请在弹窗中确认是否重启。";
     }
     await client.computerAction(command.action);
-    return { lock: "已提交锁屏请求。", taskManager: "已打开任务管理器。", explorer: "已打开文件资源管理器。" }[command.action];
+    return { lock: "已提交锁屏请求。", taskManager: "已打开任务管理器。", explorer: "已打开文件资源管理器。", restartExplorer: "已重启文件资源管理器。" }[command.action];
   }
   /// 执行用户确认过的 CMD 命令：短状态气泡 + 语音播报，完整输出经本地回复显示在聊天面板。
   async function runShellCommand(command: string) {
@@ -545,6 +562,7 @@ export function PetWindow() {
     actions: [
       { label: "任务管理器", icon: MonitorCog, disabled: computerBusy, onClick: () => void computerAction("taskManager") },
       { label: "文件资源管理器", icon: FolderOpen, disabled: computerBusy, onClick: () => void computerAction("explorer") },
+      { label: "重启资源管理器", icon: RotateCw, disabled: computerBusy, title: "重启 Windows 资源管理器（任务栏与桌面）", onClick: () => void computerAction("restartExplorer") },
       { label: "锁定电脑", icon: LockKeyhole, disabled: computerBusy, onClick: () => void computerAction("lock") },
       { label: "重启电脑", icon: RotateCw, disabled: computerBusy, danger: true, onClick: () => requestPowerAction("restart") },
       { label: "关闭电脑", icon: Power, disabled: computerBusy, danger: true, onClick: () => requestPowerAction("shutdown") },
@@ -669,17 +687,80 @@ export function PetWindow() {
       onPointerUp={() => { if (bubbleDrag.current && !bubbleDrag.current.moved) bubbleDrag.current = null; }}
       onPointerCancel={() => { bubbleDrag.current = null; }}>
       <button className="pet-speech-open" onClick={() => { if (bubbleDrag.current?.moved) { bubbleDrag.current = null; return; } openChatPage("alerts", notice); }} aria-label={`查看运维消息：${notice.title}`}>
-        <span className="pet-speech-caption"><PetPortrait appearance={settings.appearance} pose={notice.active ? "alert" : "happy"} /><Bell size={13} aria-hidden="true" />{notice.active ? notice.severity === "emergency" ? "超级严重，请尽快处理" : "有件事想提醒你" : "好消息，状态恢复了"}</span>
-        <strong>{notice.title}</strong><span className="pet-speech-detail">{notice.detail}</span><span className="pet-speech-hint">点击查看{pending.length > 1 ? ` · 共 ${pending.length} 项待处理` : ""}<ChevronRight size={12} aria-hidden="true" /></span>
+        <span className="pet-speech-caption">
+          <span className="pet-speech-avatar"><PetPortrait appearance={settings.appearance} pose={notice.active ? "alert" : "happy"} /></span>
+          <span className="pet-speech-pill"><Bell size={11} aria-hidden="true" />{notice.active ? notice.severity === "emergency" ? "超级严重 · 请尽快处理" : "运维提醒" : "状态已恢复"}</span>
+        </span>
+        <strong>{notice.title}</strong>
+        <span className="pet-speech-detail">{notice.detail}</span>
+        <span className="pet-speech-hint">
+          <span className="pet-speech-count">{pending.length > 1 ? `共 ${pending.length} 项待处理` : "点击进入提醒中心"}</span>
+          <span className="pet-speech-cta">查看详情<ChevronRight size={13} aria-hidden="true" /></span>
+        </span>
       </button><button className="pet-speech-close" aria-label="关闭消息气泡" title="关闭消息气泡" onClick={() => { setNotice(null); setPose(sleeping ? "sleep" : "idle"); }}><X size={14} /></button>
     </div>}
-    {panel === "menu" && <section className="modal-form-layout dialog-common-theme pet-floating-card pet-quick-menu" role="dialog" aria-label="宠物快捷菜单">
-      <header className="pet-panel-titlebar" onPointerDown={dragPanel} title="拖动标题栏移动">
-        <strong><PetPortrait appearance={settings.appearance} />{petName}</strong>
-        <DialogHeaderActions showResize={false}><button className="pet-menu-close" aria-label="关闭" title="关闭（Esc）" onClick={closePanel}><X size={16} /></button></DialogHeaderActions>
-      </header>
-      <div className="modal-body pet-panel-body"><PetActionGroups groups={[quickChatActions, companionActions, ...desktopActions]} /></div>
-    </section>}
+    {panel === "menu" && (() => {
+      const topAnchored = dockEdge === "top" && panelOpen;
+      const resizeEdges = topAnchored
+        ? (["s", "e", "w", "se", "sw"] as const)
+        : (["n", "e", "w", "ne", "nw"] as const);
+      return <section className={`modal-form-layout dialog-common-theme pet-floating-card pet-quick-menu${topAnchored ? " is-top-anchored" : ""}`} role="dialog" aria-label="宠物快捷菜单"
+        style={{ width: `min(${quickMenuSize.width}px, calc(100vw - 16px))`, height: `min(${quickMenuSize.height}px, calc(100dvh - var(--pet-size) - ${topAnchored ? 52 : 24}px))` }}>
+        {resizeEdges.map(edge => (
+          <div key={edge} className={`pet-quick-menu-resize is-${edge}`} title={edge === "n" || edge === "s" ? "拖动调整高度，双击恢复默认大小" : "拖动调整菜单大小"}
+            onDoubleClick={edge === "n" || edge === "s" ? () => {
+              const next = { width: 344, height: 472 };
+              setQuickMenuSize(next);
+              try { window.localStorage.setItem("cloudhub.pet.quickMenuSize", JSON.stringify(next)); } catch { /* ignore */ }
+            } : undefined}
+            onPointerDown={event => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const target = event.currentTarget;
+              try { target.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+              const startX = event.clientX;
+              const startY = event.clientY;
+              const startW = quickMenuSizeRef.current.width;
+              const startH = quickMenuSizeRef.current.height;
+              const maxW = Math.min(540, Math.max(280, window.innerWidth - 16));
+              const maxH = Math.min(620, Math.max(240, window.innerHeight - settings.size - (topAnchored ? 52 : 24)));
+              let latest = { width: startW, height: startH };
+              const onMove = (moveEvent: PointerEvent) => {
+                const dx = moveEvent.clientX - startX;
+                const dy = moveEvent.clientY - startY;
+                let width = startW;
+                let height = startH;
+                if (edge.includes("e")) width = startW + dx * 2;
+                if (edge.includes("w")) width = startW - dx * 2;
+                if (edge.includes("n")) height = startH - dy;
+                if (edge.includes("s")) height = startH + dy;
+                latest = {
+                  width: Math.min(maxW, Math.max(280, Math.round(width))),
+                  height: Math.min(maxH, Math.max(240, Math.round(height))),
+                };
+                setQuickMenuSize(latest);
+              };
+              const onUp = () => {
+                try { if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+                target.removeEventListener("pointermove", onMove);
+                target.removeEventListener("pointerup", onUp);
+                target.removeEventListener("pointercancel", onUp);
+                try { window.localStorage.setItem("cloudhub.pet.quickMenuSize", JSON.stringify(latest)); } catch { /* ignore */ }
+              };
+              target.addEventListener("pointermove", onMove);
+              target.addEventListener("pointerup", onUp);
+              target.addEventListener("pointercancel", onUp);
+            }} />
+        ))}
+        <div className={`pet-quick-menu-grip${topAnchored ? " is-bottom" : ""}`} aria-hidden="true" />
+        <header className="pet-panel-titlebar" onPointerDown={dragPanel} title="拖动标题栏移动">
+          <strong><span className="pet-quick-menu-avatar"><PetPortrait appearance={settings.appearance} /></span>{petName}</strong>
+          <DialogHeaderActions showResize={false}><button className="pet-menu-close" aria-label="关闭" title="关闭（Esc）" onClick={closePanel}><X size={16} /></button></DialogHeaderActions>
+        </header>
+        <div className="modal-body pet-panel-body pet-quick-menu-body"><PetActionGroups groups={[quickChatActions, companionActions, ...desktopActions]} /></div>
+      </section>;
+    })()}
     {historyClearOpen && createPortal(<PetConfirmDialog title="清空聊天记录" message="确定永久删除本机保存的桌宠聊天记录和已发送图片？" tone="danger" confirmLabel="清空聊天记录" busy={historyClearBusy} error={historyClearError} onResolve={confirmed => { if (confirmed) void clearChatHistory(); else setHistoryClearOpen(false); }} />, document.body)}
     {brightnessChoice && createPortal(<PetConfirmDialog title="选择显示器" message={`检测到 ${brightnessChoice.monitors.length} 台显示器。请选择要调到 ${brightnessChoice.percent}% 的屏幕。`} confirmLabel="调整亮度" confirmDisabled={!brightnessTarget}
       onResolve={confirmed => { brightnessChoice.resolve(confirmed ? brightnessTarget : ""); setBrightnessChoice(null); }}>

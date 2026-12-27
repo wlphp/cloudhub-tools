@@ -2825,7 +2825,7 @@ body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   height: 36px;
   min-height: 36px;
@@ -2836,6 +2836,7 @@ body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill {
   background: var(--mobile-raised);
   color: var(--mobile-text);
   font-size: 12px;
+  overflow: hidden;
 }
 
 body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-icon {
@@ -2852,12 +2853,14 @@ body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-
 
 body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-ip {
   flex: 0 0 auto;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0 8px;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
+  margin: 0;
   line-height: 1;
   border-radius: 6px;
   background: var(--mobile-surface);
@@ -2874,20 +2877,25 @@ body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-
 body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-loc {
   flex: 1 1 auto;
   min-width: 0;
-  padding-left: 8px;
+  padding-left: 6px;
   border-left: 1px solid var(--mobile-border);
   color: var(--mobile-muted);
   font-size: 11.5px;
   line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 body:has(.mobile-shell) .plugin-page-host .dev-toolbox-egress-pill .dev-toolbox-egress-refresh {
   flex: 0 0 26px;
+  box-sizing: border-box;
   width: 26px;
   height: 26px;
   min-width: 26px;
   min-height: 26px;
   padding: 0;
+  margin: 0;
   border-radius: 6px;
   color: var(--mobile-muted);
 }

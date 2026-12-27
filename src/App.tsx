@@ -78,6 +78,7 @@ import { translateUiText } from "./i18n/ui-strings";
 import { useResourceWorkspace } from "./features/resources/useResourceWorkspace";
 import { accountGroups, filterAccounts } from "./features/accounts/pure";
 import { SyncTransferPanel } from "./features/accounts/SyncTransferPanel";
+import { CacheCleanupPage } from "./features/settings/CacheCleanupPage";
 import { AssetSyncTerminal, type AssetSyncLogEntry, type AssetSyncLogLevel, type AssetSyncProgressPayload, type AssetSyncTerminalPhase } from "./features/accounts/AssetSyncTerminal";
 import {
   cloudHubAssetDisplayNamesStorageKey,
@@ -361,13 +362,14 @@ function readLocalStorage(key: string): string | null {
   catch { return null; }
 }
 
-type SettingsTab = "general" | "network" | "appLock" | "data" | "about";
+type SettingsTab = "general" | "network" | "appLock" | "data" | "cache" | "about";
 
 const settingsTabs: { id: SettingsTab; label: string; icon: typeof SlidersHorizontal }[] = [
   { id: "general", label: "通用设置", icon: SlidersHorizontal },
   { id: "network", label: "网络与代理", icon: Network },
   { id: "appLock", label: "应用锁", icon: LockKeyhole },
   { id: "data", label: "数据管理", icon: Database },
+  { id: "cache", label: "清理缓存", icon: Trash2 },
   { id: "about", label: "关于", icon: Info },
 ];
 
@@ -7953,6 +7955,7 @@ function App() {
               <button type="button" className="settings-card trash-entry" onClick={() => setShowTrash(true)}><div className="settings-icon purple"><Trash2 size={22} /></div><div className="settings-copy"><strong>回收站</strong><small>{trashGroups.loading ? "正在读取…" : trashTotal > 0 ? `${trashTotal} 项已删除数据，可恢复或彻底删除` : "删除的数据保留在这里，可随时恢复"}</small></div><span className="secondary settings-link">打开回收站</span></button>
               </section>
             )}
+            {settingsTab === "cache" && <CacheCleanupPage onStatus={setStatus} />}
             {settingsTab === "about" && (
               <section className="about-card" aria-label="关于云枢工具箱">
                 <div className="about-card-head">

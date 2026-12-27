@@ -37,7 +37,7 @@ pub(crate) mod mobile_chat;
 #[path = "desktop_pet/mobile_voice.rs"]
 pub(crate) mod mobile_voice;
 #[cfg_attr(mobile, path = "desktop_pet/activity.rs")]
-pub(super) mod activity;
+pub(crate) mod activity;
 #[cfg_attr(mobile, path = "desktop_pet/lookup.rs")]
 pub(crate) mod lookup;
 #[cfg(desktop)]
@@ -351,7 +351,7 @@ impl Default for Settings {
             databases: true,
             redis: true,
             excluded_asset_alerts: Vec::new(),
-            size: 120,
+            size: 80,
             roam: "edge".into(),
             activity: 1,
             sound: false,
@@ -382,7 +382,7 @@ impl Settings {
         if self.agent_workspace_path.len() > 2048 || self.agent_workspace_path.chars().any(char::is_control) {
             return Err("工作区路径设置无效".into());
         }
-        if !["alpaca", "dog", "penguin", "fish", "human"].contains(&self.appearance.as_str()) || !(80..=240).contains(&self.size)
+        if !["alpaca", "dog", "penguin", "fish", "human"].contains(&self.appearance.as_str()) || !(56..=240).contains(&self.size)
             || !["edge", "free", "still"].contains(&self.roam.as_str())
             || self.activity > 2
             || !(60..=3600).contains(&self.interval_seconds)
@@ -670,6 +670,7 @@ pub async fn pet_computer_action(window: tauri::WebviewWindow, app: tauri::AppHa
         computer::ComputerAction::TaskManager => "打开任务管理器",
         computer::ComputerAction::Lock => "锁定电脑",
         computer::ComputerAction::Explorer => "打开文件资源管理器",
+        computer::ComputerAction::RestartExplorer => "重启资源管理器",
     };
     let result = tauri::async_runtime::spawn_blocking(move || computer::run(action)).await
         .map_err(|_| "电脑快捷操作执行失败".to_string()).and_then(|result| result);
@@ -1443,7 +1444,6 @@ pub fn pet_chat_cancel(window: tauri::WebviewWindow, store: tauri::State<'_, cra
     store.cancel(&format!("pet:{request_id}")).map_err(chat_error)?;
     Ok(())
 }
-#[cfg(desktop)]
 #[tauri::command]
 pub fn pet_agent_approve(
     window: tauri::WebviewWindow,
@@ -1938,7 +1938,7 @@ pub fn pet_layout(
         let (width, height): (f64, f64) = if chat {
             chat_window.size.map(|size| (size.width, size.height)).unwrap_or((384., 788.))
         } else if expanded {
-            if enlarged { (520., 720.) } else { (360., 480.) }
+            if enlarged { (560., 760.) } else { (360., 480.) }
         } else {
             pet_idle_size(read_settings()?.size)
         };

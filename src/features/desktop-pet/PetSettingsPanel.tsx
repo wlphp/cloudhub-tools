@@ -127,7 +127,7 @@ export function PetSettingsPanel() {
               <div className="pet-life-options">{toggle("enabled", "启用桌宠")}</div>
               <div className="pet-life-grid">
             <label>宠物形象<select disabled={!ready || busy} value={companion.appearance} onChange={e => change({ appearance: e.target.value as PetSettings["appearance"] })}>{Object.entries(petAppearances).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}</select></label>
-            <label>桌宠大小<select disabled={!ready || busy} value={companion.size} onChange={e => change({ size: Number(e.target.value) })}><option value={80}>特小</option><option value={120}>小</option><option value={160}>中</option><option value={200}>大</option></select></label>
+            <label>桌宠大小<select disabled={!ready || busy} value={companion.size <= 70 ? 60 : 80} onChange={e => change({ size: Number(e.target.value) })}><option value={60}>小</option><option value={80}>大</option></select></label>
               </div>
               <div className="pet-settings-actions">
                 <button type="button" className="secondary" disabled={!settings.enabled} onClick={() => void work(client.show)}>显示桌宠</button>

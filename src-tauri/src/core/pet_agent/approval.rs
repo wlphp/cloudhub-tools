@@ -98,6 +98,33 @@ pub fn build_request(name: &str, input: &Value) -> ApprovalRequest {
             let summary = format!("在 {cwd} 执行 {shell} 命令");
             (summary, command.chars().take(1_200).collect::<String>())
         }
+        "cloudhub_open_security_group_port" => {
+            let server = input
+                .get("server_name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| input.get("instance_id").and_then(Value::as_str))
+                .unwrap_or("(未指定服务器)");
+            let region = input.get("region_id").and_then(Value::as_str).unwrap_or("-");
+            let sg = input
+                .get("security_group_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("实例防火墙 / 默认安全组");
+            let proto = input.get("ip_protocol").and_then(Value::as_str).unwrap_or("TCP").to_ascii_uppercase();
+            let port = input.get("port_range").and_then(Value::as_str).unwrap_or("-");
+            let source = input.get("source_cidr_ip").and_then(Value::as_str).unwrap_or("-");
+            let desc = input
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("小小驼快捷放行");
+            let summary = format!("{server} · {proto} {port} ← {source}");
+            let preview = format!(
+                "目标服务器：{server}\n地域：{region}\n安全组/防火墙：{sg}\n方向与策略：入方向 · 允许（ACCEPT）\n协议与端口：{proto} {port}\n来源 IP / CIDR：{source}\n备注：{desc}"
+            );
+            (summary, preview)
+        }
         _ => (
             format!("执行工具：{name}"),
             input.to_string().chars().take(800).collect::<String>(),

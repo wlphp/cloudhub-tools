@@ -76,54 +76,144 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
       <h1 ref={title} tabIndex={-1}>{petChatPageTitles[page]}</h1>
     </div>}
     {error && <p className="pet-chat-error" role="alert">{error}</p>}
-    {page === "settings" && <>
-      <div className="pet-chat-settings-profile">
-        <PetPortrait appearance={settings.appearance} pose="happy" />
-        <strong>{name}</strong>
-        <span>{mobile ? "云枢助手" : "云枢桌面陪伴"}</span>
+    {page === "settings" && <div className="pet-settings-home">
+      <div className="pet-chat-settings-hero">
+        <span className="pet-chat-settings-avatar">
+          <PetPortrait appearance={settings.appearance} pose="happy" />
+        </span>
+        <div className="pet-chat-settings-hero-copy">
+          <div className="pet-chat-settings-hero-title">
+            <strong>{name}</strong>
+            <span className="pet-chat-settings-ver">v{version}</span>
+          </div>
+          <span>{mobile ? "云枢智能助手 · 本地与多云陪伴" : "云枢桌面陪伴 · 本地与多云智能助手"}</span>
+        </div>
       </div>
-      <nav className="pet-chat-settings-group" aria-label="聊天设置选项">
-        <button type="button" onClick={() => onPageChange("general")}><LayoutGrid size={19} aria-hidden="true" />通用设置<ChevronRight size={16} aria-hidden="true" /></button>
-        <button type="button" onClick={() => onPageChange("alerts")}><Bell size={19} aria-hidden="true" />查看提醒{alerts.count > 0 && <small className="pet-chat-alert-count">{alerts.count} 项待处理</small>}<ChevronRight size={16} aria-hidden="true" /></button>
-        <button type="button" onClick={() => onPageChange("records")}><History size={19} aria-hidden="true" />调用记录<ChevronRight size={16} aria-hidden="true" /></button>
-        <button type="button" onClick={() => onPageChange("skills")}><Box size={19} aria-hidden="true" />{mobile ? "云枢技能" : "本机技能"}<ChevronRight size={16} aria-hidden="true" /></button>
-        <button type="button" onClick={() => onPageChange("about")}><Info size={19} aria-hidden="true" />{mobile ? "关于小小驼" : "关于桌宠"}<ChevronRight size={16} aria-hidden="true" /></button>
+
+      <nav className="pet-chat-settings-group pet-settings-menu-card" aria-label="核心设置">
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("general")}>
+          <span className="pet-settings-icon is-orange"><LayoutGrid size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>通用设置</strong>
+            <small>形象外观、提示词、语音与聊天模型</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("alerts")}>
+          <span className="pet-settings-icon is-amber"><Bell size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>查看提醒</strong>
+            <small>证书到期、服务器与运维面板告警</small>
+          </span>
+          {alerts.count > 0 && <span className="pet-chat-alert-badge">{alerts.count} 项待处理</span>}
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("skills")}>
+          <span className="pet-settings-icon is-teal"><Box size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>{mobile ? "云枢技能" : "本机技能"}</strong>
+            <small>验证码速查、域名检测、安全组与资产查询</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
       </nav>
-    </>}
-    {page === "records" && <nav className="pet-chat-settings-group" aria-label="桌宠记录">
-      <button type="button" onClick={() => onPageChange("calls")}><History size={19} aria-hidden="true" />模型调用记录<ChevronRight size={16} aria-hidden="true" /></button>
-      <button type="button" onClick={() => onPageChange("operations")}><Terminal size={19} aria-hidden="true" />本地操作记录<ChevronRight size={16} aria-hidden="true" /></button>
-      <button type="button" onClick={() => onPageChange("voiceHistory")}><Mic size={19} aria-hidden="true" />语音识别记录<ChevronRight size={16} aria-hidden="true" /></button>
-      <button type="button" onClick={() => onPageChange("ttsHistory")}><AudioLines size={19} aria-hidden="true" />语音合成记录<ChevronRight size={16} aria-hidden="true" /></button>
-    </nav>}
+
+      <nav className="pet-chat-settings-group pet-settings-menu-card" aria-label="记录与关于">
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("records")}>
+          <span className="pet-settings-icon is-blue"><History size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>调用记录</strong>
+            <small>模型调用、本机操作与语音交互历史</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("about")}>
+          <span className="pet-settings-icon is-slate"><Info size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>{mobile ? "关于小小驼" : "关于桌宠"}</strong>
+            <small>版本信息、使用说明与隐私保护</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+      </nav>
+
+      <p className="pet-settings-footer">云枢工具箱 · v{version}</p>
+    </div>}
+    {page === "records" && <div className="pet-records-home">
+      <nav className="pet-chat-settings-group pet-settings-menu-card" aria-label="桌宠记录">
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("calls")}>
+          <span className="pet-settings-icon is-blue"><History size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>模型调用记录</strong>
+            <small>最近 100 次对话请求、耗时与响应摘要</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("operations")}>
+          <span className="pet-settings-icon is-teal"><Terminal size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>本地操作记录</strong>
+            <small>录屏、截图、安全组与本机指令执行历史</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("voiceHistory")}>
+          <span className="pet-settings-icon is-orange"><Mic size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>语音识别记录</strong>
+            <small>唤醒监听与语音转文字识别历史</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+        <button type="button" className="pet-settings-row" onClick={() => onPageChange("ttsHistory")}>
+          <span className="pet-settings-icon is-amber"><AudioLines size={17} aria-hidden="true" /></span>
+          <span className="pet-settings-copy">
+            <strong>语音合成记录</strong>
+            <small>云端音色与系统播报合成日志</small>
+          </span>
+          <ChevronRight size={16} className="pet-settings-chevron" aria-hidden="true" />
+        </button>
+      </nav>
+      <p className="pet-settings-footer">所有调用与交互记录均仅加密保存在本机</p>
+    </div>}
     {page === "calls" && <PetChatCalls preview={preview} />}
     {page === "operations" && <PetActivityHistory key="operation" kind="operation" preview={preview} />}
     {page === "voiceHistory" && <PetActivityHistory key="voice" kind="voice" mobile={mobile} preview={preview} />}
     {page === "ttsHistory" && <PetActivityHistory key="tts" kind="tts" preview={preview} />}
-    {page === "general" && <>
+    {page === "general" && <div className="pet-general-view">
       {mobileVoiceSettings}
       <section className="pet-chat-settings-section">
-        <h2>聊天提示词</h2>
-        <div className="pet-chat-prompt pet-chat-settings-group">
-          <label htmlFor="pet-chat-prompt">角色、语气和回复偏好</label>
-          <textarea id="pet-chat-prompt" rows={4} maxLength={2000} disabled={!ready || saving}
-            value={promptDraft ?? settings.chatPrompt ?? ""} onChange={event => setPromptDraft(event.target.value)} />
-          <div className="pet-chat-prompt-actions">
-            <button type="button" className="pet-chat-pill" disabled={!ready || saving || promptDraft === null}
-              onClick={() => void save({ ...settings, chatPrompt: promptDraft ?? "" }).then(saved => { if (saved) setPromptDraft(null); })}>保存提示词</button>
-            <button type="button" className="pet-chat-pill" disabled={!ready || saving}
-              onClick={() => void save({ ...settings, chatPrompt: "" }).then(saved => { if (saved) setPromptDraft(null); })}>恢复默认</button>
+        <h2>{mobile ? "助手形象" : "桌宠形象"}</h2>
+        <div className="pet-chat-settings-group pet-appearances-card">
+          <div className="pet-chat-appearances" role="group" aria-label={mobile ? "助手形象" : "桌宠形象"}>
+            {(Object.keys(petAppearances) as PetSettings["appearance"][]).map(appearance => {
+              const active = settings.appearance === appearance;
+              return <button key={appearance} type="button" data-appearance={appearance}
+                aria-pressed={active} disabled={!ready || saving}
+                onClick={() => { if (!active) void save({ ...settings, appearance }); }}>
+                <span className="pet-appearance-thumb"><PetPortrait appearance={appearance} pose="happy" /></span>
+                <span className="pet-appearance-label">{petAppearances[appearance].label}</span>
+              </button>;
+            })}
           </div>
         </div>
       </section>
       <section className="pet-chat-settings-section">
-        <h2>{mobile ? "助手形象" : "桌宠形象"}</h2>
-        <div className="pet-chat-appearances" role="group" aria-label={mobile ? "助手形象" : "桌宠形象"}>
-          {(Object.keys(petAppearances) as PetSettings["appearance"][]).map(appearance => <button key={appearance} type="button" data-appearance={appearance}
-            aria-pressed={settings.appearance === appearance} disabled={!ready || saving}
-            onClick={() => { if (appearance !== settings.appearance) void save({ ...settings, appearance }); }}>
-            <PetPortrait appearance={appearance} pose="happy" /><span>{petAppearances[appearance].label}</span>
-          </button>)}
+        <h2>聊天提示词</h2>
+        <div className="pet-chat-prompt pet-chat-settings-group">
+          <div className="pet-prompt-head">
+            <label htmlFor="pet-chat-prompt">角色、语气和回复偏好</label>
+            <span className="pet-prompt-count">{(promptDraft ?? settings.chatPrompt ?? "").length} / 2000</span>
+          </div>
+          <textarea id="pet-chat-prompt" rows={3} maxLength={2000} disabled={!ready || saving}
+            placeholder="例如：你是云枢小助手，温和、自然、简洁地与用户用中文聊天。"
+            value={promptDraft ?? settings.chatPrompt ?? ""} onChange={event => setPromptDraft(event.target.value)} />
+          <div className="pet-chat-prompt-actions">
+            <button type="button" className="pet-prompt-reset" disabled={!ready || saving}
+              onClick={() => void save({ ...settings, chatPrompt: "" }).then(saved => { if (saved) setPromptDraft(null); })}>恢复默认</button>
+            <button type="button" className="pet-prompt-save" disabled={!ready || saving || promptDraft === null}
+              onClick={() => void save({ ...settings, chatPrompt: promptDraft ?? "" }).then(saved => { if (saved) setPromptDraft(null); })}>保存提示词</button>
+          </div>
         </div>
       </section>
       {!mobile && <>
@@ -152,7 +242,7 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
           <button type="button" onClick={onManageAi}>管理 AI 服务<ChevronRight size={16} aria-hidden="true" /></button>
         </div>
       </section>
-    </>}
+    </div>}
     {page === "alerts" && alerts.page}
     {page === "skills" && <div className="pet-chat-skills">
       {skillsActions}
@@ -233,22 +323,22 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
         <h2>核心能力</h2>
         <div className="pet-chat-about-grid">
           <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("chat")}>
-            <span className="pet-chat-about-icon"><MessageCircle size={15} aria-hidden="true" /></span>
+            <span className="pet-chat-about-icon is-orange"><MessageCircle size={15} aria-hidden="true" /></span>
             <strong>对话问答</strong>
             <small>多轮会话与流式回复</small>
           </button>
           <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("skills")}>
-            <span className="pet-chat-about-icon"><Box size={15} aria-hidden="true" /></span>
+            <span className="pet-chat-about-icon is-teal"><Box size={15} aria-hidden="true" /></span>
             <strong>{mobile ? "云枢技能" : "本机技能"}</strong>
             <small>资产查询与快捷指令</small>
           </button>
           <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("alerts")}>
-            <span className="pet-chat-about-icon"><Bell size={15} aria-hidden="true" /></span>
+            <span className="pet-chat-about-icon is-amber"><Bell size={15} aria-hidden="true" /></span>
             <strong>提醒监控</strong>
             <small>{alerts.count > 0 ? `${alerts.count} 项待处理` : "状态与异常提醒"}</small>
           </button>
           <button type="button" className="pet-chat-about-tile" onClick={() => onPageChange("general")}>
-            <span className="pet-chat-about-icon"><Mic size={15} aria-hidden="true" /></span>
+            <span className="pet-chat-about-icon is-blue"><Mic size={15} aria-hidden="true" /></span>
             <strong>语音陪伴</strong>
             <small>唤醒、识别与播报</small>
           </button>
@@ -257,10 +347,22 @@ export function PetChatSettings({ page, onPageChange, settings, ready, serviceCo
 
       <section className="pet-chat-settings-section">
         <h2>快捷入口</h2>
-        <div className="pet-chat-settings-group">
-          <button type="button" onClick={() => onPageChange("records")}><History size={17} aria-hidden="true" />调用记录<ChevronRight size={15} aria-hidden="true" /></button>
-          <button type="button" onClick={() => onPageChange("general")}><LayoutGrid size={17} aria-hidden="true" />通用设置<ChevronRight size={15} aria-hidden="true" /></button>
-          {!mobile && <button type="button" onClick={() => open("petSettings")}><Terminal size={17} aria-hidden="true" />高级设置<ChevronRight size={15} aria-hidden="true" /></button>}
+        <div className="pet-chat-settings-group pet-settings-menu-card">
+          <button type="button" className="pet-settings-row" onClick={() => onPageChange("records")}>
+            <span className="pet-settings-icon is-blue"><History size={16} aria-hidden="true" /></span>
+            <span className="pet-settings-copy"><strong>调用记录</strong><small>模型、本机操作与语音日志</small></span>
+            <ChevronRight size={15} className="pet-settings-chevron" aria-hidden="true" />
+          </button>
+          <button type="button" className="pet-settings-row" onClick={() => onPageChange("general")}>
+            <span className="pet-settings-icon is-orange"><LayoutGrid size={16} aria-hidden="true" /></span>
+            <span className="pet-settings-copy"><strong>通用设置</strong><small>形象、提示词与语音服务</small></span>
+            <ChevronRight size={15} className="pet-settings-chevron" aria-hidden="true" />
+          </button>
+          {!mobile && <button type="button" className="pet-settings-row" onClick={() => open("petSettings")}>
+            <span className="pet-settings-icon is-slate"><Terminal size={16} aria-hidden="true" /></span>
+            <span className="pet-settings-copy"><strong>高级设置</strong><small>桌宠行为、桌面提醒与交互偏好</small></span>
+            <ChevronRight size={15} className="pet-settings-chevron" aria-hidden="true" />
+          </button>}
         </div>
       </section>
 

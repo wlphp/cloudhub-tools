@@ -177,6 +177,85 @@ pub(crate) async fn authenticator_list(
     .await
 }
 
+pub(crate) struct PetOtpMatch {
+    pub issuer: String,
+    pub account: String,
+    pub kind: String,
+    pub code: String,
+    pub remaining: u64,
+}
+
+pub(crate) fn pet_entry_codes(
+    store: &VaultStore,
+    keyword: &str,
+    account_only: bool,
+) -> Result<Vec<PetOtpMatch>, String> {
+    let needle = keyword.trim().to_ascii_lowercase();
+    access(store, "main", false, |session, db| {
+        let entries = repository::load(db, &session.key)?;
+        let now = chrono::Utc::now().timestamp().max(0) as u64;
+        let matched: Vec<&Entry> = if needle.is_empty() {
+            if account_only {
+                Vec::new()
+            } else {
+                entries.iter().collect()
+            }
+        } else if account_only {
+            let exact: Vec<&Entry> = entries
+                .iter()
+                .filter(|e| e.account.trim().to_ascii_lowercase() == needle)
+                .collect();
+            if !exact.is_empty() {
+                exact
+            } else {
+                entries
+                    .iter()
+                    .filter(|e| {
+                        let acc = e.account.trim().to_ascii_lowercase();
+                        let iss = e.issuer.trim().to_ascii_lowercase();
+                        acc.contains(&needle) || iss == needle
+                    })
+                    .collect()
+            }
+        } else {
+            entries
+                .iter()
+                .filter(|e| {
+                    e.account.to_ascii_lowercase().contains(&needle)
+                        || e.issuer.to_ascii_lowercase().contains(&needle)
+                        || e.group.to_ascii_lowercase().contains(&needle)
+                        || e.note.to_ascii_lowercase().contains(&needle)
+                })
+                .collect()
+        };
+
+        let mut out = Vec::with_capacity(matched.len().min(30));
+        for e in matched.into_iter().take(30) {
+            let period = e.period.max(1);
+            let counter = if e.kind == "hotp" {
+                e.counter
+            } else {
+                now / period
+            };
+            let code = otp::generate(e, counter)?;
+            let remaining = if e.kind == "hotp" {
+                0
+            } else {
+                period - (now % period)
+            };
+            out.push(PetOtpMatch {
+                issuer: e.issuer.clone(),
+                account: e.account.clone(),
+                kind: e.kind.clone(),
+                code,
+                remaining,
+            });
+        }
+        Ok(out)
+    })
+}
+
+#[allow(dead_code)]
 pub(super) fn pet_entry_labels(store: &VaultStore) -> Result<Vec<(String, String)>, String> {
     access(store, "main", false, |session, db| {
         Ok(repository::load(db, &session.key)?.into_iter()

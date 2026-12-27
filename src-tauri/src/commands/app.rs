@@ -128,6 +128,356 @@ pub(crate) fn open_app_data_directory(directory: Option<String>) -> PlatformResu
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AppCacheItem {
+    id: String,
+    title: String,
+    description: String,
+    size_bytes: u64,
+    count: u64,
+    cleanable: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AppCacheSummary {
+    cleanable_bytes: u64,
+    protected_bytes: u64,
+    cleanable_items: Vec<AppCacheItem>,
+    protected_items: Vec<AppCacheItem>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AppCacheClearResult {
+    cleared_bytes: u64,
+    cleared_items: usize,
+    summary: AppCacheSummary,
+}
+
+fn sqlite_table_exists(conn: &rusqlite::Connection, table: &str) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [table],
+        |row| row.get::<_, bool>(0),
+    )
+    .unwrap_or(false)
+}
+
+fn sqlite_table_stats(conn: &rusqlite::Connection, table: &str, size_expr: &str) -> (u64, u64) {
+    if !sqlite_table_exists(conn, table) {
+        return (0, 0);
+    }
+    let sql = format!("SELECT COUNT(*), COALESCE(SUM({size_expr}), 0) FROM {table}");
+    conn.query_row(&sql, [], |row| {
+        let count: i64 = row.get(0)?;
+        let bytes: i64 = row.get(1)?;
+        Ok((count.max(0) as u64, bytes.max(0) as u64))
+    })
+    .unwrap_or((0, 0))
+}
+
+fn dir_size_and_count(path: &std::path::Path) -> (u64, u64) {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return (0, 0);
+    };
+    let mut bytes = 0u64;
+    let mut count = 0u64;
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            let (b, c) = dir_size_and_count(&entry.path());
+            bytes = bytes.saturating_add(b);
+            count = count.saturating_add(c);
+        } else if ft.is_file() {
+            if let Ok(meta) = entry.metadata() {
+                bytes = bytes.saturating_add(meta.len());
+                count = count.saturating_add(1);
+            }
+        }
+    }
+    (bytes, count)
+}
+
+const SAFE_TEMP_DIRS: &[&str] = &["tmp", "temp", "cache", "updates", "logs"];
+
+fn temp_files_stats(base: &std::path::Path) -> (u64, u64) {
+    let mut bytes = 0u64;
+    let mut count = 0u64;
+    for sub in SAFE_TEMP_DIRS {
+        let dir = base.join(sub);
+        if dir.is_dir() {
+            let (b, c) = dir_size_and_count(&dir);
+            bytes = bytes.saturating_add(b);
+            count = count.saturating_add(c);
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(base) {
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if !ft.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.ends_with(".tmp") || name.ends_with(".log") {
+                if let Ok(meta) = entry.metadata() {
+                    bytes = bytes.saturating_add(meta.len());
+                    count = count.saturating_add(1);
+                }
+            }
+        }
+    }
+    (bytes, count)
+}
+
+fn clear_temp_files(base: &std::path::Path) {
+    for sub in SAFE_TEMP_DIRS {
+        let dir = base.join(sub);
+        if dir.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if let Ok(ft) = entry.file_type() {
+                        if ft.is_symlink() {
+                            continue;
+                        }
+                        if ft.is_dir() {
+                            let _ = std::fs::remove_dir_all(&path);
+                        } else if ft.is_file() {
+                            let _ = std::fs::remove_file(&path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(base) {
+        for entry in entries.flatten() {
+            if let Ok(ft) = entry.file_type() {
+                if !ft.is_file() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.ends_with(".tmp") || name.ends_with(".log") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+}
+
+fn collect_cache_summary() -> Result<AppCacheSummary, String> {
+    let base = data_dir()?;
+    let conn = crate::core::storage::open_db()?;
+
+    let (api_count, api_bytes) = sqlite_table_stats(
+        &conn,
+        "api_logs",
+        "LENGTH(CAST(COALESCE(action,'') AS BLOB)) + LENGTH(CAST(COALESCE(endpoint,'') AS BLOB)) + LENGTH(CAST(COALESCE(request_params,'') AS BLOB)) + LENGTH(CAST(COALESCE(response_summary,'') AS BLOB)) + 96",
+    );
+    let (domain_log_count, domain_log_bytes) = sqlite_table_stats(
+        &conn,
+        "domain_logs",
+        "LENGTH(CAST(COALESCE(domain_name,'') AS BLOB)) + LENGTH(CAST(COALESCE(action,'') AS BLOB)) + LENGTH(CAST(COALESCE(detail,'') AS BLOB)) + 96",
+    );
+    let (ip_loc_count, ip_loc_bytes) = sqlite_table_stats(
+        &conn,
+        "ip_locations",
+        "LENGTH(CAST(COALESCE(ip,'') AS BLOB)) + LENGTH(CAST(COALESCE(location,'') AS BLOB)) + LENGTH(CAST(COALESCE(isp,'') AS BLOB)) + 96",
+    );
+    let (speed_count, speed_bytes) = sqlite_table_stats(
+        &conn,
+        "speed_test_history",
+        "LENGTH(CAST(COALESCE(payload_json,'') AS BLOB)) + 128",
+    );
+    let (temp_bytes, temp_count) = temp_files_stats(&base);
+
+    let mut cleanable_items = Vec::new();
+    if api_bytes > 0 || api_count > 0 {
+        cleanable_items.push(AppCacheItem {
+            id: "api_logs".into(),
+            title: format!("API 调用日志（{api_count} 条）"),
+            description: "云厂商接口调用记录，清理不影响云账号与资产".into(),
+            size_bytes: api_bytes,
+            count: api_count,
+            cleanable: true,
+        });
+    }
+    if domain_log_bytes > 0 || domain_log_count > 0 {
+        cleanable_items.push(AppCacheItem {
+            id: "domain_logs".into(),
+            title: format!("域名查询日志（{domain_log_count} 条）"),
+            description: "域名解析与 WHOIS 查询历史记录".into(),
+            size_bytes: domain_log_bytes,
+            count: domain_log_count,
+            cleanable: true,
+        });
+    }
+    if ip_loc_bytes > 0 || ip_loc_count > 0 {
+        cleanable_items.push(AppCacheItem {
+            id: "ip_locations".into(),
+            title: format!("IP 归属地缓存（{ip_loc_count} 条）"),
+            description: "已查询的公网 IP 地理位置与运营商缓存".into(),
+            size_bytes: ip_loc_bytes,
+            count: ip_loc_count,
+            cleanable: true,
+        });
+    }
+    if speed_bytes > 0 || speed_count > 0 {
+        cleanable_items.push(AppCacheItem {
+            id: "speed_test_history".into(),
+            title: format!("网络测速历史（{speed_count} 条）"),
+            description: "历史测速结果与节点记录缓存".into(),
+            size_bytes: speed_bytes,
+            count: speed_count,
+            cleanable: true,
+        });
+    }
+    if temp_bytes > 0 || temp_count > 0 {
+        cleanable_items.push(AppCacheItem {
+            id: "temp_files".into(),
+            title: format!("临时文件与日志（{temp_count} 个）"),
+            description: "运行过程中生成的临时缓存与日志文件".into(),
+            size_bytes: temp_bytes,
+            count: temp_count,
+            cleanable: true,
+        });
+    }
+
+    let cleanable_db_bytes = api_bytes
+        .saturating_add(domain_log_bytes)
+        .saturating_add(ip_loc_bytes)
+        .saturating_add(speed_bytes);
+    let cleanable_bytes = cleanable_db_bytes.saturating_add(temp_bytes);
+
+    let mut db_total_bytes = 0u64;
+    let mut auth_bytes = 0u64;
+    if let Ok(entries) = std::fs::read_dir(&base) {
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if !ft.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if name.contains("authenticator") {
+                auth_bytes = auth_bytes.saturating_add(len);
+            } else if name.ends_with(".db") || name.ends_with(".db-wal") || name.ends_with(".db-shm") || name.ends_with(".sqlite") {
+                db_total_bytes = db_total_bytes.saturating_add(len);
+            }
+        }
+    }
+    let core_db_bytes = db_total_bytes.saturating_sub(cleanable_db_bytes);
+    let (backups_bytes, backups_count) = dir_size_and_count(&base.join("backups"));
+
+    let mut protected_items = vec![AppCacheItem {
+        id: "core_database".into(),
+        title: "云枢核心数据库".into(),
+        description: "云账号、资产、证书、备忘录与应用设置（清理缓存时保留）".into(),
+        size_bytes: core_db_bytes,
+        count: 1,
+        cleanable: false,
+    }];
+    if auth_bytes > 0 {
+        protected_items.push(AppCacheItem {
+            id: "authenticator_vault".into(),
+            title: "身份验证器加密库".into(),
+            description: "本地加密保存的 TOTP 密钥与条目（清理缓存时保留）".into(),
+            size_bytes: auth_bytes,
+            count: 1,
+            cleanable: false,
+        });
+    }
+    if backups_bytes > 0 || backups_count > 0 {
+        protected_items.push(AppCacheItem {
+            id: "backups".into(),
+            title: format!("本地加密备份（{backups_count} 个）"),
+            description: "已创建的数据库备份文件（清理缓存时保留）".into(),
+            size_bytes: backups_bytes,
+            count: backups_count,
+            cleanable: false,
+        });
+    }
+    let protected_bytes = protected_items
+        .iter()
+        .fold(0u64, |acc, item| acc.saturating_add(item.size_bytes));
+
+    Ok(AppCacheSummary {
+        cleanable_bytes,
+        protected_bytes,
+        cleanable_items,
+        protected_items,
+    })
+}
+
+#[tauri::command]
+pub(crate) fn app_cache_summary() -> PlatformResult<AppCacheSummary> {
+    collect_cache_summary().map_err(Into::into)
+}
+
+#[tauri::command]
+pub(crate) fn app_cache_clear(item_ids: Option<Vec<String>>) -> PlatformResult<AppCacheClearResult> {
+    let before = collect_cache_summary()?;
+    let selected: std::collections::HashSet<String> = match item_ids {
+        Some(list) if !list.is_empty() => list.into_iter().collect(),
+        _ => before
+            .cleanable_items
+            .iter()
+            .map(|item| item.id.clone())
+            .collect(),
+    };
+
+    let base = data_dir()?;
+    let conn = crate::core::storage::open_db()?;
+    let mut cleared_bytes = 0u64;
+    let mut cleared_items = 0usize;
+
+    for item in &before.cleanable_items {
+        if !selected.contains(&item.id) {
+            continue;
+        }
+        match item.id.as_str() {
+            "api_logs" if sqlite_table_exists(&conn, "api_logs") => {
+                let _ = conn.execute("DELETE FROM api_logs", []);
+                cleared_bytes = cleared_bytes.saturating_add(item.size_bytes);
+                cleared_items += 1;
+            }
+            "domain_logs" if sqlite_table_exists(&conn, "domain_logs") => {
+                let _ = conn.execute("DELETE FROM domain_logs", []);
+                cleared_bytes = cleared_bytes.saturating_add(item.size_bytes);
+                cleared_items += 1;
+            }
+            "ip_locations" if sqlite_table_exists(&conn, "ip_locations") => {
+                let _ = conn.execute("DELETE FROM ip_locations", []);
+                cleared_bytes = cleared_bytes.saturating_add(item.size_bytes);
+                cleared_items += 1;
+            }
+            "speed_test_history" if sqlite_table_exists(&conn, "speed_test_history") => {
+                let _ = conn.execute("DELETE FROM speed_test_history", []);
+                cleared_bytes = cleared_bytes.saturating_add(item.size_bytes);
+                cleared_items += 1;
+            }
+            "temp_files" => {
+                clear_temp_files(&base);
+                cleared_bytes = cleared_bytes.saturating_add(item.size_bytes);
+                cleared_items += 1;
+            }
+            _ => {}
+        }
+    }
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    let summary = collect_cache_summary()?;
+    Ok(AppCacheClearResult {
+        cleared_bytes,
+        cleared_items,
+        summary,
+    })
+}
+
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::shell_directory_path;

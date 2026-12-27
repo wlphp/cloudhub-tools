@@ -64,7 +64,7 @@ pub(super) fn create_workbook(desktop: &std::path::Path) -> Result<String, Strin
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub enum ComputerAction { Shutdown, Restart, TaskManager, Lock, Explorer }
+pub enum ComputerAction { Shutdown, Restart, TaskManager, Lock, Explorer, RestartExplorer }
 
 impl ComputerAction {
     fn command(self) -> (&'static str, &'static [&'static str]) {
@@ -73,7 +73,7 @@ impl ComputerAction {
             Self::Restart => ("shutdown.exe", &["/r", "/t", "0"]),
             Self::TaskManager => ("Taskmgr.exe", &[]),
             Self::Lock => ("rundll32.exe", &["user32.dll,LockWorkStation"]),
-            Self::Explorer => ("explorer.exe", &[]),
+            Self::Explorer | Self::RestartExplorer => ("explorer.exe", &[]),
         }
     }
 }
@@ -81,8 +81,54 @@ impl ComputerAction {
 pub fn run(action: ComputerAction) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        use std::{os::windows::process::CommandExt, path::PathBuf, process::{Command, Stdio}};
+        use std::{os::windows::process::CommandExt, path::PathBuf, process::{Command, Stdio}, time::Duration};
         let root = PathBuf::from(std::env::var_os("SystemRoot").ok_or("无法找到 Windows 系统目录")?);
+        if action == ComputerAction::RestartExplorer {
+            let taskkill = root.join("System32").join("taskkill.exe");
+            let tasklist = root.join("System32").join("tasklist.exe");
+            let kill_status = Command::new(taskkill)
+                .args(["/F", "/IM", "explorer.exe"])
+                .creation_flags(0x08000000)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|_| "无法结束文件资源管理器进程")?;
+            if !kill_status.success() {
+                return Err("结束文件资源管理器失败，请检查当前用户权限".into());
+            }
+            // Windows 默认启用 AutoRestartShell，结束 explorer.exe 后会自动拉起桌面外壳；
+            // 先轮询确认，若已自动拉起则不再重复执行 explorer.exe（避免额外弹出文件夹窗口）。
+            let mut restarted = false;
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_millis(200));
+                let running = Command::new(&tasklist)
+                    .args(["/FI", "IMAGENAME eq explorer.exe", "/NH"])
+                    .creation_flags(0x08000000)
+                    .stdin(Stdio::null())
+                    .output()
+                    .ok()
+                    .map(|out| String::from_utf8_lossy(&out.stdout).to_ascii_lowercase().contains("explorer.exe"))
+                    .unwrap_or(false);
+                if running {
+                    restarted = true;
+                    break;
+                }
+            }
+            if !restarted {
+                let cmd = root.join("System32").join("cmd.exe");
+                let mut child = Command::new(cmd)
+                    .args(["/C", "start", "", "explorer.exe"])
+                    .creation_flags(0x08000000)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .map_err(|_| "无法重新启动文件资源管理器")?;
+                std::thread::spawn(move || { let _ = child.wait(); });
+            }
+            return Ok(());
+        }
         let (name, args) = action.command();
         let executable = if action == ComputerAction::Explorer { root.join(name) } else { root.join("System32").join(name) };
         let mut command = Command::new(executable);

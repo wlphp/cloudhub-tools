@@ -39,17 +39,24 @@ export function PetChatCalls({ preview = false }: { preview?: boolean }) {
   }, [preview]);
 
   return <section className="pet-chat-calls" aria-label="对话请求">
-    <p>{preview ? "H5 调试使用示例记录。" : "本机保留最近 100 次对话调用。新记录的正文经脱敏后加密保存。"}</p>
-    {error && <p role="alert">无法读取模型调用记录，请返回设置后重试。</p>}
-    {!error && rows === null && <p role="status">正在加载…</p>}
-    {!error && rows?.length === 0 && <p>暂无记录，发起一次对话后即可查看。</p>}
+    <p className="pet-calls-banner">{preview ? "H5 调试使用示例记录。" : "本机保留最近 100 次对话调用，正文经脱敏后加密保存。"}</p>
+    {error && <p className="pet-calls-state is-error" role="alert">无法读取模型调用记录，请返回设置后重试。</p>}
+    {!error && rows === null && <p className="pet-calls-state" role="status">正在加载…</p>}
+    {!error && rows?.length === 0 && <p className="pet-calls-state">暂无记录，发起一次对话后即可查看。</p>}
     {rows?.map(call => {
       const { request, endpoint, requestBody, responseBody, ...response } = call.trace;
-      return <details key={call.id}>
+      const tone = call.outcome === "success" ? "is-ok" : call.outcome === "failed" ? "is-err" : "is-warn";
+      return <details key={call.id} className="pet-call-card">
         <summary>
-          <strong>{request?.model || "模型调用"}</strong>
-          <span>{preview ? "模拟完成" : outcomes[call.outcome]} · {call.durationMs.toLocaleString()} ms</span>
-          <time dateTime={new Date(call.startedAt).toISOString()}>{new Date(call.startedAt).toLocaleString()}</time>
+          <div className="pet-call-head">
+            <strong className="pet-call-title">{request?.model || "模型调用"}</strong>
+            <span className={`pet-call-status ${tone}`}>{preview ? "模拟完成" : outcomes[call.outcome]}</span>
+            <span className="pet-call-chevron" aria-hidden="true">›</span>
+          </div>
+          <div className="pet-call-meta">
+            <span className="pet-call-duration">{call.durationMs.toLocaleString()} ms</span>
+            <time dateTime={new Date(call.startedAt).toISOString()}>{new Date(call.startedAt).toLocaleString()}</time>
+          </div>
         </summary>
         <div className="pet-chat-call-parameters">
           <strong>接口地址</strong>
