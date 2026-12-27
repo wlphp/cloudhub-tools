@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import { aliyunSwasFields } from "../shared/utils/aliyunSwas";
 import { baiduServerFields } from "../shared/utils/baiduServer";
 import type { LocalAsset } from "../shared/types";
 import { displayValue, firstAddress, formatAssetDate } from "../shared/utils/display";
 
-type DetailField = { label: string; value: string; wide?: boolean };
+type DetailField = { label: string; value: ReactNode; wide?: boolean };
 type DetailGroup = { title: string; rows: DetailField[] };
 
 function hasValue(input: unknown): boolean {
@@ -73,13 +74,53 @@ function diskSummary(payload: Record<string, unknown>, isAliyunSwas: boolean): s
   return typeof payload.SystemDisk === "string" && hasValue(payload.SystemDisk) ? payload.SystemDisk : undefined;
 }
 
+function parseExpiryMs(input: unknown): number | undefined {
+  if (typeof input === "number" && Number.isFinite(input)) {
+    return input > 1e12 ? input : input > 1e9 ? input * 1000 : undefined;
+  }
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (!trimmed) return undefined;
+    if (/^\d{10,13}$/.test(trimmed)) {
+      const n = Number(trimmed);
+      return n > 1e12 ? n : n * 1000;
+    }
+    const normalized = trimmed.includes("T") ? trimmed : trimmed.replace(/-/g, "/");
+    const ms = Date.parse(normalized);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return undefined;
+}
+
+export function formatExpiryRemaining(input: unknown): string {
+  const ms = parseExpiryMs(input);
+  if (ms === undefined) return "";
+  const diffMs = ms - Date.now();
+  if (diffMs <= 0) {
+    const overdueDays = Math.floor(Math.abs(diffMs) / 86_400_000);
+    return overdueDays > 0 ? `已过期${overdueDays}天` : "已过期";
+  }
+  const totalDays = Math.ceil(diffMs / 86_400_000);
+  if (totalDays <= 1) return "剩余不足1天";
+  if (totalDays < 30) return `剩余${totalDays}天`;
+  if (totalDays < 365) {
+    const months = Math.floor(totalDays / 30);
+    const days = totalDays % 30;
+    return days > 0 ? `剩余${months}个月${days}天` : `剩余${months}个月`;
+  }
+  const years = Math.floor(totalDays / 365);
+  const remDays = totalDays % 365;
+  const months = Math.floor(remDays / 30);
+  return months > 0 ? `剩余${years}年${months}个月` : `剩余${years}年`;
+}
+
 export function serverExpiryLabel(payload: Record<string, unknown>, cloudType?: string, resourceType?: string): string {
   const normalized = cloudType === "aliyun" && resourceType === "swas" ? aliyunSwasFields(payload) : payload;
   const expiry = value(normalized, ["ExpiredTime", "ExpirationTime", "ExpireTime", "ExpirationDate", "ExpireDate", "EndTime", "expiredTime", "expirationTime", "expireTime", "expire_time"]);
   return expiry === undefined ? "" : formatAssetDate(expiry);
 }
 
-export function serverQuickSummary(server: LocalAsset, cloudType?: string): { ip: string; spec: string; expiry: string } {
+export function serverQuickSummary(server: LocalAsset, cloudType?: string): { ip: string; spec: string; expiry: string; expiryRemaining: string } {
   const isLightServer = server.resource_type === "swas";
   const isAliyunSwas = cloudType === "aliyun" && isLightServer;
   const payload = cloudType === "baidu" && !isLightServer ? baiduServerFields(server.payload)
@@ -92,9 +133,11 @@ export function serverQuickSummary(server: LocalAsset, cloudType?: string): { ip
   const cpu = positiveQuantity(value(payload, ["Cpu", "CPU", "cpu", "cpuCount", "vcpu_count"]), "核");
   const memory = serverMemory(payload, cloudType, isLightServer);
   const spec = [cpu, memory].filter(Boolean).join(" / ");
-  const expiryFull = serverExpiryLabel(server.payload, cloudType, server.resource_type);
+  const expiryRaw = value(isAliyunSwas ? aliyunSwasFields(server.payload) : server.payload, ["ExpiredTime", "ExpirationTime", "ExpireTime", "ExpirationDate", "ExpireDate", "EndTime", "expiredTime", "expirationTime", "expireTime", "expire_time"]);
+  const expiryFull = expiryRaw === undefined ? "" : formatAssetDate(expiryRaw);
   const expiry = expiryFull ? expiryFull.replace(/\s+00:00(?::00)?$/, "") : "";
-  return { ip, spec, expiry };
+  const expiryRemaining = expiryRaw === undefined ? "" : formatExpiryRemaining(expiryRaw);
+  return { ip, spec, expiry, expiryRemaining };
 }
 
 export function MobileServerDetails({ server, cloudType }: { server: LocalAsset; cloudType?: string }) {
@@ -141,7 +184,10 @@ export function MobileServerDetails({ server, cloudType }: { server: LocalAsset;
     ] },
     { title: "生命周期", rows: [
       ...(createdAt ? [{ label: "创建时间", value: formatAssetDate(createdAt), wide: true }] : []),
-      ...(expiresAt ? [{ label: "到期时间", value: formatAssetDate(expiresAt), wide: true }] : []),
+      ...(expiresAt ? [{ label: "到期时间", value: (() => {
+        const remaining = formatExpiryRemaining(expiresAt);
+        return <>{formatAssetDate(expiresAt)}{remaining && <span className="mobile-server-expiry-remaining">（{remaining}）</span>}</>;
+      })(), wide: true }] : []),
     ] },
   ].filter(group => group.rows.length > 0);
 

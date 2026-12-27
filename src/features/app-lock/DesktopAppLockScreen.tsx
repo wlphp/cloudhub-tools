@@ -103,7 +103,7 @@ export function DesktopAppLockScreen({ status, onUnlocked }: DesktopAppLockScree
         <div className="desktop-app-lock-brand">
           <img className="desktop-app-lock-logo" src="/cloudhub-logo.png" alt="" aria-hidden="true" />
           <span className="desktop-app-lock-badge">
-            <LockKeyhole size={14} aria-hidden="true" />
+            <LockKeyhole size={11} aria-hidden="true" />
           </span>
         </div>
         <h1>云枢工具箱已锁定</h1>

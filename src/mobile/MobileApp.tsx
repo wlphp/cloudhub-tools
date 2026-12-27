@@ -58,6 +58,7 @@ import { IpLocation } from "../features/servers/IpLocation";
 import { matchCloudServersByIps } from "../features/plugins/portSecurityLink";
 import { MobileMorePage, type MobileFeatureDestination } from "./MobileMorePage";
 import { MobileHomePage } from "./MobileHomePage";
+import { MobileAboutHero } from "./MobileAboutHero";
 import { MobileMonitorAlertsPage } from "./MobileMonitorAlertsPage";
 import { OfficialPluginsPage } from "../features/plugins/OfficialPluginsPage";
 import { applicationCatalog, type ApplicationSection } from "../features/plugins/applicationCatalog";
@@ -69,7 +70,7 @@ import { MobileAccountSwipeCard } from "./MobileAccountSwipeCard";
 import { MobilePullRefresh } from "./MobilePullRefresh";
 import { MobileLoadingSkeleton } from "./MobileLoadingSkeleton";
 import { MobileEsaProducts } from "./MobileEsaProducts";
-import { MobileServerDetails, serverQuickSummary } from "./MobileServerDetails";
+import { MobileServerDetails, formatExpiryRemaining, serverQuickSummary } from "./MobileServerDetails";
 import { MobileProviderMark } from "./MobileProviderMark";
 import { PaginationBar } from "../shared/PaginationBar";
 import { panelRefreshIntervals, useMobilePanelRefresh } from "./useMobilePanelRefresh";
@@ -525,6 +526,20 @@ export function MobileApp() {
   const [balanceBulkRefreshing, setBalanceBulkRefreshing] = useState(false);
   const [balanceBulkProgress, setBalanceBulkProgress] = useState<{ done: number; total: number; current: string; ok: number } | null>(null);
   const [balanceBulkTerminal, setBalanceBulkTerminal] = useState<{
+    startedAt: number;
+    finalElapsedMs: number | null;
+    completed: number;
+    total: number;
+    saving: boolean;
+    activeLabels: string[];
+    entries: AssetSyncLogEntry[];
+    phase: AssetSyncTerminalPhase;
+    summaryLine?: string;
+  } | null>(null);
+  const [resourceSyncTerminal, setResourceSyncTerminal] = useState<{
+    tab: MobileTab;
+    label: string;
+    commandName: string;
     startedAt: number;
     finalElapsedMs: number | null;
     completed: number;
@@ -1342,28 +1357,100 @@ export function MobileApp() {
       setNotice(`当前没有已接入${label}同步的云账号`);
       return;
     }
+    const activeTab = tab;
+    const startedAt = Date.now();
+    const commandName = `cloudhub-${resourceType}`;
+    const pushLog = (level: AssetSyncLogLevel, tag: string, text: string, detail?: string, extra?: Partial<{ completed: number; activeLabels: string[]; saving: boolean }>) => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setResourceSyncTerminal((current) => current && current.tab === activeTab ? {
+        ...current,
+        ...(extra ?? {}),
+        entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, level, tag, text, detail }].slice(-240),
+      } : current);
+    };
+    setResourceSyncTerminal({
+      tab: activeTab,
+      label: `拉取${label}`,
+      commandName,
+      startedAt,
+      finalElapsedMs: null,
+      completed: 0,
+      total: targets.length,
+      saving: false,
+      activeLabels: [],
+      entries: [
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "cmd", tag: "", text: `$ ${commandName} --pull --accounts ${targets.length}` },
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "info", tag: "[*]", text: `准备从 ${targets.length} 个云账号拉取${label}...` },
+      ],
+      phase: "running",
+    });
     setSyncing(true);
     setNotice("");
     try {
       let fetched = 0;
+      let failedAccounts = 0;
       const errors: string[] = [];
-      for (const account of targets) {
+      for (let index = 0; index < targets.length; index++) {
+        const account = targets[index];
+        const providerLabel = cloudProvider(account.cloud_type).label;
+        pushLog("fetch", `[${index + 1}/${targets.length}]`, `开始拉取 ${providerLabel} · ${account.account_name}`, undefined, { activeLabels: [`${account.account_name} (${index + 1}/${targets.length})`] });
         try {
           const result = await resourcesClient.sync(account.id, [resourceType]);
           fetched += result.fetched;
-          errors.push(...result.errors.map((error) => `${account.account_name}：${error}`));
+          if (result.errors.length) {
+            const errText = [...new Set(result.errors)].join("；");
+            pushLog("warn", "[WARN]", `${account.account_name} 获取 ${result.fetched} 项${label}，部分失败`, errText, { completed: index + 1 });
+            errors.push(...result.errors.map((error) => `${account.account_name}：${error}`));
+          } else {
+            pushLog("ok", "[OK]", `${account.account_name} 完成 · 获取 ${result.fetched} 项${label}`, undefined, { completed: index + 1 });
+          }
         } catch (error) {
-          errors.push(`${account.account_name}：${error instanceof Error ? error.message : "同步失败"}`);
+          failedAccounts += 1;
+          const message = error instanceof Error ? error.message : "同步失败";
+          pushLog("error", "[ERR]", `${account.account_name} 拉取失败`, message, { completed: index + 1 });
+          errors.push(`${account.account_name}：${message}`);
         }
       }
-      if (currentResourceScope.current.tab !== tab || currentResourceScope.current.accountId !== selectedAccountId) return;
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const finalPhase: AssetSyncTerminalPhase = failedAccounts === targets.length ? "error" : errors.length ? "warning" : "success";
+      const summaryLine = errors.length
+        ? `拉取结束 · ${targets.length} 个账号共获取 ${fetched} 项${label}，部分失败`
+        : `拉取完成 · ${targets.length} 个账号共获取 ${fetched} 项${label}`;
+      const finalLogLevel: AssetSyncLogLevel = finalPhase === "error" ? "error" : finalPhase === "warning" ? "warn" : "done";
+      setResourceSyncTerminal((current) => current && current.tab === activeTab ? {
+        ...current,
+        finalElapsedMs: elapsedMs,
+        completed: targets.length,
+        saving: false,
+        activeLabels: [],
+        phase: finalPhase,
+        summaryLine,
+        entries: [...current.entries, {
+          id: ++mobileSyncLogSeqRef.current,
+          elapsedMs,
+          level: finalLogLevel,
+          tag: finalPhase === "error" ? "[ERR]" : finalPhase === "warning" ? "[WARN]" : "[DONE]",
+          text: summaryLine,
+        }].slice(-240),
+      } : current);
+      if (currentResourceScope.current.tab !== activeTab || currentResourceScope.current.accountId !== selectedAccountId) return;
       await refresh();
-      if (currentResourceScope.current.tab !== tab || currentResourceScope.current.accountId !== selectedAccountId) return;
+      if (currentResourceScope.current.tab !== activeTab || currentResourceScope.current.accountId !== selectedAccountId) return;
       setNotice(errors.length
         ? `部分${label}刷新失败，共获取 ${fetched} 项。${[...new Set(errors)].join("；")}`
         : `已从 ${targets.length} 个云账号刷新 ${fetched} 项${label}`);
     } catch (error) {
-      if (currentResourceScope.current.tab === tab) setNotice(error instanceof Error ? error.message : `${label}同步失败`);
+      const message = error instanceof Error ? error.message : `${label}同步失败`;
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setResourceSyncTerminal((current) => current && current.tab === activeTab ? {
+        ...current,
+        finalElapsedMs: elapsedMs,
+        activeLabels: [],
+        phase: "error",
+        summaryLine: message,
+        entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, level: "error" as const, tag: "[ERR]", text: message }].slice(-240),
+      } : current);
+      if (currentResourceScope.current.tab === activeTab) setNotice(message);
     } finally {
       setSyncing(false);
     }
@@ -1661,21 +1748,81 @@ export function MobileApp() {
     const targets = accounts.filter((account) => syncAssetTypes(account).some(([type]) => type === "ecs" || type === "swas"));
     if (!targets.length) { setNotice("当前没有已接入服务器同步的云账号"); return; }
     if (syncing) return;
+    const startedAt = Date.now();
+    const pushLog = (level: AssetSyncLogLevel, tag: string, text: string, detail?: string, extra?: Partial<{ completed: number; activeLabels: string[]; saving: boolean }>) => {
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setResourceSyncTerminal((current) => current && current.tab === "servers" ? {
+        ...current,
+        ...(extra ?? {}),
+        entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, level, tag, text, detail }].slice(-240),
+      } : current);
+    };
+    setResourceSyncTerminal({
+      tab: "servers",
+      label: "拉取云服务器",
+      commandName: "cloudhub-servers",
+      startedAt,
+      finalElapsedMs: null,
+      completed: 0,
+      total: targets.length,
+      saving: false,
+      activeLabels: [],
+      entries: [
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "cmd", tag: "", text: `$ cloudhub-servers --pull --accounts ${targets.length}` },
+        { id: ++mobileSyncLogSeqRef.current, elapsedMs: 0, level: "info", tag: "[*]", text: `准备从 ${targets.length} 个云账号拉取云服务器...` },
+      ],
+      phase: "running",
+    });
     setSyncing(true);
     setNotice("");
     try {
       let fetched = 0;
+      let failedAccounts = 0;
       const errors: string[] = [];
-      for (const account of targets) {
+      for (let index = 0; index < targets.length; index++) {
+        const account = targets[index];
+        const providerLabel = cloudProvider(account.cloud_type).label;
         const resourceTypes = syncAssetTypes(account).map(([type]) => type).filter((type) => type === "ecs" || type === "swas");
+        pushLog("fetch", `[${index + 1}/${targets.length}]`, `开始拉取 ${providerLabel} · ${account.account_name}`, resourceTypes.join(" / "), { activeLabels: [`${account.account_name} (${index + 1}/${targets.length})`] });
         try {
           const result = await resourcesClient.sync(account.id, resourceTypes);
           fetched += result.fetched;
-          errors.push(...result.errors.map((error) => `${account.account_name}：${error}`));
+          if (result.errors.length) {
+            const errText = [...new Set(result.errors)].join("；");
+            pushLog("warn", "[WARN]", `${account.account_name} 获取 ${result.fetched} 台服务器，部分失败`, errText, { completed: index + 1 });
+            errors.push(...result.errors.map((error) => `${account.account_name}：${error}`));
+          } else {
+            pushLog("ok", "[OK]", `${account.account_name} 完成 · 获取 ${result.fetched} 台服务器`, undefined, { completed: index + 1 });
+          }
         } catch (error) {
-          errors.push(`${account.account_name}：${error instanceof Error ? error.message : "同步失败"}`);
+          failedAccounts += 1;
+          const message = error instanceof Error ? error.message : "同步失败";
+          pushLog("error", "[ERR]", `${account.account_name} 拉取失败`, message, { completed: index + 1 });
+          errors.push(`${account.account_name}：${message}`);
         }
       }
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      const finalPhase: AssetSyncTerminalPhase = failedAccounts === targets.length ? "error" : errors.length ? "warning" : "success";
+      const summaryLine = errors.length
+        ? `拉取结束 · ${targets.length} 个账号共获取 ${fetched} 台服务器，部分失败`
+        : `拉取完成 · ${targets.length} 个账号共获取 ${fetched} 台服务器`;
+      const finalLogLevel: AssetSyncLogLevel = finalPhase === "error" ? "error" : finalPhase === "warning" ? "warn" : "done";
+      setResourceSyncTerminal((current) => current && current.tab === "servers" ? {
+        ...current,
+        finalElapsedMs: elapsedMs,
+        completed: targets.length,
+        saving: false,
+        activeLabels: [],
+        phase: finalPhase,
+        summaryLine,
+        entries: [...current.entries, {
+          id: ++mobileSyncLogSeqRef.current,
+          elapsedMs,
+          level: finalLogLevel,
+          tag: finalPhase === "error" ? "[ERR]" : finalPhase === "warning" ? "[WARN]" : "[DONE]",
+          text: summaryLine,
+        }].slice(-240),
+      } : current);
       if (currentResourceScope.current.tab !== "servers" || currentResourceScope.current.accountId !== selectedAccountId) return;
       await refreshServers();
       if (currentResourceScope.current.tab !== "servers" || currentResourceScope.current.accountId !== selectedAccountId) return;
@@ -1683,7 +1830,17 @@ export function MobileApp() {
         ? `部分服务器刷新失败，共获取 ${fetched} 项。${[...new Set(errors)].join("；")}`
         : `已从 ${targets.length} 个云账号刷新 ${fetched} 项服务器`);
     } catch (error) {
-      if (currentResourceScope.current.tab === "servers") setNotice(error instanceof Error ? error.message : "服务器同步失败");
+      const message = error instanceof Error ? error.message : "服务器同步失败";
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
+      setResourceSyncTerminal((current) => current && current.tab === "servers" ? {
+        ...current,
+        finalElapsedMs: elapsedMs,
+        activeLabels: [],
+        phase: "error",
+        summaryLine: message,
+        entries: [...current.entries, { id: ++mobileSyncLogSeqRef.current, elapsedMs, level: "error" as const, tag: "[ERR]", text: message }].slice(-240),
+      } : current);
+      if (currentResourceScope.current.tab === "servers") setNotice(message);
     } finally { setSyncing(false); }
   }
 
@@ -2242,6 +2399,38 @@ export function MobileApp() {
   const sshFilters = <span className="mobile-panel-filter-options">{statusFilter}<select aria-label="按分组筛选 SSH 主机" value={sshGroupFilter} onChange={(event) => setSshGroupFilter(event.currentTarget.value)}><option value="">全部分组</option>{sshGroups.map((group) => <option key={group} value={group}>{group}</option>)}</select></span>;
   const cloudPullAction = tab === "servers" ? syncServers : tab === "domains" && !selectedDomain ? refreshDomainsFromCloud : tab === "storage" && !selectedBucket ? refreshBucketsFromCloud : tab === "databases" && !selectedDatabase ? refreshDatabasesFromCloud : tab === "redis" && !selectedRedis ? refreshRedisFromCloud : null;
   const cloudPullControl = cloudPullAction ? <button type="button" className="mobile-primary" disabled={!accounts.length || loading || syncing} onClick={() => void cloudPullAction()}><CloudDownload size={17} />{syncing ? "正在拉取云端" : "拉取云端"}</button> : undefined;
+  const resourceSyncTerminalPanel = resourceSyncTerminal && resourceSyncTerminal.tab === tab ? (
+    <div className="mobile-account-sync-terminal-wrap mobile-bulk-sync-terminal-wrap" data-no-pull-refresh="">
+      <AssetSyncTerminal
+        commandName={resourceSyncTerminal.commandName}
+        providerLabel={resourceSyncTerminal.label}
+        runningVerb="拉取中"
+        activePrefix="正在拉取"
+        accountName={`共 ${resourceSyncTerminal.total} 个云账号`}
+        syncing={syncing && resourceSyncTerminal.phase === "running"}
+        startedAt={resourceSyncTerminal.startedAt}
+        finalElapsedMs={resourceSyncTerminal.finalElapsedMs}
+        completed={resourceSyncTerminal.completed}
+        total={resourceSyncTerminal.total}
+        saving={resourceSyncTerminal.saving}
+        activeLabels={resourceSyncTerminal.activeLabels}
+        entries={resourceSyncTerminal.entries}
+        phase={resourceSyncTerminal.phase}
+        summaryLine={resourceSyncTerminal.summaryLine}
+      />
+      {resourceSyncTerminal.phase !== "running" && (
+        <button
+          type="button"
+          className="mobile-account-sync-terminal-close"
+          onClick={() => setResourceSyncTerminal(null)}
+          aria-label="收起拉取终端"
+        >
+          <X size={12} aria-hidden="true" />
+          <span>收起终端</span>
+        </button>
+      )}
+    </div>
+  ) : null;
   const selectedStatus = resourceStatus[tab];
   const selectedStatusLabel = selectedStatus === "online" ? "在线" : selectedStatus === "offline" ? "离线" : selectedStatus === "unknown" ? "未检查" : selectedStatus || "全部状态";
   const resourceFilterSummary = resourceConfig?.accounts
@@ -2259,6 +2448,8 @@ export function MobileApp() {
     spec1Label,
     spec2Label,
     spec2Value,
+    expiryLabel,
+    expiryRemaining,
     ctaLabel,
     statusLabel,
     statusTone,
@@ -2271,6 +2462,8 @@ export function MobileApp() {
     spec1Label: string;
     spec2Label: string;
     spec2Value?: string | null;
+    expiryLabel?: string | null;
+    expiryRemaining?: string | null;
     ctaLabel: string;
     statusLabel?: string;
     statusTone?: "running" | "stopped" | "pending";
@@ -2311,7 +2504,15 @@ export function MobileApp() {
               <em>{spec2Label}</em>
               <strong title={spec2Value || "未知"}>{spec2Value || "未知"}</strong>
             </span>
-            <time>{fetchedAtLabel(asset.fetched_at)}</time>
+            {expiryLabel ? (
+              <span className="mobile-resource-card-expiry">
+                <em>到期</em>
+                <strong>{expiryLabel}</strong>
+                {expiryRemaining && <span className="mobile-server-expiry-remaining">（{expiryRemaining}）</span>}
+              </span>
+            ) : (
+              <time>{fetchedAtLabel(asset.fetched_at)}</time>
+            )}
           </span>
           <span className="mobile-resource-card-foot-action">{ctaLabel}<ChevronRight size={13} aria-hidden="true" /></span>
         </span>
@@ -2878,6 +3079,7 @@ export function MobileApp() {
             </div>
             {cloudPullControl}
           </div>
+          {resourceSyncTerminalPanel}
           <div className="mobile-server-tabs" role="group" aria-label="筛选服务器类型">
             <button type="button" aria-pressed={serverKind === "all"} className={serverKind === "all" ? "active" : ""} onClick={() => setServerKind("all")}>全部 <span>{filteredServers.length}</span></button>
             <button type="button" aria-pressed={serverKind === "ecs"} className={serverKind === "ecs" ? "active" : ""} onClick={() => setServerKind("ecs")}>云服务器 <span>{standardServerCount}</span></button>
@@ -2922,12 +3124,27 @@ export function MobileApp() {
               <details className="mobile-server-options">
                 <summary className="mobile-server-status-strip">
                   <span className="mobile-server-status-metrics">
-                    {summary.ip && <span className="mobile-server-status-item"><em>IP</em><strong>{summary.ip}</strong></span>}
-                    {summary.spec && <span className="mobile-server-status-item"><em>配置</em><strong>{summary.spec}</strong></span>}
-                    {summary.expiry && <span className="mobile-server-status-item"><em>到期</em><strong>{summary.expiry}</strong></span>}
-                    {!summary.ip && !summary.spec && !summary.expiry && <span className="mobile-server-status-item"><em>{lightServer ? "轻量服务器" : "云服务器"}</em></span>}
+                    {summary.ip && (
+                      <span className="mobile-server-status-item mobile-server-status-item-ip">
+                        <em>IP</em>
+                        <span className="mobile-server-status-ip-group">
+                          <strong>{summary.ip}</strong>
+                          <span className="mobile-server-status-ip-location" onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+                            <IpLocation ip={summary.ip} />
+                          </span>
+                        </span>
+                      </span>
+                    )}
+                    <span className="mobile-server-status-spec-row">
+                      {summary.spec ? (
+                        <span className="mobile-server-status-item"><em>配置</em><strong>{summary.spec}</strong></span>
+                      ) : !summary.ip && !summary.expiry ? (
+                        <span className="mobile-server-status-item"><em>{lightServer ? "轻量服务器" : "云服务器"}</em></span>
+                      ) : <span />}
+                      <span className="mobile-server-toggle-pill"><span>详情与操作</span><ChevronDown size={13} className="mobile-server-toggle-chevron" aria-hidden="true" /></span>
+                    </span>
+                    {summary.expiry && <span className="mobile-server-status-item mobile-server-status-item-expiry"><em>到期</em><span className="mobile-server-expiry-value"><strong>{summary.expiry}</strong>{summary.expiryRemaining && <span className="mobile-server-expiry-remaining">（{summary.expiryRemaining}）</span>}</span></span>}
                   </span>
-                  <span className="mobile-server-toggle-pill"><span>详情与操作</span><ChevronDown size={13} className="mobile-server-toggle-chevron" aria-hidden="true" /></span>
                 </summary>
                 <div className="mobile-server-options-body">
                   <div className="mobile-server-metadata"><span>{payloadText(server.payload, ["instanceId", "InstanceId", "id", "Id"])} · {lightServer ? "轻量服务器" : "云服务器"} · 缓存于 {fetchedAtLabel(server.fetched_at)}</span></div>
@@ -2955,6 +3172,7 @@ export function MobileApp() {
               </div>
               {cloudPullControl}
             </div>
+            {resourceSyncTerminalPanel}
             {accounts.length > 0 && <button type="button" className={`mobile-list-filter-toggle${domainSearch.trim() || assetAccountFilterIds !== null ? " has-active-filter" : ""}`} aria-expanded={domainToolsOpen} aria-controls="mobile-domain-list-tools" onClick={() => setDomainToolsOpen(open => !open)}><Filter size={15} aria-hidden="true" /><span>筛选与排序 · {domainSearch.trim() || "全部域名"}{assetAccountFilterIds !== null ? ` · 已选 ${assetAccountFilterIds.length} 个账号` : " · 全部账号"} · {domainListDrag ? "拖拽排序中" : domainListCustom ? "自定义排序" : `名称${domainSortAscending ? "升序" : "倒序"}`}</span><ChevronDown size={15} aria-hidden="true" /></button>}
             {accounts.length > 0 && domainToolsOpen && <div id="mobile-domain-list-tools" className="mobile-list-filter-panel"><div className="mobile-domain-tools"><label className="mobile-account-search"><Search size={18} aria-hidden="true" /><input aria-label="搜索域名、账号或备注" value={domainSearch} onChange={(event) => setDomainSearch(event.currentTarget.value)} placeholder="搜索域名 / 账号名 / 备注…" /></label><MobileSearchableMultiFilter id="mobile-domains-account-filter" label="账号" options={accountFilterOptions(domains)} selectedIds={assetAccountFilterIds?.map(String) ?? null} onChange={(ids) => setAssetAccountFilterIds(ids?.map(Number) ?? null)} searchPlaceholder="搜索服务商 / 账号名称" /></div><div className="mobile-sort-chip-row" role="group" aria-label="域名排序方式"><button type="button" className="mobile-account-sort" aria-pressed={!domainListCustom} disabled={domainListDrag} onClick={() => { setAssetSubListCustom((current) => ({ ...current, domains: false })); setDomainSortAscending((ascending) => !ascending); }}><ArrowUpDown size={16} />{domainSortAscending ? "按名称" : "名称倒序"}</button><button type="button" className="mobile-account-sort" aria-pressed={domainListCustom} disabled={domainListDrag || !assetCardOrder.length} title={assetCardOrder.length ? "按拖拽排序显示" : "还没有自定义顺序，先使用拖拽排序"} onClick={() => setAssetSubListCustom((current) => ({ ...current, domains: true }))}><ArrowDownUp size={15} />自定义</button><button type="button" className="mobile-account-sort" aria-pressed={domainListDrag} onClick={() => setAssetSubListDrag((current) => ({ ...current, domains: !current.domains }))}><GripVertical size={15} />{domainListDrag ? "完成排序" : "拖拽排序"}</button></div></div>}
             <div className="mobile-domain-list-heading"><h2>域名与 DNS 列表 <span>{filteredDomains.length}</span></h2>{(domainSearch.trim() || assetAccountFilterIds !== null) && <div className="mobile-resource-heading-actions"><button type="button" className="mobile-resource-clear" onClick={() => { setDomainSearch(""); setAssetAccountFilterIds(null); }}><X size={13} aria-hidden="true" /><span>清除筛选</span></button></div>}</div>
@@ -2963,9 +3181,16 @@ export function MobileApp() {
           {accounts.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>先添加云账号</strong><button type="button" className="mobile-primary" onClick={() => setTab("accounts")}>查看账号</button></div> : selectedDomain ? <>
             <div className="mobile-domain-heading"><div><h2 className="mobile-domain-name">{payloadText(selectedDomain.payload, ["DomainName", "domain", "domainName", "name"])}</h2><small>{selectedDomainAccount?.account_name ?? "未知账号"}</small></div>{selectedDomainAccount?.cloud_type === "aliyun" && <button className="mobile-primary" type="button" onClick={() => openDnsEditor(null)}><Plus size={16} />新增记录</button>}</div>
             {loading && dnsRecords.length === 0 ? <div className="mobile-empty">正在读取 DNS 记录…</div> : dnsRecords.length === 0 ? <div className="mobile-empty"><strong>暂无 DNS 记录</strong></div> : <div className="mobile-domain-list mobile-dns-record-list">{dnsRecords.map((row, index) => { const enabled = String(row.Status ?? "").toUpperCase() === "ENABLE"; const statusText = String(row.Status ?? "未知"); return <article className="mobile-domain-card mobile-dns-record-card" key={String(row.RecordId ?? index)}><div className="mobile-dns-record-top"><div className="mobile-server-heading"><span className="mobile-domain-type">{String(row.Type ?? "DNS")}</span><strong>{String(row.RR ?? "@")}</strong></div><div className="mobile-dns-record-badges"><span>TTL {String(row.TTL ?? "—")}</span><span className={`mobile-dns-record-status${enabled ? " is-enabled" : ""}`}>{statusText}</span></div></div><p className="mobile-dns-record-value">{String(row.Value ?? "—")}</p>{selectedDomainAccount?.cloud_type === "aliyun" && <div className="mobile-server-actions"><button type="button" onClick={() => openDnsEditor(row)}>编辑</button><button type="button" onClick={() => void changeDnsRecord(row, "toggle")}>{enabled ? "暂停" : "启用"}</button><button type="button" className="is-danger" aria-label={`删除 ${String(row.RR ?? "")} 记录`} onClick={() => void changeDnsRecord(row, "delete")}><Trash2 size={13} />删除</button></div>}</article>; })}</div>}
-          </> : loading && domains.length === 0 ? <div className="mobile-empty" role="status"><Activity className="mobile-spin" /><strong>正在读取本机域名缓存</strong></div> : filteredDomains.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>{domainSearch || assetAccountFilterIds !== null ? "没有匹配的域名" : domains.length ? "该账号下暂无缓存的域名" : "暂无缓存的域名"}</strong><span>{domainSearch || assetAccountFilterIds !== null ? "试试其他关键词或清除筛选条件。" : "点击“拉取云端”汇总已接入账号的域名。"}</span>{(domainSearch || assetAccountFilterIds !== null) && <button className="mobile-primary" type="button" onClick={() => { setDomainSearch(""); setAssetAccountFilterIds(null); }}>清除筛选</button>}</div> : <div className={`mobile-domain-list mobile-domain-resource-list mobile-asset-sub-list${domainListDrag ? " is-sorting" : ""}`}>{pagedDomains.map((domain) => renderStructuredResourceCard({ asset: domain, ids: pagedDomains.map(assetFavoriteKey), sorting: domainListDrag, title: payloadText(domain.payload, ["DomainName", "domain", "domainName", "name"]), spec1Label: "所属账号", spec2Label: "解析记录", spec2Value: domainRecordCountLabel(domain.payload).replace(/^解析记录[：\s]*/, ""), ctaLabel: "管理解析", onOpen: () => void loadDns(domain) }))}</div>}{!selectedDomain && filteredDomains.length > 0 && <PaginationBar className="store-pagination" page={safeDomainPage} pageSize={resourceListPageSize} total={filteredDomains.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
+          </> : loading && domains.length === 0 ? <div className="mobile-empty" role="status"><Activity className="mobile-spin" /><strong>正在读取本机域名缓存</strong></div> : filteredDomains.length === 0 ? <div className="mobile-empty"><Globe2 size={30} /><strong>{domainSearch || assetAccountFilterIds !== null ? "没有匹配的域名" : domains.length ? "该账号下暂无缓存的域名" : "暂无缓存的域名"}</strong><span>{domainSearch || assetAccountFilterIds !== null ? "试试其他关键词或清除筛选条件。" : "点击“拉取云端”汇总已接入账号的域名。"}</span>{(domainSearch || assetAccountFilterIds !== null) && <button className="mobile-primary" type="button" onClick={() => { setDomainSearch(""); setAssetAccountFilterIds(null); }}>清除筛选</button>}</div> : <div className={`mobile-domain-list mobile-domain-resource-list mobile-asset-sub-list${domainListDrag ? " is-sorting" : ""}`}>{pagedDomains.map((domain) => {
+            const expiryRaw = domain.payload.ExpirationDate ?? domain.payload.ExpirationDateLong ?? domain.payload.ExpireDate ?? domain.payload.ExpiredTime ?? domain.payload.ExpirationTime ?? domain.payload.EndTime ?? domain.payload.expirationDate ?? domain.payload.expireDate;
+            const expiryFull = expiryRaw !== undefined && expiryRaw !== null && String(expiryRaw).trim() !== "" ? formatAssetDate(expiryRaw) : "";
+            const expiryLabel = expiryFull ? expiryFull.replace(/\s+00:00(?::00)?$/, "") : null;
+            const expiryRemaining = expiryLabel ? formatExpiryRemaining(expiryRaw) : null;
+            return renderStructuredResourceCard({ asset: domain, ids: pagedDomains.map(assetFavoriteKey), sorting: domainListDrag, title: payloadText(domain.payload, ["DomainName", "domain", "domainName", "name"]), spec1Label: "所属账号", spec2Label: "解析记录", spec2Value: domainRecordCountLabel(domain.payload).replace(/^解析记录[：\s]*/, ""), expiryLabel, expiryRemaining, ctaLabel: "管理解析", onOpen: () => void loadDns(domain) });
+          })}</div>}{!selectedDomain && filteredDomains.length > 0 && <PaginationBar className="store-pagination" page={safeDomainPage} pageSize={resourceListPageSize} total={filteredDomains.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
         </> : tab === "storage" ? <>
           {!selectedBucket && resourcePageOverview}
+          {!selectedBucket && resourceSyncTerminalPanel}
           {accounts.length > 0 && unknownBuckets.length > 0 && <button type="button" className="mobile-clean-unknown" disabled={loading || syncing || cleaningUnknownResource !== null} onClick={() => void removeUnknownRecords("storage", "存储桶", buckets, (bucket) => accountForAsset(bucket) === null, (bucket) => `${bucket.account_id}:${bucket.resource_type}:${bucket.asset_key}`, resourcesClient.removeLocal, setBuckets)}>{cleaningUnknownResource === "storage" ? "正在移除…" : `移除未知账号存储桶（${unknownBuckets.length}）`}</button>}
           {accounts.length === 0 ? <div className="mobile-empty"><Folder size={30} /><strong>先添加云账号</strong></div> : selectedBucket ? <>
             <h2 className="mobile-domain-name">{payloadText(selectedBucket.payload, ["Name", "Bucket", "name"])}</h2><small className="mobile-object-account">{selectedBucketAccount?.account_name ?? "未知账号"}</small>
@@ -2976,6 +3201,7 @@ export function MobileApp() {
 
         </> : tab === "databases" ? <>
           {!selectedDatabase && resourcePageOverview}
+          {!selectedDatabase && resourceSyncTerminalPanel}
           {accounts.length > 0 && unknownDatabases.length > 0 && <button type="button" className="mobile-clean-unknown" disabled={loading || syncing || cleaningUnknownResource !== null} onClick={() => void removeUnknownRecords("databases", "数据库实例", databaseAssets, (instance) => accountForAsset(instance) === null, (instance) => `${instance.account_id}:${instance.resource_type}:${instance.asset_key}`, resourcesClient.removeLocal, setDatabaseAssets)}>{cleaningUnknownResource === "databases" ? "正在移除…" : `移除未知账号数据库实例（${unknownDatabases.length}）`}</button>}
           {accounts.length === 0 ? <div className="mobile-empty"><Database size={30} /><strong>先添加云账号</strong></div> : selectedDatabase ? <>
             <h2 className="mobile-domain-name">{payloadText(selectedDatabase.payload, ["DBInstanceDescription", "DBInstanceId", "InstanceName", "name"])}</h2><small>{selectedDatabaseAccount?.account_name ?? "未知账号"}</small>
@@ -2984,6 +3210,7 @@ export function MobileApp() {
 
         </> : tab === "redis" ? <>
           {!selectedRedis && resourcePageOverview}
+          {!selectedRedis && resourceSyncTerminalPanel}
           {accounts.length > 0 && unknownRedisInstances.length > 0 && <button type="button" className="mobile-clean-unknown" disabled={loading || syncing || cleaningUnknownResource !== null} onClick={() => void removeUnknownRecords("redis", "Redis 实例", redisAssets, (instance) => accountForAsset(instance) === null, (instance) => `${instance.account_id}:${instance.resource_type}:${instance.asset_key}`, resourcesClient.removeLocal, setRedisAssets)}>{cleaningUnknownResource === "redis" ? "正在移除…" : `移除未知账号 Redis 实例（${unknownRedisInstances.length}）`}</button>}
           {accounts.length === 0 ? <div className="mobile-empty"><Database size={30} /><strong>先添加云账号</strong></div> : selectedRedis ? <>
             <h2 className="mobile-domain-name">{payloadText(selectedRedis.payload, ["InstanceName", "InstanceId", "instanceId", "Id"])}</h2><small>{selectedRedisAccount?.account_name ?? "未知账号"}</small>
@@ -3125,14 +3352,8 @@ export function MobileApp() {
           {apiLogsLoading && filteredApiLogs.length === 0 ? <div className="mobile-empty">正在读取 API 日志…</div> : filteredApiLogs.length === 0 ? <div className="mobile-empty"><Terminal size={30} /><strong>暂无 API 日志</strong><span>调用云资源接口后会在这里显示记录。</span></div> : <div className="mobile-domain-list">{pagedApiLogs.map((log) => { const cloudType = accounts.find((account) => account.id === log.account_id)?.cloud_type ?? matchCloudTypeFromText(log.account_name || "") ?? "other"; return <article className="mobile-domain-card mobile-log-card" key={log.id}><div className="mobile-server-heading"><i className={`mobile-log-indicator${log.status === "成功" ? "" : " is-error"}`} aria-hidden="true" /><strong>{log.action}</strong></div><p>{log.endpoint}</p><div className="mobile-server-meta"><span className="mobile-log-owner"><span className="mobile-log-provider" data-provider={cloudType} title={`云厂商：${cloudProvider(cloudType).label}`} aria-hidden="true"><MobileProviderMark cloudType={cloudType} /></span>{log.account_name || "未知账号"}</span><span className={log.status === "成功" ? "mobile-log-success" : "mobile-log-failure"}>{log.status}</span><time>{new Date(log.created_at).toLocaleString()}</time></div></article>; })}</div>}{filteredApiLogs.length > 0 && <PaginationBar className="store-pagination" page={safeResourceListPage(filteredApiLogs.length)} pageSize={resourceListPageSize} total={filteredApiLogs.length} onPageChange={setResourceListPage} onPageSizeChange={(size) => { setResourceListPageSize(size); setResourceListPage(1); }} />}
 
         </> : tab === "authenticator" ? <AuthenticatorPanel mobile initialOtpUri={pendingOtpUri ?? undefined} onInitialOtpUriHandled={() => setPendingOtpUri(null)} /> : tab === "flow" ? <FlowPanel mobile /> : tab === "about" ? <>
-          <div className="mobile-page-title"><div><p>系统设置</p><h1>更新与关于</h1></div></div>
           <div className="mobile-about-layout">
-            <section className="mobile-about-card">
-              <span className="mobile-about-logo"><img src="/cloudhub-logo.png" alt="" /></span>
-              <strong>云枢工具箱</strong>
-              <span>本地多云资源管理</span>
-              <small className="mobile-about-version">v{packageJson.version}</small>
-            </section>
+            <MobileAboutHero version={packageJson.version} />
             <MobileUpdatePanel update={mobileUpdate} />
             <section className="mobile-about-links" aria-label="CloudHub 服务与下载">
               <a href="https://github.com/wlphp/cloudhub-tools/releases" target="_blank" rel="noreferrer">

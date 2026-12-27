@@ -336,12 +336,44 @@
 }
 
 @media (max-width: 520px) {
-  .ip-location-hero {
-    flex-direction: column;
-    align-items: flex-start;
+  .ip-location-dialog .modal-body {
+    gap: 10px;
   }
-  .ip-location-grid,
+  .ip-location-hero {
+    flex-direction: row;
+    align-items: center;
+    padding: 11px 12px;
+    gap: 10px;
+    border-radius: 12px;
+  }
+  .ip-location-hero-icon {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+  }
+  .ip-location-hero-title {
+    font-size: 14px;
+  }
+  .ip-location-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .ip-location-metric {
+    padding: 8px 10px;
+    gap: 2px;
+    border-radius: 10px;
+  }
   .ip-location-meta-bar {
     grid-template-columns: 1fr;
+    gap: 7px;
+    padding: 9px 11px;
+    border-radius: 10px;
+  }
+  .ip-location-dialog .ip-location-raw {
+    border-radius: 10px;
+  }
+  .ip-location-dialog .ip-location-raw > summary {
+    padding: 9px 12px;
   }
 }

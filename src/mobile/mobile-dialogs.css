@@ -976,3 +976,151 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .modal-ac
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+/* 移动端边缘安全加速站点弹层：清爽分组列表与语义状态徽章 */
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-count {
+  color: var(--mobile-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-accent) 11%, transparent);
+  color: var(--mobile-accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-empty {
+  margin: 0;
+  padding: 20px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mobile-text) 4%, transparent);
+  color: var(--mobile-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--mobile-border) 55%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--mobile-raised) 50%, var(--mobile-surface));
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--mobile-border) 60%, transparent);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item:last-child {
+  border-bottom: 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-accent) 10%, transparent);
+  color: var(--mobile-accent-strong);
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item-copy > strong {
+  color: var(--mobile-text);
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mobile-text) 6%, transparent);
+  color: var(--mobile-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-status > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-status.is-active {
+  background: color-mix(in srgb, #16a34a 12%, transparent);
+  color: #15803d;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-status.is-pending {
+  background: color-mix(in srgb, #d97706 12%, transparent);
+  color: #b45309;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--mobile-text) 6%, transparent);
+  color: var(--mobile-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+body:has(.mobile-shell) .shared-dialog-backdrop .mobile-esa-btn.is-primary {
+  background: color-mix(in srgb, var(--mobile-accent) 12%, transparent);
+  color: var(--mobile-accent-strong);
+}

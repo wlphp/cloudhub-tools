@@ -519,12 +519,20 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card[data-page="chat"] > .
 }
 
 .mobile-pet-chat .pet-chat .pet-chat-compose-tools button:not(.pet-chat-model-button) {
+  box-sizing: border-box;
+  flex: 0 0 38px;
   width: 38px;
   min-width: 38px;
   height: 38px;
   min-height: 38px;
   padding: 0;
   border-radius: 50%;
+}
+
+.mobile-pet-chat .pet-chat .pet-chat-compose-tools button:not(.pet-chat-model-button) > svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
 }
 
 .mobile-pet-chat .pet-chat .pet-chat-compose-tools > button:not(.pet-chat-model-button) {
@@ -574,27 +582,38 @@ body.theme-light .mobile-pet-chat.pet-stage .pet-chat-card[data-page="chat"] > .
   box-shadow: 0 0 0 3px color-mix(in srgb, #ef4444 18%, transparent);
 }
 
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send {
+.mobile-pet-chat .pet-chat-card .pet-chat .pet-chat-compose-tools button.pet-chat-send,
+.mobile-pet-chat .pet-chat-card .pet-chat .pet-chat-compose-tools button.pet-chat-stop {
+  box-sizing: border-box;
+  flex: 0 0 38px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  border-radius: 50%;
+}
+
+.mobile-pet-chat .pet-chat-card .pet-chat .pet-chat-compose-tools button.pet-chat-send {
   border: 0;
   background: linear-gradient(135deg, #ff7b29, var(--mobile-accent));
   color: #fff;
   box-shadow: 0 3px 10px color-mix(in srgb, var(--mobile-accent) 28%, transparent);
-  transition: background .15s ease, opacity .15s ease, transform .1s ease;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
 }
 
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send svg {
+.mobile-pet-chat .pet-chat-card .pet-chat .pet-chat-compose-tools button.pet-chat-send svg {
   transform: translate(-0.5px, 0.5px);
 }
 
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send:disabled {
-  border: 0;
-  background: color-mix(in srgb, var(--mobile-border) 55%, var(--mobile-raised));
+.mobile-pet-chat .pet-chat-card .pet-chat .pet-chat-compose-tools button.pet-chat-send:disabled {
+  border: 1px solid var(--mobile-border);
+  background: var(--mobile-raised);
   color: var(--mobile-muted);
   box-shadow: none;
-  opacity: 0.72;
+  opacity: 1;
 }
 
-.mobile-pet-chat .pet-chat .pet-chat-compose-tools button.pet-chat-send:hover:not(:disabled) {
+.mobile-pet-chat .pet-chat-card .pet-chat .pet-chat-compose-tools button.pet-chat-send:hover:not(:disabled) {
   background: var(--mobile-accent-strong);
 }
 

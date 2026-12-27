@@ -64,26 +64,26 @@ body.theme-light .desktop-app-lock-card,
 
 .desktop-app-lock-brand {
   position: relative;
-  width: 58px;
-  height: 58px;
+  width: 48px;
+  height: 48px;
   display: grid;
   place-items: center;
   margin-bottom: 4px;
 }
 
 .desktop-app-lock-logo {
-  width: 58px;
-  height: 58px;
+  width: 48px;
+  height: 48px;
   object-fit: contain;
-  filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.18));
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.14));
 }
 
 .desktop-app-lock-badge {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 24px;
-  height: 24px;
+  right: -3px;
+  bottom: -3px;
+  width: 20px;
+  height: 20px;
   display: grid;
   place-items: center;
   border-radius: 50%;

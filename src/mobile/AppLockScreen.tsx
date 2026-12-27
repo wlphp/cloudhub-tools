@@ -129,7 +129,7 @@ export function AppLockScreen({ status, onUnlocked }: AppLockScreenProps) {
   return (
     <main className="app-lock-screen" aria-label="应用已锁定">
       <div className="app-lock-body">
-        <span className="app-lock-badge"><LockKeyhole size={26} aria-hidden="true" /></span>
+        <span className="app-lock-badge"><LockKeyhole size={22} aria-hidden="true" /></span>
         <h1>应用已锁定</h1>
         <p className="app-lock-subtitle">验证身份后继续使用云枢工具箱</p>
 
