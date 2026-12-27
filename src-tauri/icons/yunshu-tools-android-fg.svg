@@ -6,19 +6,21 @@
       <stop offset="1" stop-color="#dc4405"/>
     </linearGradient>
   </defs>
-  <path d="M 320 716
-           H 712
-           C 800 716 864 652 864 568
-           C 864 488 804 428 728 420
-           C 700 308 604 236 492 236
-           C 376 236 280 312 256 424
-           C 188 440 144 496 144 568
-           C 144 652 212 716 320 716
-           Z"
-        fill="url(#cloud)"/>
-  <path d="M 368 480 L 456 544 L 368 608"
-        fill="none" stroke="#ffffff" stroke-width="56"
-        stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="512" y1="608" x2="632" y2="608"
-        stroke="#ffffff" stroke-width="56" stroke-linecap="round"/>
+  <g transform="translate(512 512) scale(0.62) translate(-504 -476)">
+    <path d="M 320 716
+             H 712
+             C 800 716 864 652 864 568
+             C 864 488 804 428 728 420
+             C 700 308 604 236 492 236
+             C 376 236 280 312 256 424
+             C 188 440 144 496 144 568
+             C 144 652 212 716 320 716
+             Z"
+          fill="url(#cloud)"/>
+    <path d="M 368 480 L 456 544 L 368 608"
+          fill="none" stroke="#ffffff" stroke-width="56"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="512" y1="608" x2="632" y2="608"
+          stroke="#ffffff" stroke-width="56" stroke-linecap="round"/>
+  </g>
 </svg>
