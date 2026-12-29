@@ -16,8 +16,23 @@ import { platformErrorMessage, runningInTauri } from "../../platform/api";
 import "./authenticator.css";
 import { ProviderIcon } from "./ProviderIcon";
 import { Format, requestPermissions, scan } from "@tauri-apps/plugin-barcode-scanner";
+import { QRCodeSVG } from "qrcode.react";
 
+const QR_REVEAL_SECONDS = 30;
 const emptyDraft = (): AuthInput => ({ issuer: "", account: "", kind: "totp", algorithm: "SHA1", digits: 6, period: 30, counter: "0", group: "", note: "", pinned: false, order: 0, secret: "" });
+function buildOtpAuthUri(entry: AuthEntry, secret: string): string {
+  const issuer = entry.issuer.trim();
+  const account = entry.account.trim();
+  const label = issuer ? `${encodeURIComponent(issuer)}:${encodeURIComponent(account)}` : encodeURIComponent(account);
+  const query = [
+    `secret=${encodeURIComponent(secret.trim().replace(/\s+/g, "").toUpperCase())}`,
+    ...(issuer ? [`issuer=${encodeURIComponent(issuer)}`] : []),
+    `algorithm=${encodeURIComponent(entry.algorithm)}`,
+    `digits=${encodeURIComponent(String(entry.digits))}`,
+    entry.kind === "hotp" ? `counter=${encodeURIComponent(entry.counter)}` : `period=${encodeURIComponent(String(entry.period))}`,
+  ];
+  return `otpauth://${entry.kind}/${label}?${query.join("&")}`;
+}
 const displayCode = (code?: string) => code ? (/^\d+$/.test(code) ? code.replace(/(.{3})(?=.)/g, "$1 ") : code) : "— — —";
 const issuerKey = (issuer: string) => `issuer:${issuer.trim().toLowerCase()}`;
 const issuerTone = (issuer: string) => {
@@ -89,8 +104,44 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
   const [showDraftSecret, setShowDraftSecret] = useState(false);
   const [savedSecret, setSavedSecret] = useState("");
   const [revealingSecret, setRevealingSecret] = useState(false);
+  const [qrShare, setQrShare] = useState<{ entry: AuthEntry; uri: string; remaining: number; loading: boolean; error: string } | null>(null);
+  const [qrUriCopied, setQrUriCopied] = useState(false);
   const secretRequest = useRef(0);
   const secretRevealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const qrRequest = useRef(0);
+  const qrCopyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeQrModal = useCallback(() => {
+    ++qrRequest.current;
+    if (qrCopyTimer.current) { clearTimeout(qrCopyTimer.current); qrCopyTimer.current = null; }
+    setQrShare(null);
+    setQrUriCopied(false);
+  }, []);
+  const openQrModal = useCallback(async (entry: AuthEntry) => {
+    const request = ++qrRequest.current;
+    if (qrCopyTimer.current) { clearTimeout(qrCopyTimer.current); qrCopyTimer.current = null; }
+    setQrUriCopied(false);
+    setQrShare({ entry, uri: "", remaining: QR_REVEAL_SECONDS, loading: true, error: "" });
+    try {
+      const secret = await client.revealSecret(entry.id);
+      if (request !== qrRequest.current || !alive.current) return;
+      setQrShare({ entry, uri: buildOtpAuthUri(entry, secret), remaining: QR_REVEAL_SECONDS, loading: false, error: "" });
+    } catch {
+      if (request !== qrRequest.current || !alive.current) return;
+      setQrShare({ entry, uri: "", remaining: 0, loading: false, error: runningInTauri ? "读取已保存密钥失败，请确认密码库已解锁后重试" : "生成二维码仅支持 CloudHub 原生客户端" });
+    }
+  }, []);
+  const copyQrUri = useCallback(async () => {
+    if (!qrShare?.uri) return;
+    try {
+      await navigator.clipboard.writeText(qrShare.uri);
+      if (!alive.current) return;
+      setQrUriCopied(true);
+      if (qrCopyTimer.current) clearTimeout(qrCopyTimer.current);
+      qrCopyTimer.current = setTimeout(() => { if (alive.current) setQrUriCopied(false); }, 2500);
+    } catch {
+      if (alive.current) setQrShare((current) => current ? { ...current, error: "复制 OTP 链接失败，请检查剪贴板权限" } : current);
+    }
+  }, [qrShare?.uri]);
   const hideDraftSecret = useCallback(() => {
     ++secretRequest.current;
     if (secretRevealTimer.current) { clearTimeout(secretRevealTimer.current); secretRevealTimer.current = null; }
@@ -124,11 +175,26 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
     return () => { ++secretRequest.current; if (secretRevealTimer.current) clearTimeout(secretRevealTimer.current); };
   }, [draft?.id, hideDraftSecret]);
   useEffect(() => {
-    const hideWhenBackground = () => { if (document.visibilityState === "hidden") hideDraftSecret(); };
-    window.addEventListener("blur", hideDraftSecret);
+    if (!qrShare?.uri || qrShare.loading) return;
+    const timer = setInterval(() => {
+      setQrShare((current) => {
+        if (!current?.uri || current.loading) return current;
+        if (current.remaining <= 1) {
+          ++qrRequest.current;
+          return null;
+        }
+        return { ...current, remaining: current.remaining - 1 };
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [qrShare?.uri, qrShare?.loading]);
+  useEffect(() => {
+    const hideSensitive = () => { hideDraftSecret(); closeQrModal(); };
+    const hideWhenBackground = () => { if (document.visibilityState === "hidden") hideSensitive(); };
+    window.addEventListener("blur", hideSensitive);
     document.addEventListener("visibilitychange", hideWhenBackground);
-    return () => { window.removeEventListener("blur", hideDraftSecret); document.removeEventListener("visibilitychange", hideWhenBackground); };
-  }, [hideDraftSecret]);
+    return () => { window.removeEventListener("blur", hideSensitive); document.removeEventListener("visibilitychange", hideWhenBackground); };
+  }, [hideDraftSecret, closeQrModal]);
   const otpPresetHint = useMemo(() => draft ? otpPreset(draft.issuer) : "", [draft?.issuer]);
   const otpParamsDiffer = !!draft && (draft.kind !== DEFAULT_OTP_PARAMS.kind || draft.algorithm !== DEFAULT_OTP_PARAMS.algorithm || draft.digits !== DEFAULT_OTP_PARAMS.digits || (draft.kind !== "hotp" && draft.period !== DEFAULT_OTP_PARAMS.period));
   const alive = useRef(true);
@@ -316,11 +382,12 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
     setUriText("");
     setCopied(""); setCopyNotice(null); if (copyTimer.current) clearTimeout(copyTimer.current);
     hideDraftSecret();
-  }, [hideDraftSecret]);
+    closeQrModal();
+  }, [hideDraftSecret, closeQrModal]);
   useEffect(() => {
     alive.current = true;
     void openVault();
-    return () => { alive.current = false; ++epoch.current; if (copyTimer.current) clearTimeout(copyTimer.current); void client.lock(); };
+    return () => { alive.current = false; ++epoch.current; ++qrRequest.current; if (copyTimer.current) clearTimeout(copyTimer.current); if (qrCopyTimer.current) clearTimeout(qrCopyTimer.current); void client.lock(); };
   }, []);
 
   useEffect(() => {
@@ -575,7 +642,7 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
           <button className={entry.pinned ? "auth-pinned" : ""} aria-label={`${entry.pinned ? "取消置顶" : "置顶"} ${entry.account}`} disabled={busy} onClick={() => void action(async () => { await client.save({ ...entry, pinned: !entry.pinned }); await refresh(); })}><Star size={16} fill={entry.pinned ? "currentColor" : "none"} /></button>
           <button aria-label={`编辑 ${entry.account}`} onClick={() => openDraftDialog({ ...entry, secret: "" })}><Edit3 size={15} /></button>
           <ProviderIcon issuer={entry.issuer} />
-        </div><div className="auth-account"><span>{entry.account || "未指定账户"}</span><button className="auth-copy-account" aria-label={`复制账号 ${entry.account}`} title="复制账号" disabled={busy || !entry.account} onClick={() => void copyCode(entry, "account")}>{copied === `${entry.id}:account` ? <Check size={14} /> : <Copy size={14} />}</button></div></div>
+        </div><div className="auth-account"><span>{entry.account || "未指定账户"}</span><button type="button" className="auth-copy-account" aria-label={`复制账号 ${entry.account}`} title="复制账号" disabled={busy || !entry.account} onClick={() => void copyCode(entry, "account")}>{copied === `${entry.id}:account` ? <Check size={14} /> : <Copy size={14} />}</button><button type="button" className="auth-qr-account" aria-label={`显示二维码 ${entry.account || entry.issuer || "验证码"}`} title="显示二维码（扫码导入）" disabled={busy} onClick={() => void openQrModal(entry)}><QrCode size={14} /></button></div></div>
         <div className="auth-code-row"><button className="auth-code" aria-label={`复制 ${entry.account} 验证码`} title="复制当前验证码" disabled={busy || !code} onClick={() => void copyCode(entry)}>{displayCode(code?.current)}{copied === `${entry.id}:current` ? <Check size={15} /> : <Copy size={15} />}</button>
           {entry.kind !== "hotp" && <div className="auth-next"><span>下一个</span><button aria-label={`复制 ${entry.account} 下一个验证码`} title="复制下一个验证码" disabled={busy || !code?.next} onClick={() => void copyCode(entry, "next")}><strong>{displayCode(code?.next ?? undefined)}</strong>{copied === `${entry.id}:next` ? <Check size={13} /> : <Copy size={13} />}</button></div>}
         </div>
@@ -685,5 +752,25 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
     </Modal>}
     {modal === "delete" && <Modal sizeStorageKey="features/authenticator/authenticator-panel/authenticator-panel/4" title="删除验证码" busy={busy} close={closeModal} footer={<><button type="button" className="secondary" disabled={busy} onClick={closeModal}>取消</button><button type="button" className="danger" disabled={busy} onClick={() => void action(async () => { await client.remove([...selected]); closeModal(); await refresh(); setMessage("所选验证码已删除"); })}>确认删除</button></>}><p>确定删除所选 {selected.size} 个验证码？删除后可在系统设置的回收站恢复。</p>{error && <p role="alert" className="auth-error">{error}</p>}</Modal>}
     {modal === "delete-all" && <Modal sizeStorageKey="features/authenticator/authenticator-panel/authenticator-panel/5" title="清空并重新录入" busy={busy} close={closeModal} footer={<><button type="button" className="secondary" disabled={busy} onClick={closeModal}>取消</button><button type="button" className="danger" disabled={busy} onClick={() => void action(async () => { await client.removeAll(); setEntries([]); setSelected(new Set()); setEntryCount(0); closeModal(); setError(""); setMessage(`已将 ${entryCount} 条验证码移入回收站，可以重新录入`); })}>确认清空</button></>}><p>将清空当前密码库中的 {entryCount} 条记录并移入回收站，之后可重新录入。即使密文无法解密，也会按记录 ID 清理；此操作仅影响当前环境。</p>{error && <p role="alert" className="auth-error">{error}</p>}</Modal>}
+    {qrShare && <Modal sizeStorageKey="features/authenticator/authenticator-panel/authenticator-panel/6" title="扫码导入验证码" busy={qrShare.loading} close={closeQrModal} footer={<>{qrShare.uri && <button type="button" className="secondary" onClick={() => void copyQrUri()}>{qrUriCopied ? <><Check size={14} /> 已复制链接</> : <><Copy size={14} /> 复制 OTP 链接</>}</button>}<button type="button" className="primary" onClick={closeQrModal}>关闭</button></>}>
+      <div className="auth-qr-share">
+        <div className="auth-qr-share-head">
+          <ProviderIcon issuer={qrShare.entry.issuer} size={24} />
+          <div className="auth-qr-share-meta">
+            <strong>{qrShare.entry.issuer || "未指定服务商"}</strong>
+            <span>{qrShare.entry.account || "未指定账户"}</span>
+          </div>
+          <span className="auth-qr-share-badge">{qrShare.entry.kind.toUpperCase()} · {qrShare.entry.digits} 位</span>
+        </div>
+        {qrShare.loading ? <p className="auth-qr-share-status" role="status">正在生成二维码…</p> : qrShare.uri ? <>
+          <div className="auth-qr-code-box">
+            <QRCodeSVG value={qrShare.uri} size={220} level="M" includeMargin />
+          </div>
+          <p className="auth-qr-share-tip">{qrShare.entry.kind === "steam" ? "使用云枢手机端、Ente 或 Aegis 等支持 Steam 格式的验证器扫码即可直接导入。" : "使用云枢手机端或 Google / Microsoft Authenticator、1Password、Ente 等验证器扫码即可直接导入。"}</p>
+          <p className="auth-qr-share-warning">此二维码包含明文密钥，请勿截图或向他人展示 · {qrShare.remaining} 秒后自动关闭</p>
+        </> : null}
+        {qrShare.error && <p className="auth-error" role="alert">{qrShare.error}</p>}
+      </div>
+    </Modal>}
   </section>;
 }

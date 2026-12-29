@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ChevronDown, Copy, Cpu, FileCode2, FolderOpen, GripVertical, KeyRound, Pencil, Plus, RotateCcw, Search, Server, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ChevronDown, Copy, Cpu, FileCode2, FolderOpen, GripVertical, KeyRound, Pencil, Plus, RotateCcw, Search, Server, Sparkles, Star, Trash2, X } from "lucide-react";
 import { runningInTauri, runningOnPhone } from "../../platform/api";
 import { PI_APIS, PI_THINKING_LEVELS, piConfigAction, piModelCatalog, piRevealKey, type PiApi, type PiConfigAction, type PiConfigBackup, type PiConfigState, type PiProviderInput, type PiProviderSummary, type PiThinkingLevel } from "../../platform/clients/piConfig";
 import { SharedDialog } from "../../shared/SharedDialog";
@@ -34,15 +34,17 @@ function portableProvider(value: unknown): PiProviderInput {
   }
   const models = provider.models.map(model => {
     if (!model || typeof model.id !== "string" || !model.id.trim()) throw new Error("供应商包含无效模型。");
+    const rawInput = (model as { input?: unknown }).input;
+    const supportsImage = model.supportsImage === true || (Array.isArray(rawInput) && rawInput.includes("image"));
     return { id: model.id.trim(), name: typeof model.name === "string" ? model.name : undefined,
-      reasoning: model.reasoning === true, contextWindow: typeof model.contextWindow === "number" ? model.contextWindow : undefined,
+      reasoning: model.reasoning === true, supportsImage, contextWindow: typeof model.contextWindow === "number" ? model.contextWindow : undefined,
       maxTokens: typeof model.maxTokens === "number" ? model.maxTokens : undefined };
   });
   return { id: provider.id.trim(), name: provider.name.trim(), baseUrl: provider.baseUrl.trim(), api: provider.api, models };
 }
 
 type Tab = "providers" | "commands" | "config" | PiResource;
-type DraftModel = { id: string; name?: string | null; reasoning: boolean; contextWindow?: number | null; maxTokens?: number | null };
+type DraftModel = { id: string; name?: string | null; reasoning: boolean; supportsImage: boolean; contextWindow?: number | null; maxTokens?: number | null };
 type Draft = { originalId?: string; id: string; name: string; baseUrl: string; api: PiApi; apiKey: string; keyKind?: PiProviderSummary["keyKind"]; models: DraftModel[] };
 
 // 均摘自本机 Pi 文档 docs/slash-commands.md 与 docs/usage.md。
@@ -91,7 +93,7 @@ function uniqueId(base: string, taken: string[]) {
 
 const draftFromSelection = (value: PiPresetSelection, taken: string[]): Draft => ({
   id: uniqueId(value.id, taken), name: value.name, baseUrl: value.baseUrl, api: value.api, apiKey: value.apiKey,
-  models: value.models.map(id => ({ id, reasoning: false })),
+  models: value.models.map(id => ({ id, reasoning: false, supportsImage: false })),
 });
 
 export function PiConfigPlugin() {
@@ -113,7 +115,7 @@ export function PiConfigPlugin() {
         const next = previous ?? previewState;
         const asSummary = (provider: PiProviderInput): PiProviderSummary => ({
           id: provider.id, name: provider.name, baseUrl: provider.baseUrl, api: provider.api,
-          keyKind: "none", models: provider.models.map(model => ({ ...model, reasoning: model.reasoning ?? false })),
+          keyKind: "none", models: provider.models.map(model => ({ ...model, reasoning: model.reasoning ?? false, supportsImage: model.supportsImage ?? false })),
         });
         switch (action.type) {
           case "import_providers": return { ...next, providers: [...next.providers, ...action.providers.map(asSummary)] };
@@ -255,7 +257,7 @@ export function PiConfigPlugin() {
         const ok = await run({ type: "save", provider: {
           originalId: value.originalId, id: value.id.trim(), name: value.name.trim(), baseUrl: value.baseUrl.trim(), api: value.api,
           apiKey: value.apiKey.trim() || undefined,
-          models: value.models.map(model => ({ id: model.id.trim(), name: model.name?.trim() || undefined, reasoning: model.reasoning, contextWindow: model.contextWindow ?? undefined, maxTokens: model.maxTokens ?? undefined })),
+          models: value.models.map(model => ({ id: model.id.trim(), name: model.name?.trim() || undefined, reasoning: model.reasoning, supportsImage: model.supportsImage, contextWindow: model.contextWindow ?? undefined, maxTokens: model.maxTokens ?? undefined })),
         } }, value.originalId ? "供应商已更新" : "供应商已添加");
         if (ok) setDraft(null);
       }} />}
@@ -607,6 +609,7 @@ function ProvidersTab({ state, busy, nativeDesktop, backupsCount, onPreviewConfi
                   {chipDefault && <Star size={11} aria-hidden="true" />}
                   <span>{model.name || model.id}</span>
                   {model.reasoning && <em className="pi-chip-badge">推理</em>}
+                  {model.supportsImage && <em className="pi-chip-badge is-image">图片</em>}
                 </button>;
               })}
             </div>
@@ -728,32 +731,71 @@ function ProviderEditor({ initial, busy, onClose, onSave }: { initial: Draft; bu
           title={!catalogSupported ? "该协议请手动添加模型" : undefined}>
           <ArrowDownToLine size={13} aria-hidden="true" />{catalogBusy ? "正在获取…" : "获取模型列表"}
         </button>
-        {value.models.length > 0 && (
-          <label className="claude-check" style={{ marginLeft: "auto" }}>
-            <SelectionCheckbox
-              label="全选推理模型"
-              checked={value.models.every(model => model.reasoning)}
-              mixed={value.models.some(model => model.reasoning) && !value.models.every(model => model.reasoning)}
+        {value.models.length > 0 && (() => {
+          const allReasoning = value.models.every(model => model.reasoning);
+          const someReasoning = value.models.some(model => model.reasoning);
+          const allImage = value.models.every(model => model.supportsImage);
+          const someImage = value.models.some(model => model.supportsImage);
+          const allBoth = allReasoning && allImage;
+          return <div className="pi-models-toolbar-actions">
+            <button
+              type="button"
+              className={`secondary pi-quick-enable-btn${allBoth ? " is-active" : ""}`}
               disabled={busy}
-              onChange={() => {
-                const nextReasoning = !value.models.every(model => model.reasoning);
-                setValue(current => ({ ...current, models: current.models.map(model => ({ ...model, reasoning: nextReasoning })) }));
+              title={allBoth ? "取消全部模型的推理与图片识别" : "一键为全部模型开启推理与图片识别"}
+              onClick={() => {
+                const next = !allBoth;
+                setValue(current => ({
+                  ...current,
+                  models: current.models.map(model => ({ ...model, reasoning: next, supportsImage: next })),
+                }));
               }}
-            />
-            全选推理模型
-          </label>
-        )}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              {allBoth ? "取消推理+图片" : "一键推理+图片"}
+            </button>
+            <label className="claude-check">
+              <SelectionCheckbox
+                label="全选推理模型"
+                checked={allReasoning}
+                mixed={someReasoning && !allReasoning}
+                disabled={busy}
+                onChange={() => {
+                  const nextReasoning = !allReasoning;
+                  setValue(current => ({ ...current, models: current.models.map(model => ({ ...model, reasoning: nextReasoning })) }));
+                }}
+              />
+              全选推理
+            </label>
+            <label className="claude-check">
+              <SelectionCheckbox
+                label="全选图片识别"
+                checked={allImage}
+                mixed={someImage && !allImage}
+                disabled={busy}
+                onChange={() => {
+                  const nextImage = !allImage;
+                  setValue(current => ({ ...current, models: current.models.map(model => ({ ...model, supportsImage: nextImage })) }));
+                }}
+              />
+              全选图片
+            </label>
+          </div>;
+        })()}
         {catalogError && <span className="claude-models-toolbar-message" role="status">{catalogError}</span>}
       </div>
       <div className="pi-model-list" role="list" aria-label="渠道可用模型列表">
       {value.models.map((model, index) => <div className="pi-model-row" role="listitem" key={index}>
         <input aria-label={`模型 ${index + 1} ID`} value={model.id} onChange={event => updateModel(index, { id: event.target.value })} autoComplete="off" spellCheck={false} placeholder="模型 ID" />
         <input aria-label={`模型 ${index + 1} 显示名称`} value={model.name ?? ""} onChange={event => updateModel(index, { name: event.target.value })} maxLength={120} autoComplete="off" placeholder="显示名称（可选）" />
-        <label className="claude-check"><input type="checkbox" checked={model.reasoning} onChange={event => updateModel(index, { reasoning: event.target.checked })} />推理模型</label>
+        <div className="pi-model-flags">
+          <label className="claude-check"><input type="checkbox" checked={model.reasoning} onChange={event => updateModel(index, { reasoning: event.target.checked })} />推理模型</label>
+          <label className="claude-check"><input type="checkbox" checked={model.supportsImage} onChange={event => updateModel(index, { supportsImage: event.target.checked })} />图片识别</label>
+        </div>
         <button type="button" className="secondary claude-icon-button" aria-label={`移除模型 ${index + 1}`} onClick={() => setValue(current => ({ ...current, models: current.models.filter((_, i) => i !== index) }))} disabled={busy}><X size={14} aria-hidden="true" /></button>
       </div>)}
       </div>
-      <button type="button" className="secondary pi-add-model" disabled={busy || value.models.length >= 200} onClick={() => setValue(current => ({ ...current, models: [...current.models, { id: "", reasoning: false }] }))}><Plus size={14} aria-hidden="true" />手动添加模型</button>
+      <button type="button" className="secondary pi-add-model" disabled={busy || value.models.length >= 200} onClick={() => setValue(current => ({ ...current, models: [...current.models, { id: "", reasoning: false, supportsImage: false }] }))}><Plus size={14} aria-hidden="true" />手动添加模型</button>
     </fieldset>
     {error && <p className="claude-error" role="alert">{error}</p>}
   </SharedDialog>
@@ -774,7 +816,7 @@ function ProviderEditor({ initial, busy, onClose, onSave }: { initial: Draft; bu
                 return id && (!catalogSet.has(id) || selectedSet.has(id));
               });
               const keptIds = new Set(kept.map(model => model.id.trim()));
-              const additions = selectedModels.filter(id => !keptIds.has(id)).map(id => ({ id, reasoning: false }));
+              const additions = selectedModels.filter(id => !keptIds.has(id)).map(id => ({ id, reasoning: false, supportsImage: false }));
               return { ...current, models: [...kept, ...additions] };
             });
             setCatalog(null);

@@ -880,6 +880,11 @@
   color: var(--jb-muted);
 }
 
+.pi-workbench .pi-chip-badge.is-image {
+  background: color-mix(in srgb, var(--jb-accent) 12%, var(--jb-surface));
+  color: var(--jb-accent-strong);
+}
+
 /* 空状态 */
 .pi-workbench .pi-empty-card {
   padding: 28px 16px;

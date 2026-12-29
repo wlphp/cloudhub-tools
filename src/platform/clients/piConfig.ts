@@ -5,7 +5,7 @@ export type PiApi = typeof PI_APIS[number];
 export const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type PiThinkingLevel = typeof PI_THINKING_LEVELS[number];
 
-export type PiModelSummary = { id: string; name?: string | null; reasoning: boolean; contextWindow?: number | null; maxTokens?: number | null };
+export type PiModelSummary = { id: string; name?: string | null; reasoning: boolean; supportsImage: boolean; contextWindow?: number | null; maxTokens?: number | null };
 /** keyKind 只描述密钥来源；字面量密钥和 !command 不回传，环境变量名通过 keyReference 展示。 */
 export type PiProviderSummary = {
   id: string; name: string; baseUrl?: string | null; api?: string | null;
@@ -20,7 +20,7 @@ export type PiConfigState = {
   backups: PiConfigBackup[];
 };
 export type PiConfigBackup = { id: string; file: "models.json" | "settings.json" | "mcp.json"; createdAt: number; legacy?: boolean };
-export type PiModelInput = { id: string; name?: string; reasoning?: boolean; contextWindow?: number; maxTokens?: number; compat?: Record<string, unknown> };
+export type PiModelInput = { id: string; name?: string; reasoning?: boolean; supportsImage?: boolean; contextWindow?: number; maxTokens?: number; compat?: Record<string, unknown> };
 export type PiProviderInput = {
   originalId?: string; id: string; name: string; baseUrl: string; api: PiApi;
   /** 留空表示保留现有密钥。 */

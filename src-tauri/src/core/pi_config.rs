@@ -30,6 +30,8 @@ pub struct ModelInput {
     #[serde(default)]
     reasoning: Option<bool>,
     #[serde(default)]
+    supports_image: Option<bool>,
+    #[serde(default)]
     context_window: Option<u64>,
     #[serde(default)]
     max_tokens: Option<u64>,
@@ -519,6 +521,40 @@ fn key_kind(value: Option<&Value>) -> &'static str {
     }
 }
 
+fn model_supports_image(model: &Value) -> bool {
+    model
+        .get("input")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("image")))
+}
+
+fn apply_model_image_input(entry: &mut Map<String, Value>, supports_image: bool) {
+    let mut modalities: Vec<String> = entry
+        .get("input")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if !modalities.iter().any(|item| item == "text") {
+        modalities.insert(0, "text".into());
+    }
+    if supports_image {
+        if !modalities.iter().any(|item| item == "image") {
+            modalities.push("image".into());
+        }
+    } else {
+        modalities.retain(|item| item != "image");
+    }
+    entry.insert("input".into(), json!(modalities));
+}
+
 fn summary(id: &str, provider: &Value) -> Value {
     let text = |key: &str| provider.get(key).and_then(Value::as_str).map(str::to_string);
     let models: Vec<Value> = provider
@@ -533,6 +569,7 @@ fn summary(id: &str, provider: &Value) -> Value {
                         "id": model_id,
                         "name": model.get("name").and_then(Value::as_str),
                         "reasoning": model.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
+                        "supportsImage": model_supports_image(model),
                         "contextWindow": model.get("contextWindow").and_then(Value::as_u64),
                         "maxTokens": model.get("maxTokens").and_then(Value::as_u64),
                     }))
@@ -664,6 +701,9 @@ fn upsert_provider(providers: &mut Map<String, Value>, input: ProviderInput) -> 
             }
             if let Some(reasoning) = item.reasoning {
                 entry.insert("reasoning".into(), json!(reasoning));
+            }
+            if let Some(supports_image) = item.supports_image {
+                apply_model_image_input(entry, supports_image);
             }
             for (field, value) in [("contextWindow", item.context_window), ("maxTokens", item.max_tokens)] {
                 if let Some(value) = value {
@@ -808,4 +848,62 @@ fn reveal_key(id: &str) -> Result<Value, String> {
         .ok_or("Pi 供应商不存在")?;
     let key = provider.get("apiKey").and_then(Value::as_str).unwrap_or_default();
     Ok(Value::String(key.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_and_updates_model_image_input_modalities() {
+        let mut providers = Map::new();
+        let id = upsert_provider(
+            &mut providers,
+            ProviderInput {
+                original_id: None,
+                id: "nightcc".into(),
+                name: "NightCC".into(),
+                base_url: "https://api.example.com/v1".into(),
+                api: "anthropic-messages".into(),
+                api_key: Some("sk-test".into()),
+                compat: None,
+                models: vec![
+                    ModelInput {
+                        id: "vision-model".into(),
+                        name: None,
+                        reasoning: Some(true),
+                        supports_image: Some(true),
+                        context_window: None,
+                        max_tokens: None,
+                        compat: None,
+                    },
+                    ModelInput {
+                        id: "text-model".into(),
+                        name: None,
+                        reasoning: Some(false),
+                        supports_image: Some(false),
+                        context_window: None,
+                        max_tokens: None,
+                        compat: None,
+                    },
+                ],
+            },
+        )
+        .expect("upsert should succeed");
+
+        let provider = providers.get(&id).expect("provider should exist");
+        let models = provider["models"].as_array().expect("models array");
+        assert_eq!(models[0]["input"], json!(["text", "image"]));
+        assert_eq!(models[1]["input"], json!(["text"]));
+
+        let info = summary(&id, provider);
+        assert_eq!(info["models"][0]["supportsImage"], json!(true));
+        assert_eq!(info["models"][1]["supportsImage"], json!(false));
+
+        // 保留其他未知模态并关闭图片支持
+        let mut entry = Map::new();
+        entry.insert("input".into(), json!(["text", "image", "audio"]));
+        apply_model_image_input(&mut entry, false);
+        assert_eq!(entry["input"], json!(["text", "audio"]));
+    }
 }

@@ -9,6 +9,7 @@ use russh::keys::{decode_secret_key, PrivateKeyWithHashAlg};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::{fs, process::Command, sync::{mpsc, Arc, Mutex}};
+use tauri::Emitter;
 use uuid::Uuid;
 
 pub(crate) fn ssh_saved_connection(account_id: i64, asset_key: &str) -> PlatformResult<Option<SavedSshCredentials>> {
@@ -150,7 +151,7 @@ pub(crate) fn launch_rdp_connection(input: RdpConnectionInput) -> PlatformResult
 }
 
 #[tauri::command]
-pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input: SshConnectInput) -> PlatformResult<SshConnectResult> {
+pub(crate) async fn ssh_connect(app: tauri::AppHandle, store: tauri::State<'_, SshTerminalStore>, input: SshConnectInput) -> PlatformResult<SshConnectResult> {
     let host = input.host.trim().to_string();
     let username = input.username.trim().to_string();
     let asset_key = input.asset_key.as_deref().unwrap_or_default().trim().to_string();
@@ -187,8 +188,11 @@ pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input
     writer.request_pty(true, "xterm-256color", input.cols.unwrap_or(100).max(20), input.rows.unwrap_or(28).max(8), 0, 0, &[])
         .await.map_err(|error| format!("初始化 SSH 终端失败: {error}"))?;
     writer.request_shell(true).await.map_err(|error| format!("启动 SSH Shell 失败: {error}"))?;
+    let session_id = Uuid::new_v4().to_string();
     let (output_sender, output_receiver) = mpsc::channel();
     let (command_sender, mut command_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let event_app = app.clone();
+    let event_session_id = session_id.clone();
     tauri::async_runtime::spawn(async move {
         let writer = writer;
         loop {
@@ -197,12 +201,14 @@ pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input
                     Some(SshCommand::Data(data)) => {
                         if let Err(error) = writer.data_bytes(bytes::Bytes::from(data)).await {
                             let _ = output_sender.send(format!("\r\n[SSH 写入失败：{error}]\r\n"));
+                            let _ = event_app.emit("ssh-data-ready", &event_session_id);
                             break;
                         }
                     }
                     Some(SshCommand::Resize(cols, rows)) => {
                         if let Err(error) = writer.window_change(cols.max(20), rows.max(8), 0, 0).await {
                             let _ = output_sender.send(format!("\r\n[SSH 终端尺寸更新失败：{error}]\r\n"));
+                            let _ = event_app.emit("ssh-data-ready", &event_session_id);
                         }
                     }
                     Some(SshCommand::Disconnect) | None => break,
@@ -210,12 +216,15 @@ pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input
                 message = reader.wait() => match message {
                     Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
                         let _ = output_sender.send(String::from_utf8_lossy(&data).to_string());
+                        let _ = event_app.emit("ssh-data-ready", &event_session_id);
                     }
                     Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
                     _ => {},
                 }
             }
         }
+        drop(output_sender);
+        let _ = event_app.emit("ssh-data-ready", &event_session_id);
         let _ = writer.close().await;
         let _ = session.disconnect(russh::Disconnect::ByApplication, "Local SSH client closed", "en").await;
     });
@@ -236,7 +245,6 @@ pub(crate) async fn ssh_connect(store: tauri::State<'_, SshTerminalStore>, input
             save_managed_host_from_ssh(&persisted_input, password_ciphertext, &fingerprint)?;
         }
     }
-    let session_id = Uuid::new_v4().to_string();
     let profile = SshConnectionProfile { host: persisted_input.host.clone(), port, username: persisted_input.username.clone(), credentials, fingerprint: fingerprint.clone(), proxy_id: effective_proxy_id };
     store.terminals.lock().map_err(|_| "SSH 终端状态不可用".to_string())?.insert(session_id.clone(), SshTerminal { commands: command_sender, output: output_receiver, profile });
     Ok(SshConnectResult { session_id, host_key_fingerprint: fingerprint })

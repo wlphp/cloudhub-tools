@@ -80,6 +80,21 @@ function Dialog({ title, titleExtra, subtitle, icon, children, onClose, footer, 
   return <SharedDialog title={title} titleExtra={titleExtra} subtitle={subtitle} icon={icon} className={wide ? "notes-dialog notes-dialog-wide" : "notes-dialog"} bodyClassName="notes-dialog-content" onClose={onClose} footer={footer} onSubmit={onSubmit} resizable={resizable} sizeStorageKey={sizeStorageKey}>{children}</SharedDialog>;
 }
 
+const IPV4_REGEX = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])/g;
+function extractIps(text: string): string[] {
+  if (!text) return [];
+  const seen = new Set<string>();
+  const ips: string[] = [];
+  for (const match of text.matchAll(IPV4_REGEX)) {
+    const ip = match[0];
+    if (!seen.has(ip)) {
+      seen.add(ip);
+      ips.push(ip);
+    }
+  }
+  return ips;
+}
+
 async function copyText(value: string, setMessage: (text: string) => void, what: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -192,6 +207,7 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [justSaved, setJustSaved] = useState(false);
+  const [ipCopied, setIpCopied] = useState(false);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const [query, setQuery] = useState(() => savedViewerSearch(note.id));
   const [active, setActive] = useState(0);
@@ -200,11 +216,14 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
   const textRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const savedTimerRef = useRef<number | null>(null);
+  const ipCopiedTimerRef = useRef<number | null>(null);
   const noticeSeqRef = useRef(0);
   const dirty = body !== note.body;
+  const extractedIps = useMemo(() => extractIps(body), [body]);
 
   useEffect(() => () => {
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    if (ipCopiedTimerRef.current !== null) window.clearTimeout(ipCopiedTimerRef.current);
   }, []);
 
   const showNotice = useCallback((text: string) => {
@@ -305,11 +324,35 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
     const el = textRef.current;
     const match = matches[activeIndex];
     if (!el || !match) return;
-    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 20;
-    const line = body.slice(0, match[0]).split("\n").length - 1;
-    el.scrollTop = Math.max(0, Math.round(line * lineHeight - el.clientHeight / 2));
+    const activeMark = el.closest(".notes-view-editor")?.querySelector<HTMLElement>(".notes-view-search-layer mark.is-active");
+    if (activeMark) {
+      el.scrollTop = Math.max(0, Math.round(activeMark.offsetTop - el.clientHeight / 2 + activeMark.offsetHeight / 2));
+    } else {
+      const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 20;
+      const line = body.slice(0, match[0]).split("\n").length - 1;
+      el.scrollTop = Math.max(0, Math.round(line * lineHeight - el.clientHeight / 2));
+    }
     syncEditorLayers(el);
   }, [searchSeq, syncEditorLayers]);
+
+  async function handleExtractIps() {
+    if (!extractedIps.length) {
+      showNotice("正文中未检测到 IP 地址");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(extractedIps.join("\n"));
+      setIpCopied(true);
+      if (ipCopiedTimerRef.current !== null) window.clearTimeout(ipCopiedTimerRef.current);
+      ipCopiedTimerRef.current = window.setTimeout(() => {
+        ipCopiedTimerRef.current = null;
+        setIpCopied(false);
+      }, 1800);
+      showNotice(extractedIps.length === 1 ? `已提取并复制 IP：${extractedIps[0]}` : `已提取并复制 ${extractedIps.length} 个 IP（已去重）`);
+    } catch {
+      showNotice("无法复制 IP，请手动选择文本");
+    }
+  }
 
   async function save(closeAfter = false) {
     if (busy) return;
@@ -349,20 +392,28 @@ function NoteViewer({ note, due, onClose, onSaved, setMessage }: { note: Note; d
         searchRef.current?.select();
       }
     }}>
-      {body !== "" && <div className="notes-view-search" role="search">
-        <Search size={13} aria-hidden="true" />
-        <input ref={searchRef} value={query} aria-label="检索正文" placeholder="检索正文…" autoComplete="off" spellCheck={false}
-          onChange={event => { setQuery(event.target.value); setActive(0); setSearchSeq(seq => seq + 1); }}
-          onKeyDown={event => {
-            if (event.key === "Escape") {
-              if (query) { event.stopPropagation(); setQuery(""); }
-              else if (dirty && !discardHint) { event.stopPropagation(); setDiscardHint(true); }
-            } else if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
-          }} />
-        {query.trim() !== "" && <small className="notes-view-search-count" aria-live="polite">{total ? `${activeIndex + 1}/${total}` : "无匹配"}</small>}
-        <button type="button" aria-label="上一个匹配" title="上一个（Shift+Enter）" disabled={!total} onClick={() => step(-1)}><ChevronUp size={13} aria-hidden="true" /></button>
-        <button type="button" aria-label="下一个匹配" title="下一个（Enter）" disabled={!total} onClick={() => step(1)}><ChevronDown size={13} aria-hidden="true" /></button>
-        {query !== "" && <button type="button" aria-label="清除检索" title="清除检索" onClick={() => { setQuery(""); setActive(0); searchRef.current?.focus(); }}><X size={13} aria-hidden="true" /></button>}
+      {body !== "" && <div className="notes-view-toolbar">
+        <button type="button" className={`notes-view-ip-btn${ipCopied ? " is-copied" : ""}`} aria-label="一键提取 IP"
+          title={extractedIps.length ? `一键提取并复制正文中的 ${extractedIps.length} 个 IP（已去重）` : "一键提取正文中的 IP 并复制"}
+          onClick={() => void handleExtractIps()}>
+          {ipCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+          <span>{ipCopied ? "已复制 IP" : extractedIps.length > 0 ? `提取 IP (${extractedIps.length})` : "提取 IP"}</span>
+        </button>
+        <div className="notes-view-search" role="search">
+          <Search size={13} aria-hidden="true" />
+          <input ref={searchRef} value={query} aria-label="检索正文" placeholder="检索正文…" autoComplete="off" spellCheck={false}
+            onChange={event => { setQuery(event.target.value); setActive(0); setSearchSeq(seq => seq + 1); }}
+            onKeyDown={event => {
+              if (event.key === "Escape") {
+                if (query) { event.stopPropagation(); setQuery(""); }
+                else if (dirty && !discardHint) { event.stopPropagation(); setDiscardHint(true); }
+              } else if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
+            }} />
+          {query.trim() !== "" && <small className="notes-view-search-count" aria-live="polite">{total ? `${activeIndex + 1}/${total}` : "无匹配"}</small>}
+          <button type="button" aria-label="上一个匹配" title="上一个（Shift+Enter）" disabled={!total} onClick={() => step(-1)}><ChevronUp size={13} aria-hidden="true" /></button>
+          <button type="button" aria-label="下一个匹配" title="下一个（Enter）" disabled={!total} onClick={() => step(1)}><ChevronDown size={13} aria-hidden="true" /></button>
+          {query !== "" && <button type="button" aria-label="清除检索" title="清除检索" onClick={() => { setQuery(""); setActive(0); searchRef.current?.focus(); }}><X size={13} aria-hidden="true" /></button>}
+        </div>
       </div>}
       <div className="notes-view-meta">
         {due && <span className="notes-badge"><Bell size={11} aria-hidden="true" />待提醒</span>}
