@@ -17,7 +17,21 @@ pub(crate) fn ssh_saved_connection(account_id: i64, asset_key: &str) -> Platform
 }
 
 fn ssh_credentials(input: &SshConnectInput, saved: &Option<SavedSshCredentials>) -> Result<SshCredentials, String> {
-    if input.auth_method.as_deref() == Some("private_key") {
+    let effective_auth = input.auth_method.as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| saved.as_ref().map(|value| value.auth_method.as_str()))
+        .unwrap_or("password");
+    if effective_auth == "private_key_file" {
+        let path = input.private_key.as_deref().map(crate::commands::managed_hosts::normalize_ssh_private_key_path).filter(|value| !value.is_empty()).map(str::to_string)
+            .or_else(|| saved.as_ref().and_then(|value| value.private_key_file_path_ciphertext.as_deref()).filter(|value| !value.is_empty()).map(decrypt_secret).transpose().ok().flatten())
+            .ok_or("请选择本地 SSH 私钥文件，或使用已保存的私钥路径连接")?;
+        let key = crate::commands::managed_hosts::read_ssh_private_key_file(&path)?;
+        let passphrase = input.key_passphrase.as_deref().filter(|value| !value.is_empty()).map(str::to_string)
+            .or_else(|| saved.as_ref().and_then(|value| value.private_key_file_passphrase_ciphertext.as_deref()).filter(|value| !value.is_empty()).map(decrypt_secret).transpose().ok().flatten());
+        return Ok(SshCredentials::PrivateKey { key, passphrase });
+    }
+    if effective_auth == "private_key" {
         let key = input.private_key.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
             .or_else(|| saved.as_ref().and_then(|value| value.private_key_ciphertext.as_deref()).filter(|value| !value.is_empty()).map(decrypt_secret).transpose().ok().flatten())
             .ok_or("请粘贴 SSH 私钥，或使用已保存私钥连接")?;
@@ -81,18 +95,53 @@ fn save_managed_host_from_ssh(input: &SshConnectInput, password_ciphertext: &str
     Ok(())
 }
 
+fn log_managed_host_auth(
+    managed_host_id: Option<i64>,
+    action: &str,
+    auth_method: &str,
+    host: &str,
+    port: u16,
+    username: &str,
+    success: bool,
+    message: Option<&str>,
+) {
+    let Some(id) = managed_host_id else { return; };
+    if let Ok(conn) = open_db() {
+        let _ = managed_host_repository::record_auth_log(
+            &conn,
+            id,
+            action,
+            auth_method,
+            host,
+            port,
+            username,
+            success,
+            message,
+            Utc::now().timestamp_millis(),
+        );
+    }
+}
+
 #[tauri::command]
 pub(crate) fn launch_managed_host_rdp(id: i64) -> PlatformResult<()> {
     let saved = managed_host_saved_connection(id)?.ok_or("服务器不存在")?;
     if saved.platform != "windows" { return Err("当前服务器不是 Windows / RDP 类型".into()); }
-    launch_rdp_connection(RdpConnectionInput {
+    let host = saved.host.clone();
+    let port = saved.port;
+    let username = saved.username.clone();
+    let result = launch_rdp_connection(RdpConnectionInput {
         target_key: format!("managed-host:{id}"),
         host: saved.host,
         port: saved.port,
         username: saved.username,
         password: saved.password_ciphertext.as_deref().filter(|value| !value.is_empty()).map(decrypt_secret).transpose()?,
         save_password: false,
-    })
+    });
+    match &result {
+        Ok(()) => log_managed_host_auth(Some(id), "rdp", "rdp", &host, port, &username, true, Some("已启动 Windows 远程桌面")),
+        Err(error) => log_managed_host_auth(Some(id), "rdp", "rdp", &host, port, &username, false, Some(&error.message)),
+    }
+    result
 }
 
 fn save_rdp_connection(input: &RdpConnectionInput) -> Result<(), String> {
@@ -162,7 +211,19 @@ pub(crate) async fn ssh_connect(app: tauri::AppHandle, store: tauri::State<'_, S
         None if input.direct.unwrap_or(false) => None,
         None => ssh_saved_connection(input.account_id.ok_or("缺少云账号标识")?, &asset_key)?,
     };
-    let credentials = ssh_credentials(&input, &saved)?;
+    let effective_auth = input.auth_method.as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| saved.as_ref().map(|value| value.auth_method.as_str()))
+        .unwrap_or("password")
+        .to_string();
+    let credentials = match ssh_credentials(&input, &saved) {
+        Ok(creds) => creds,
+        Err(error) => {
+            log_managed_host_auth(input.managed_host_id, "login", &effective_auth, &host, port, &username, false, Some(&error));
+            return Err(error.into());
+        }
+    };
     let observed_fingerprint = Arc::new(Mutex::new(None));
     let handler = SshHostKeyHandler {
         expected_fingerprint: saved.as_ref().and_then(|value| value.host_key_fingerprint.clone()),
@@ -175,14 +236,21 @@ pub(crate) async fn ssh_connect(app: tauri::AppHandle, store: tauri::State<'_, S
         keepalive_max: 3,
         ..client::Config::default()
     });
-    let mut session = connect_ssh_session(config, &host, port, effective_proxy_id.as_deref(), handler).await
-        .map_err(|error| {
-            if observed_fingerprint.lock().ok().and_then(|value| value.clone()).is_some() {
+    let mut session = match connect_ssh_session(config, &host, port, effective_proxy_id.as_deref(), handler).await {
+        Ok(session) => session,
+        Err(error) => {
+            let msg = if observed_fingerprint.lock().ok().and_then(|value| value.clone()).is_some() {
                 "SSH 主机密钥与已保存记录不一致，已拒绝连接。请确认服务器变更后清除本地 SSH 配置再重试。".to_string()
-            } else { format!("连接 SSH 主机失败: {error}") }
-        })?;
+            } else { format!("连接 SSH 主机失败: {error}") };
+            log_managed_host_auth(input.managed_host_id, "login", &effective_auth, &host, port, &username, false, Some(&msg));
+            return Err(msg.into());
+        }
+    };
     let fingerprint = observed_fingerprint.lock().map_err(|_| "SSH 主机密钥状态不可用".to_string())?.clone().ok_or("无法读取 SSH 主机密钥")?;
-    authenticate_ssh(&mut session, &username, &credentials, "").await?;
+    if let Err(error) = authenticate_ssh(&mut session, &username, &credentials, "").await {
+        log_managed_host_auth(input.managed_host_id, "login", &effective_auth, &host, port, &username, false, Some(&error));
+        return Err(error.into());
+    }
     let channel = session.channel_open_session().await.map_err(|error| format!("打开 SSH 终端失败: {error}"))?;
     let (mut reader, writer) = channel.split();
     writer.request_pty(true, "xterm-256color", input.cols.unwrap_or(100).max(20), input.rows.unwrap_or(28).max(8), 0, 0, &[])
@@ -239,6 +307,7 @@ pub(crate) async fn ssh_connect(app: tauri::AppHandle, store: tauri::State<'_, S
         // Quick connections are intentionally ephemeral and never enter the cloud asset database.
     } else if let Some(managed_host_id) = persisted_input.managed_host_id {
         managed_host_repository::mark_ssh_online(&open_db()?, managed_host_id, &persisted_input.host, port, &persisted_input.username, persisted.as_deref(), &fingerprint, Utc::now().timestamp_millis())?;
+        log_managed_host_auth(Some(managed_host_id), "login", &effective_auth, &persisted_input.host, port, &persisted_input.username, true, Some("SSH 终端登录成功"));
     } else {
         save_ssh_connection(&persisted_input, persisted.as_deref(), &fingerprint)?;
         if let Some(password_ciphertext) = managed_password.as_deref() {
@@ -262,7 +331,19 @@ pub(crate) async fn ssh_test_connection(input: SshConnectInput) -> PlatformResul
         None if input.direct.unwrap_or(false) => None,
         None => ssh_saved_connection(input.account_id.ok_or("缺少云账号标识")?, &asset_key)?,
     };
-    let credentials = ssh_credentials(&input, &saved)?;
+    let effective_auth = input.auth_method.as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| saved.as_ref().map(|value| value.auth_method.as_str()))
+        .unwrap_or("password")
+        .to_string();
+    let credentials = match ssh_credentials(&input, &saved) {
+        Ok(creds) => creds,
+        Err(error) => {
+            log_managed_host_auth(input.managed_host_id, "test", &effective_auth, &host, port, &username, false, Some(&error));
+            return Err(error.into());
+        }
+    };
     let observed_fingerprint = Arc::new(Mutex::new(None));
     let handler = SshHostKeyHandler { expected_fingerprint: saved.as_ref().and_then(|value| value.host_key_fingerprint.clone()), observed_fingerprint: observed_fingerprint.clone() };
     let effective_proxy_id = input.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
@@ -272,9 +353,20 @@ pub(crate) async fn ssh_test_connection(input: SshConnectInput) -> PlatformResul
         keepalive_max: 3,
         ..client::Config::default()
     });
-    let mut session = connect_ssh_session(config, host.as_str(), port, effective_proxy_id.as_deref(), handler).await.map_err(|error| format!("连接 SSH 主机失败: {error}"))?;
-    authenticate_ssh(&mut session, &username, &credentials, "测试").await?;
+    let mut session = match connect_ssh_session(config, host.as_str(), port, effective_proxy_id.as_deref(), handler).await {
+        Ok(session) => session,
+        Err(error) => {
+            let msg = format!("连接 SSH 主机失败: {error}");
+            log_managed_host_auth(input.managed_host_id, "test", &effective_auth, &host, port, &username, false, Some(&msg));
+            return Err(msg.into());
+        }
+    };
+    if let Err(error) = authenticate_ssh(&mut session, &username, &credentials, "测试").await {
+        log_managed_host_auth(input.managed_host_id, "test", &effective_auth, &host, port, &username, false, Some(&error));
+        return Err(error.into());
+    }
     session.disconnect(russh::Disconnect::ByApplication, "SSH connection test completed", "en").await.map_err(|error| format!("关闭测试连接失败: {error}"))?;
+    log_managed_host_auth(input.managed_host_id, "test", &effective_auth, &host, port, &username, true, Some("SSH 测试连接成功"));
     Ok(())
 }
 
@@ -531,8 +623,29 @@ pub(crate) fn ssh_disconnect(store: tauri::State<'_, SshTerminalStore>, session_
 
 #[cfg(test)]
 mod tests {
-    use super::drain_ssh_output;
+    use super::{drain_ssh_output, ssh_credentials};
+    use crate::{SshConnectInput, SshCredentials};
     use std::sync::mpsc;
+
+    fn sample_input(auth_method: Option<&str>, private_key: Option<&str>, key_passphrase: Option<&str>) -> SshConnectInput {
+        SshConnectInput {
+            account_id: None,
+            asset_key: None,
+            managed_host_id: None,
+            host: "198.51.100.10".into(),
+            port: 22,
+            username: "root".into(),
+            password: None,
+            auth_method: auth_method.map(str::to_string),
+            private_key: private_key.map(str::to_string),
+            key_passphrase: key_passphrase.map(str::to_string),
+            direct: Some(true),
+            save_password: false,
+            cols: None,
+            rows: None,
+            proxy_id: None,
+        }
+    }
 
     #[test]
     fn drain_ssh_output_flushes_buffered_data_before_reporting_disconnect() {
@@ -545,5 +658,31 @@ mod tests {
         drop(tx);
         assert_eq!(drain_ssh_output(&rx), Ok("bye".to_string()));
         assert_eq!(drain_ssh_output(&rx), Err(()));
+    }
+
+    #[test]
+    fn private_key_file_auth_reads_local_key_instead_of_requesting_password() {
+        let temp_path = std::env::temp_dir().join(format!("cloudhub-ssh-key-test-{}.key", uuid::Uuid::new_v4()));
+        std::fs::write(&temp_path, "-----BEGIN OPENSSH PRIVATE KEY-----\ntest-fixture\n-----END OPENSSH PRIVATE KEY-----\n").unwrap();
+        let quoted = format!("\"{}\"", temp_path.to_string_lossy());
+        let creds = ssh_credentials(&sample_input(Some("private_key_file"), Some(&quoted), Some("pass")), &None);
+        let _ = std::fs::remove_file(&temp_path);
+        match creds {
+            Ok(SshCredentials::PrivateKey { key, passphrase }) => {
+                assert!(key.contains("test-fixture"));
+                assert_eq!(passphrase.as_deref(), Some("pass"));
+            }
+            Ok(SshCredentials::Password(_)) => panic!("expected PrivateKey credentials, got Password"),
+            Err(error) => panic!("expected PrivateKey credentials, got error: {error}"),
+        }
+    }
+
+    #[test]
+    fn private_key_file_auth_without_path_reports_key_file_error_not_password_error() {
+        let err = match ssh_credentials(&sample_input(Some("private_key_file"), None, None), &None) {
+            Ok(_) => panic!("expected error when private key path is missing"),
+            Err(error) => error,
+        };
+        assert!(err.contains("本地 SSH 私钥文件"), "unexpected error: {err}");
     }
 }

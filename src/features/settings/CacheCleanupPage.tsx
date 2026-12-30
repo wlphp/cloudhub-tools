@@ -378,63 +378,144 @@ export function CacheCleanupPage({
   if (!mobile) {
     return (
       <div className="cache-cleanup-page is-desktop">
-        <section className="cache-desktop-banner" aria-label="本地缓存概览">
-          <div className="cache-desktop-banner-main">
-            {renderDonut("is-desktop-ring")}
-            <div className="cache-desktop-banner-info">
-              <div className="cache-desktop-banner-head">
-                <div>
-                  <h2>本地存储与缓存管理</h2>
-                  <p>清理临时文件、运行日志与界面临时缓存，不会退出登录或删除云账号、验证器与核心数据库。</p>
-                </div>
-                <div className="cache-desktop-actions">
-                  <button
-                    type="button"
-                    className="cache-refresh-btn is-inline"
-                    disabled={loading || clearing}
-                    onClick={() => void refresh()}
-                    title="重新统计缓存占用"
-                  >
-                    <RefreshCw size={14} className={loading ? "is-spinning" : undefined} aria-hidden="true" />
-                    <span>重新统计</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="cache-clear-desktop-btn"
-                    disabled={loading || clearing || !summary || summary.cleanableItems.length === 0}
-                    onClick={() => void clearAll()}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                    <span>
-                      {clearing
-                        ? "正在清理…"
-                        : summary && summary.cleanableItems.length > 0
-                          ? `一键清理 (${formatCacheBytes(cleanableBytes)})`
-                          : "暂无可清理缓存"}
-                    </span>
-                  </button>
-                </div>
+        <section className="data-settings-section" aria-label="本地存储与缓存概览">
+          <div className="data-settings-panel cache-desktop-overview">
+            <div className="cache-desktop-banner-head">
+              <div>
+                <h3>本地存储与缓存管理</h3>
+                <p>清理临时文件、运行日志与界面临时缓存，不会退出登录或删除云账号、验证器与核心数据库。</p>
               </div>
-              {renderDistribution()}
-              {notice && (
-                <div className="cache-feedback is-success is-left" role="status">
-                  <CheckCircle2 size={14} aria-hidden="true" />
-                  <span>{notice}</span>
-                </div>
-              )}
-              {error && (
-                <div className="cache-feedback is-error is-left" role="alert">
-                  <span>{error}</span>
-                </div>
-              )}
+              <div className="cache-desktop-actions">
+                <button
+                  type="button"
+                  className="secondary cache-desktop-btn"
+                  disabled={loading || clearing}
+                  onClick={() => void refresh()}
+                  title="重新统计缓存占用"
+                >
+                  <RefreshCw size={14} className={loading ? "is-spinning" : undefined} aria-hidden="true" />
+                  <span>重新统计</span>
+                </button>
+                <button
+                  type="button"
+                  className="primary cache-desktop-btn"
+                  disabled={loading || clearing || !summary || summary.cleanableItems.length === 0}
+                  onClick={() => void clearAll()}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>
+                    {clearing
+                      ? "正在清理…"
+                      : summary && summary.cleanableItems.length > 0
+                        ? `一键清理 (${formatCacheBytes(cleanableBytes)})`
+                        : "暂无可清理缓存"}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            <div className="cache-desktop-metrics">
+              <div className="cache-metric-card is-accent">
+                <span className="cache-metric-label">
+                  <i className="cache-dot is-cleanable" aria-hidden="true" />
+                  可清理缓存
+                </span>
+                <strong>{loading && !summary ? "统计中…" : formatCacheBytes(cleanableBytes)}</strong>
+              </div>
+              <div className="cache-metric-card">
+                <span className="cache-metric-label">
+                  <i className="cache-dot is-protected" aria-hidden="true" />
+                  受保护数据
+                </span>
+                <strong>{loading && !summary ? "统计中…" : formatCacheBytes(protectedBytes)}</strong>
+              </div>
+              <div className="cache-metric-card">
+                <span className="cache-metric-label">本地总占用</span>
+                <strong>{loading && !summary ? "统计中…" : formatCacheBytes(totalBytes)}</strong>
+              </div>
+            </div>
+
+            <div className="cache-desktop-bar-wrap">
+              <div className="cache-distribution-bar" role="presentation">
+                <span
+                  className="cache-bar-cleanable"
+                  style={{ width: `${(cleanableRatio * 100).toFixed(2)}%` }}
+                />
+                <span
+                  className="cache-bar-protected"
+                  style={{ width: `${(protectedRatio * 100).toFixed(2)}%` }}
+                />
+              </div>
+            </div>
+
+            {notice && (
+              <div className="cache-feedback is-success is-left" role="status">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                <span>{notice}</span>
+              </div>
+            )}
+            {error && (
+              <div className="cache-feedback is-error is-left" role="alert">
+                <span>{error}</span>
+              </div>
+            )}
           </div>
         </section>
 
-        <div className="cache-desktop-columns">
-          {renderCleanableGroup()}
-          {renderProtectedGroup()}
-        </div>
+        <section className="data-settings-section" aria-label="可清理缓存项">
+          <div className="cache-desktop-section-head">
+            <h2>可清理缓存项 ({summary?.cleanableItems.length ?? 0})</h2>
+            <span>{formatCacheBytes(cleanableBytes)}</span>
+          </div>
+          <div className="data-settings-panel cache-desktop-list-panel">
+            {!summary || summary.cleanableItems.length === 0 ? (
+              <div className="cache-empty-row">当前很干净，没有可清理的临时缓存</div>
+            ) : (
+              summary.cleanableItems.map(item => (
+                <div key={item.id} className="cache-item-row">
+                  <i className="cache-dot is-cleanable" aria-hidden="true" />
+                  <div className="cache-item-copy">
+                    <strong>{item.title}</strong>
+                    <small>{item.description}</small>
+                  </div>
+                  <span className="cache-desktop-size">{formatCacheBytes(item.sizeBytes)}</span>
+                  <button
+                    type="button"
+                    className="secondary cache-desktop-item-btn"
+                    disabled={clearing}
+                    onClick={() => void clearAll([item.id])}
+                    title={`点击单独清理「${item.title}」`}
+                  >
+                    清理
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="data-settings-section" aria-label="受保护数据">
+          <div className="cache-desktop-section-head">
+            <h2>受保护数据 ({summary?.protectedItems.length ?? 0})</h2>
+            <span>{formatCacheBytes(protectedBytes)}</span>
+          </div>
+          <div className="data-settings-panel cache-desktop-list-panel">
+            {!summary || summary.protectedItems.length === 0 ? (
+              <div className="cache-empty-row">暂无受保护数据记录</div>
+            ) : (
+              summary.protectedItems.map(item => (
+                <div key={item.id} className="cache-item-row">
+                  <i className="cache-dot is-protected" aria-hidden="true" />
+                  <div className="cache-item-copy">
+                    <strong>{item.title}</strong>
+                    <small>{item.description}</small>
+                  </div>
+                  <span className="cache-desktop-size is-muted">{formatCacheBytes(item.sizeBytes)}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
       </div>
     );
   }

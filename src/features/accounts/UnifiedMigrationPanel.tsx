@@ -129,7 +129,7 @@ export function UnifiedMigrationPanel({ mode, mobilePage = false, mobileSection,
     catch (cause) { setBackup(null); setError(message(cause) + "，请重新选择备份重试。"); } finally { setBusy(false); }
   }
   const content = <>
-    <p className="sync-transfer-intro">{mobile ? mobileSection === "receive" ? "扫描电脑端迁移二维码，预览并确认后导入。已有记录默认保留。" : mobileSection === "backup" ? "选择 .chdb 备份文件，预览数据范围后确认恢复。" : mobileSection === "cloud" ? "连接云端备份渠道，按设备和时间选择备份并恢复。" : "扫码接收电脑配置，或导入 .chdb 备份；预览并确认后恢复。" : "统一迁移云账号、主机、面板、证书及私钥、流水线、FRP、供应商、AI 配置、备忘录、指纹浏览器配置、验证码种子、云同步渠道、云盘连接、资产自定义信息及外观偏好。云同步渠道凭据一并迁移，手机可直接上传下载。排除日志、缓存、设备身份、Codex 登录账号及下载包。扫码仅追加，不删除本地记录。"}</p>
+    <p className="sync-transfer-intro">{mobile ? mobileSection === "receive" ? "请确保手机与电脑连接在同一个局域网（同一 Wi-Fi / LAN）。扫描电脑端迁移二维码，预览并确认后导入，已有记录默认保留。" : mobileSection === "backup" ? "选择 .chdb 备份文件，预览数据范围后确认恢复。" : mobileSection === "cloud" ? "安全提示：请务必确保所用云端存储（WebDAV / S3 / OSS）自身安全，若无法保证云端安全请勿使用云同步；重要数据请务必设置「云备份密码」加密保护。" : "请确保手机与电脑在同一个局域网扫码接收配置，或导入 .chdb 备份；预览并确认后恢复。" : "请确保手机与电脑连接在同一个局域网（同一 Wi-Fi / LAN）。统一迁移云账号、主机、面板、证书及私钥、流水线、FRP、供应商、AI 配置、备忘录、指纹浏览器配置、验证码种子、云同步渠道、云盘连接、资产自定义信息及外观偏好。排除日志、缓存、设备身份、Codex 登录账号及下载包。扫码仅追加，不删除本地记录。"}</p>
     {mobile ? <>
       <details className="mobile-sync-scope">
         <summary>同步数据范围与恢复规则</summary>
@@ -138,7 +138,7 @@ export function UnifiedMigrationPanel({ mode, mobilePage = false, mobileSection,
         <p>下载时先选择机器和时间对应的版本，再选择模块。默认追加并保留已有记录；替换仅作用于所选模块，会删除其中备份未包含的本地记录，必须确认后执行。恢复前自动保存本机备份。</p>
       </details>
       {(!mobileSection || mobileSection === "receive") && <section className="mobile-import-card" aria-labelledby="mobile-import-scan-title">
-      <div className="mobile-import-heading"><span className="mobile-provider-avatar"><ScanLine size={20} aria-hidden="true" /></span><div><h2 id="mobile-import-scan-title">扫码接收</h2><p>从电脑迁移配置，已有记录保留</p></div></div>
+      <div className="mobile-import-heading"><span className="mobile-provider-avatar"><ScanLine size={20} aria-hidden="true" /></span><div><h2 id="mobile-import-scan-title">扫码接收</h2><p>需与电脑处于同一局域网（同一 Wi-Fi），已有记录保留</p></div></div>
       {runningInTauri ? (
         <button type="button" className="primary" disabled={busy} onClick={() => void receive()}><ScanLine size={18} aria-hidden="true" />{busy ? "正在处理…" : "扫码接收电脑配置"}</button>
       ) : (

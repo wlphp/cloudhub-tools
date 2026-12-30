@@ -45,7 +45,7 @@ pub fn display_column(table: &str) -> Result<&'static str, String> {
 /// empty list and are never touched.
 pub const SECRET_COLUMNS: [(&str, &[&str]); 8] = [
     ("panel_connections", &["api_key_ciphertext"]),
-    ("managed_hosts", &["password_ciphertext", "private_key_ciphertext", "key_passphrase_ciphertext"]),
+    ("managed_hosts", &["password_ciphertext", "private_key_ciphertext", "key_passphrase_ciphertext", "private_key_file_path_ciphertext", "private_key_file_passphrase_ciphertext"]),
     ("flow_connections", &["token_ciphertext"]),
     ("memo_notes", &[]),
     ("cloud_accounts", &["secret_ciphertext"]),

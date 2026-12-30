@@ -160,7 +160,7 @@ export class PlatformError extends Error {
 }
 
 function classifyPlatformError(message: string): { code: PlatformErrorCode; retryable: boolean } {
-  if (/仅在桌面端|仅在浏览器预览|仅支持 CloudHub 原生客户端|unsupported-in-preview/i.test(message)) return { code: "unsupported-in-preview", retryable: false };
+  if (/仅在桌面端|仅在浏览器预览|仅支持 CloudHub 原生客户端|unsupported-in-preview|transformCallback|__TAURI_INTERNALS__/i.test(message)) return { code: "unsupported-in-preview", retryable: false };
   if (message.includes("所选账号已有实例或服务运行")) return { code: "codex-account-busy", retryable: false };
   if (message.includes("本地 API 端口被占用") || message.includes("无法监听")) return { code: "codex-gateway-port-conflict", retryable: false };
   if (/取消|cancelled|canceled/i.test(message)) return { code: "cancelled", retryable: false };

@@ -285,6 +285,7 @@ import type {
   EsaOverview,
   LocalAsset,
   ManagedHost,
+  ManagedHostAuthLog,
   ManagedHostDraft,
   PanelConnection,
   PanelConnectionDraft,
@@ -306,6 +307,27 @@ function extractIpFromText(raw: string): string | null {
   if (ipv6 && ipv6[1].includes(":")) return ipv6[1];
   return null;
 }
+function managedHostAuthMethodLabel(method?: string | null): string {
+  if (method === "private_key_file") return "本地私钥文件";
+  if (method === "private_key") return "托管私钥内容";
+  if (method === "rdp") return "RDP 密码";
+  return "密码验证";
+}
+
+function managedHostAuthActionLabel(action?: string | null): string {
+  if (action === "login") return "终端登录";
+  if (action === "test") return "测试连接";
+  if (action === "rdp") return "RDP 连接";
+  return action || "连接验证";
+}
+
+function formatAuthLogTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "-";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 const emptyManagedHost = emptyManagedHostDraft;
 const labels = resourceLabels;
 const cloudProviders = catalogCloudProviders;
@@ -353,7 +375,7 @@ function syncAssetTypes(account: Account): ReadonlyArray<(typeof assetTypes)[num
 }
 const assetTypes = catalogAssetTypes;
 
-const bundledVersion = "0.1.190";
+const bundledVersion = "0.1.200";
 const isDevelopmentBuild = import.meta.env.DEV;
 
 const detachedTerminalHostId = (() => {
@@ -882,8 +904,15 @@ function App() {
   const [managedHostDialog, setManagedHostDialog] = useState(false);
   const [sshPreflight, setSshPreflight] = useState<{ asset: LocalAsset; account: Account } | null>(null);
   const [pendingDetachedAsset, setPendingDetachedAsset] = useState<{ accountId: number; assetKey: string } | null>(null);
+  const [pendingManagedHostConnect, setPendingManagedHostConnect] = useState(false);
   const [managedHostSaveError, setManagedHostSaveError] = useState("");
   const [managedHostTestNotice, setManagedHostTestNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sshKeygenScriptOpen, setSshKeygenScriptOpen] = useState(false);
+  const [sshKeygenScriptCopied, setSshKeygenScriptCopied] = useState(false);
+  const [managedHostAuthLogsDialog, setManagedHostAuthLogsDialog] = useState<{ hostId: number; hostName: string } | null>(null);
+  const [managedHostAuthLogs, setManagedHostAuthLogs] = useState<ManagedHostAuthLog[]>([]);
+  const [managedHostAuthLogsLoading, setManagedHostAuthLogsLoading] = useState(false);
+  const [managedHostAuthLogsError, setManagedHostAuthLogsError] = useState("");
   const [serverAiCandidates, setServerAiCandidates] = useState<AiFields[] | null>(null);
   const [managedHostDraft, setManagedHostDraft] = useState<ManagedHostDraft>(emptyManagedHost);
   const [showManagedHostPassword, setShowManagedHostPassword] = useState(false);
@@ -2537,17 +2566,22 @@ function App() {
   function closeManagedHostDialog() {
     setManagedHostDialog(false);
     setPendingDetachedAsset(null);
+    setPendingManagedHostConnect(false);
     setManagedHostSaveError("");
     setManagedHostTestNotice(null);
   }
-  function openManagedHostDialog(host?: ManagedHost) {
+  function openManagedHostDialog(host?: ManagedHost, connectAfterSave = false) {
     setPendingDetachedAsset(null);
+    setPendingManagedHostConnect(connectAfterSave);
     setManagedHostSaveError("");
     setManagedHostTestNotice(null);
     setShowManagedHostPassword(false);
+    const normalizedAuth = host?.auth_method === "private_key_file" ? "private_key_file" : host?.auth_method === "private_key" ? "private_key" : "password";
     setManagedHostDraft(host ? {
       id: host.id, name: host.name, host: host.host, port: host.port, username: host.username, password: "",
-      platform: host.platform === "windows" ? "windows" : "linux", auth_method: host.auth_method === "private_key" ? "private_key" : "password", private_key: "", key_passphrase: "",
+      platform: host.platform === "windows" ? "windows" : "linux", auth_method: normalizedAuth,
+      private_key: "", key_passphrase: "",
+      private_key_file_path: host.private_key_path || "", private_key_file_passphrase: "",
       group_name: host.group_name || "", tags: host.tags || "", source_account_id: host.source_account_id,
       source_asset_key: host.source_asset_key, remark: host.remark || "", proxy_id: host.proxy_id || "",
     } : emptyManagedHost);
@@ -2574,21 +2608,84 @@ function App() {
     }
     setShowManagedHostPassword(true);
   }
+  async function openManagedHostAuthLogs(host: ManagedHost) {
+    setManagedHostAuthLogsDialog({ hostId: host.id, hostName: host.name || host.host });
+    setManagedHostAuthLogsError("");
+    if (!runningInTauri) {
+      setManagedHostAuthLogs([]);
+      setManagedHostAuthLogsError("验证登录记录仅支持桌面客户端读取");
+      return;
+    }
+    setManagedHostAuthLogsLoading(true);
+    try {
+      const rows = await serversClient.listManagedAuthLogs(host.id, 100);
+      setManagedHostAuthLogs(rows);
+    } catch (error) {
+      setManagedHostAuthLogs([]);
+      setManagedHostAuthLogsError(`读取验证登录记录失败：${platformErrorMessage(error)}`);
+    } finally {
+      setManagedHostAuthLogsLoading(false);
+    }
+  }
+  async function refreshManagedHostAuthLogs() {
+    if (!managedHostAuthLogsDialog || !runningInTauri) return;
+    setManagedHostAuthLogsLoading(true);
+    setManagedHostAuthLogsError("");
+    try {
+      const rows = await serversClient.listManagedAuthLogs(managedHostAuthLogsDialog.hostId, 100);
+      setManagedHostAuthLogs(rows);
+    } catch (error) {
+      setManagedHostAuthLogsError(`读取验证登录记录失败：${platformErrorMessage(error)}`);
+    } finally {
+      setManagedHostAuthLogsLoading(false);
+    }
+  }
+  async function clearManagedHostAuthLogs() {
+    if (!managedHostAuthLogsDialog || !runningInTauri) return;
+    if (!(await requestConfirm(`确认清空「${managedHostAuthLogsDialog.hostName}」的所有验证登录记录吗？`))) return;
+    try {
+      await serversClient.clearManagedAuthLogs(managedHostAuthLogsDialog.hostId);
+      setManagedHostAuthLogs([]);
+      setStatus("已清空该服务器的验证登录记录");
+    } catch (error) {
+      setManagedHostAuthLogsError(`清空验证登录记录失败：${platformErrorMessage(error)}`);
+    }
+  }
+  async function pickManagedHostKeyFile() {
+    if (!runningInTauri) { setManagedHostSaveError("选择本地私钥文件仅支持桌面客户端"); return; }
+    try {
+      const picked = await remoteClient.pickSshPrivateKeyFile();
+      if (picked) {
+        setManagedHostSaveError("");
+        setManagedHostDraft((current) => ({ ...current, private_key_file_path: picked }));
+      }
+    } catch (error) {
+      setManagedHostSaveError(`选择本地私钥文件失败：${platformErrorMessage(error)}`);
+    }
+  }
   async function testManagedHostDraft() {
     if (!runningInTauri) { setStatus("测试连接仅支持桌面客户端"); return; }
     if (managedHostDraft.platform === "windows") { setManagedHostTestNotice({ ok: false, text: "Windows RDP 暂不支持在此测试连接" }); return; }
     const host = managedHostDraft.host.trim();
     const username = managedHostDraft.username.trim();
     const port = Number(managedHostDraft.port) || 22;
-    const authMethod = managedHostDraft.auth_method === "private_key" ? "private_key" : "password";
+    const authMethod = managedHostDraft.auth_method === "private_key_file" ? "private_key_file" : managedHostDraft.auth_method === "private_key" ? "private_key" : "password";
+    const authLabel = authMethod === "private_key_file" ? "本地私钥文件" : authMethod === "private_key" ? "托管私钥内容" : "密码验证";
     if (!host || !username) { setManagedHostTestNotice({ ok: false, text: "请先填写主机 / IP 和 SSH 用户名" }); return; }
     const existingHost = managedHostDraft.id ? managedHosts.find((item) => item.id === managedHostDraft.id) : undefined;
+    const savedInlineKey = Boolean(existingHost?.inline_private_key_saved ?? (existingHost?.auth_method === "private_key" && existingHost?.private_key_saved));
+    const savedKeyFile = Boolean(existingHost?.private_key_file_saved ?? (existingHost?.auth_method === "private_key_file" && existingHost?.private_key_saved));
+    const draftFilePath = (managedHostDraft.private_key_file_path ?? "").trim();
     if (authMethod === "password" && !managedHostDraft.password && !existingHost?.password_saved) {
-      setManagedHostTestNotice({ ok: false, text: "请输入 SSH 密码，或使用已保存的密码测试" });
+      setManagedHostTestNotice({ ok: false, text: `测试连接失败（${authLabel}）：请输入 SSH 密码，或使用已保存的密码测试` });
       return;
     }
-    if (authMethod === "private_key" && !managedHostDraft.private_key.trim() && !existingHost?.private_key_saved) {
-      setManagedHostTestNotice({ ok: false, text: "请粘贴 SSH 私钥，或使用已保存的私钥测试" });
+    if (authMethod === "private_key" && !managedHostDraft.private_key.trim() && !savedInlineKey) {
+      setManagedHostTestNotice({ ok: false, text: `测试连接失败（${authLabel}）：请粘贴 SSH 私钥，或使用已保存的私钥测试` });
+      return;
+    }
+    if (authMethod === "private_key_file" && !draftFilePath && !savedKeyFile) {
+      setManagedHostTestNotice({ ok: false, text: `测试连接失败（${authLabel}）：请选择本地 SSH 私钥文件路径` });
       return;
     }
     setManagedHostTesting(true);
@@ -2602,14 +2699,15 @@ function App() {
         username,
         authMethod,
         password: authMethod === "password" ? (managedHostDraft.password || null) : null,
-        privateKey: authMethod === "private_key" ? (managedHostDraft.private_key || null) : null,
-        keyPassphrase: authMethod === "private_key" ? (managedHostDraft.key_passphrase || null) : null,
+        privateKey: authMethod === "private_key_file" ? (draftFilePath || null) : authMethod === "private_key" ? (managedHostDraft.private_key.trim() || null) : null,
+        keyPassphrase: authMethod === "private_key_file" ? (managedHostDraft.private_key_file_passphrase || null) : authMethod === "private_key" ? (managedHostDraft.key_passphrase || null) : null,
+        proxyId: managedHostDraft.proxy_id?.trim() || null,
         savePassword: false,
       });
-      setManagedHostTestNotice({ ok: true, text: `SSH 测试连接成功（${username}@${host}:${port}）` });
-      setStatus("SSH 测试连接成功");
+      setManagedHostTestNotice({ ok: true, text: `SSH 测试连接成功（${authLabel} · ${username}@${host}:${port}）` });
+      setStatus(`SSH 测试连接成功（${authLabel}）`);
     } catch (error) {
-      const message = `测试连接失败：${platformErrorMessage(error)}`;
+      const message = `测试连接失败（${authLabel}）：${platformErrorMessage(error)}`;
       setManagedHostTestNotice({ ok: false, text: message });
       setStatus(message);
     } finally {
@@ -2618,12 +2716,27 @@ function App() {
   }
   async function saveManagedHost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!runningInTauri) { setStatus("服务器管理仅支持桌面客户端"); return; }
+    if (!runningInTauri) {
+      const message = "服务器管理仅支持桌面客户端";
+      setManagedHostSaveError(message);
+      setStatus(message);
+      return;
+    }
+    const host = managedHostDraft.host.trim();
+    if (!host) {
+      setManagedHostSaveError("请填写主机 / IP 地址");
+      return;
+    }
+    const name = managedHostDraft.name.trim() || host;
+    const username = managedHostDraft.username.trim() || (managedHostDraft.platform === "windows" ? "administrator" : "root");
     setManagedHostSaving(true);
     setManagedHostSaveError("");
     try {
       const normalizedDraft = {
         ...managedHostDraft,
+        name,
+        host,
+        username,
         group_name: managedHostDraft.group_name.trim(),
         proxy_id: managedHostDraft.platform === "windows" ? null : (managedHostDraft.proxy_id?.trim() || null),
       };
@@ -2632,9 +2745,22 @@ function App() {
       if (normalizedDraft.group_name && !managedHostGroups.includes(normalizedDraft.group_name)) {
         setManagedHostGroupOrder((current) => current.includes(normalizedDraft.group_name) ? current : [...current, normalizedDraft.group_name]);
       }
+      const shouldConnectAfterSave = pendingManagedHostConnect;
       closeManagedHostDialog();
       if (pendingDetachedAsset && normalizedDraft.source_account_id === pendingDetachedAsset.accountId && normalizedDraft.source_asset_key === pendingDetachedAsset.assetKey) {
         openDetachedTerminalWindow(saved.id, saved.name);
+      } else if (shouldConnectAfterSave) {
+        const savedAuth = saved.auth_method === "private_key_file" ? "private_key_file" : saved.auth_method === "private_key" ? "private_key" : "password";
+        const readyToConnect = saved.platform === "windows" || (savedAuth === "password"
+          ? saved.password_saved
+          : savedAuth === "private_key_file"
+            ? Boolean(saved.private_key_file_saved ?? saved.private_key_saved)
+            : Boolean(saved.inline_private_key_saved ?? saved.private_key_saved));
+        if (readyToConnect) {
+          void openManagedHostSsh(saved);
+        } else {
+          setStatus("服务器已更新（尚未填写当前验证方式的 SSH 凭据）");
+        }
       } else {
         setStatus(managedHostDraft.id ? "服务器已更新" : "服务器已加入管理，点击刷新状态完成首次探测");
       }
@@ -2971,6 +3097,8 @@ function App() {
     if (host.platform === "windows") {
       try {
         await serversClient.launchManagedRdp(host.id);
+        const loginAt = Date.now();
+        setManagedHosts((current) => current.map((item) => item.id === host.id ? { ...item, last_login_auth_method: "rdp", last_login_at: loginAt } : item));
         rememberManagedHost(host.id);
         setStatus(`已打开 ${host.name} 的 Windows 远程桌面连接`);
       } catch (error) {
@@ -2990,7 +3118,23 @@ function App() {
     const target = { account: placeholderAccount, asset: placeholderAsset, managedHostId: host.id };
     const port = host.port || 22;
     const username = host.username || "root";
-    const authMethod = host.auth_method === "private_key" ? "private_key" : "password";
+    const authMethod = host.auth_method === "private_key_file" ? "private_key_file" : host.auth_method === "private_key" ? "private_key" : "password";
+    const hasSavedCredential = authMethod === "password"
+      ? host.password_saved
+      : authMethod === "private_key_file"
+        ? Boolean(host.private_key_file_saved ?? host.private_key_saved)
+        : Boolean(host.inline_private_key_saved ?? host.private_key_saved);
+    if (!hasSavedCredential) {
+      setConnectingManagedHostIds((current) => {
+        if (!current.has(host.id)) return current;
+        const next = new Set(current);
+        next.delete(host.id);
+        return next;
+      });
+      openManagedHostDialog(host, true);
+      setStatus(`${host.name} 尚未保存当前验证方式的 SSH 凭据，请补充后保存并连接`);
+      return;
+    }
     setSshConnecting(true);
     try {
       const result = await remoteClient.connectSsh({
@@ -3015,6 +3159,8 @@ function App() {
       const tab: TerminalWorkspaceTab = { id: result.sessionId, target, host: host.host, port, username, sessionId: result.sessionId, output: "", authMethod, credentialsSaved: host.password_saved || host.private_key_saved };
       setTerminalTabs((current) => [...current.filter((item) => item.id !== tab.id), tab]);
       setActiveTerminalTabId(tab.id);
+      const loginAt = Date.now();
+      setManagedHosts((current) => current.map((item) => item.id === host.id ? { ...item, last_login_auth_method: authMethod, last_login_at: loginAt } : item));
       setStatus(`已连接 ${host.name}`);
       rememberManagedHost(host.id);
       if (host.platform !== "windows") void probeManagedHost(host.id);
@@ -3280,9 +3426,15 @@ function App() {
     if (!sshHost.trim() || !sshUsername.trim()) { setSshError("请填写 SSH 主机和用户名"); return; }
     const matchedHost = sshTarget.managedHostId ? managedHosts.find((item) => item.id === sshTarget.managedHostId) : undefined;
     const savedPwd = matchedHost ? matchedHost.password_saved : sshPasswordSaved;
-    const savedKey = matchedHost ? matchedHost.private_key_saved : false;
+    const savedKey = matchedHost
+      ? (sshAuthMethod === "private_key_file"
+          ? Boolean(matchedHost.private_key_file_saved ?? (matchedHost.auth_method === "private_key_file" && matchedHost.private_key_saved))
+          : Boolean(matchedHost.inline_private_key_saved ?? (matchedHost.auth_method === "private_key" && matchedHost.private_key_saved)))
+      : false;
+    const isKeyAuth = sshAuthMethod === "private_key" || sshAuthMethod === "private_key_file";
     if (sshAuthMethod === "password" && !sshPassword && !savedPwd) { setSshError("请输入 SSH 密码，或使用已保存的密码连接"); return; }
     if (sshAuthMethod === "private_key" && !sshPrivateKey.trim() && !savedKey) { setSshError("请粘贴 SSH 私钥，或使用已保存私钥连接"); return; }
+    if (sshAuthMethod === "private_key_file" && !sshPrivateKey.trim() && !savedKey) { setSshError("请选择本地 SSH 私钥文件路径"); return; }
     setSshConnecting(true);
     setSshError("");
     try {
@@ -3293,8 +3445,8 @@ function App() {
           username: sshUsername.trim(),
           authMethod: sshAuthMethod,
           password: sshAuthMethod === "password" ? sshPassword || null : null,
-          privateKey: sshAuthMethod === "private_key" ? sshPrivateKey : null,
-          keyPassphrase: sshAuthMethod === "private_key" ? sshKeyPassphrase || null : null,
+          privateKey: isKeyAuth ? (sshPrivateKey.trim() || null) : null,
+          keyPassphrase: isKeyAuth ? sshKeyPassphrase || null : null,
           savePassword: sshAuthMethod === "password" && !sshTarget.direct && sshSavePassword,
           cols: 112,
           rows: 30,
@@ -3313,7 +3465,7 @@ function App() {
           credentialsSaved: !sshTarget.direct && !!(
             sshPasswordSaved
             || (sshAuthMethod === "password" && sshSavePassword)
-            || (sshTarget.managedHostId && sshAuthMethod === "private_key")
+            || (sshTarget.managedHostId && isKeyAuth && savedKey)
           ),
         };
         setTerminalTabs((current) => [...current.filter((item) => item.id !== tab.id), tab]);
@@ -3324,7 +3476,7 @@ function App() {
         setStatus("SSH 已连接，并已自动加入终端管理");
       }
       setSshPassword("");
-      setSshPasswordSaved(sshTarget.managedHostId ? (sshAuthMethod === "private_key" || sshSavePassword || sshPasswordSaved) : sshAuthMethod === "password" && sshSavePassword);
+      setSshPasswordSaved(sshTarget.managedHostId ? ((isKeyAuth && savedKey) || sshSavePassword || sshPasswordSaved) : sshAuthMethod === "password" && sshSavePassword);
     } catch (error) { setSshError(String(error)); }
     finally { setSshConnecting(false); }
   }
@@ -3333,21 +3485,28 @@ function App() {
     if (!sshHost.trim() || !sshUsername.trim()) { setSshError("请填写 SSH 主机和用户名"); return; }
     const matchedHost = sshTarget.managedHostId ? managedHosts.find((item) => item.id === sshTarget.managedHostId) : undefined;
     const savedPwd = matchedHost ? matchedHost.password_saved : sshPasswordSaved;
-    const savedKey = matchedHost ? matchedHost.private_key_saved : false;
-    if (sshAuthMethod === "password" && !sshPassword && !savedPwd) { setSshError("请输入 SSH 密码，或使用已保存的密码测试"); return; }
-    if (sshAuthMethod === "private_key" && !sshPrivateKey.trim() && !savedKey) { setSshError("请粘贴 SSH 私钥，或使用已保存私钥测试"); return; }
+    const savedKey = matchedHost
+      ? (sshAuthMethod === "private_key_file"
+          ? Boolean(matchedHost.private_key_file_saved ?? (matchedHost.auth_method === "private_key_file" && matchedHost.private_key_saved))
+          : Boolean(matchedHost.inline_private_key_saved ?? (matchedHost.auth_method === "private_key" && matchedHost.private_key_saved)))
+      : false;
+    const isKeyAuth = sshAuthMethod === "private_key" || sshAuthMethod === "private_key_file";
+    const authLabel = sshAuthMethod === "private_key_file" ? "本地私钥文件" : sshAuthMethod === "private_key" ? "托管私钥内容" : "密码验证";
+    if (sshAuthMethod === "password" && !sshPassword && !savedPwd) { setSshError(`测试连接失败（${authLabel}）：请输入 SSH 密码，或使用已保存的密码测试`); return; }
+    if (sshAuthMethod === "private_key" && !sshPrivateKey.trim() && !savedKey) { setSshError(`测试连接失败（${authLabel}）：请粘贴 SSH 私钥，或使用已保存私钥测试`); return; }
+    if (sshAuthMethod === "private_key_file" && !sshPrivateKey.trim() && !savedKey) { setSshError(`测试连接失败（${authLabel}）：请选择本地 SSH 私钥文件路径`); return; }
     setSshTesting(true); setSshError("");
     try {
       await remoteClient.testSsh({
         ...(sshTarget.managedHostId ? { managedHostId: sshTarget.managedHostId } : sshTarget.direct ? { direct: true } : { accountId: sshTarget.account.id, assetKey: sshTarget.asset.asset_key }),
         host: sshHost.trim(), port: sshPort || 22, username: sshUsername.trim(), authMethod: sshAuthMethod,
         password: sshAuthMethod === "password" ? sshPassword || null : null,
-        privateKey: sshAuthMethod === "private_key" ? sshPrivateKey : null,
-        keyPassphrase: sshAuthMethod === "private_key" ? sshKeyPassphrase || null : null,
+        privateKey: isKeyAuth ? (sshPrivateKey.trim() || null) : null,
+        keyPassphrase: isKeyAuth ? sshKeyPassphrase || null : null,
         savePassword: false,
       });
-      setStatus("SSH 测试连接成功");
-    } catch (error) { setSshError(`测试连接失败：${String(error)}`); }
+      setStatus(`SSH 测试连接成功（${authLabel}）`);
+    } catch (error) { setSshError(`测试连接失败（${authLabel}）：${String(error)}`); }
     finally { setSshTesting(false); }
   }
   function joinSshPath(parent: string, name: string) {
@@ -7641,8 +7800,9 @@ function App() {
                 <div className="terminal-tabs" role="tablist" aria-label="SSH 终端标签">
                   {terminalTabs.map((tab) => {
                     const label = tab.target.managedHostId ? managedHosts.find((host) => host.id === tab.target.managedHostId)?.name || displayValue(tab.target.asset.payload.InstanceName || tab.target.asset.asset_key) : displayValue(tab.target.asset.payload.InstanceName || tab.target.asset.asset_key);
+                    const authLabel = tab.authMethod === "private_key_file" ? "本地私钥文件" : tab.authMethod === "private_key" ? "托管私钥内容" : "密码验证";
                     const activeTab = tab.id === activeTerminalTabId;
-                    return <div className={`terminal-tab${activeTab ? " active" : ""}${tab.disconnected ? " is-disconnected" : ""}${detachingTerminalTabId === tab.id ? " is-detaching" : ""}`} key={tab.id} role="presentation"><button type="button" className="terminal-tab-select" role="tab" aria-selected={activeTab} title={`${label}${tab.disconnected ? "（已断开）" : ""} · 拖出可分离窗口`} onContextMenu={(event) => { event.preventDefault(); setTerminalTabMenu({ tabId: tab.id, x: Math.max(8, Math.min(event.clientX, window.innerWidth - 184)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)) }); }} onPointerDown={(event) => startTerminalTabDrag(event, tab.id)} onPointerMove={(event) => moveTerminalTabDrag(event, tab)} onPointerUp={endTerminalTabDrag} onPointerCancel={endTerminalTabDrag} onClick={() => { if (terminalTabSuppressClickRef.current === tab.id) { terminalTabSuppressClickRef.current = null; return; } activateTerminalTab(tab); }}><i aria-hidden="true" /><span>{label}</span></button><button type="button" className="terminal-tab-detach" title={`分离 ${label}`} aria-label={`分离 ${label}`} onClick={(event) => { event.stopPropagation(); void detachTerminalTab(tab); }}><ExternalLink size={13} /></button><button type="button" className="terminal-tab-close" title={`关闭 ${label}`} aria-label={`关闭 ${label}`} onClick={() => void closeTerminalTab(tab.id)}><X size={14} /></button></div>;
+                    return <div className={`terminal-tab${activeTab ? " active" : ""}${tab.disconnected ? " is-disconnected" : ""}${detachingTerminalTabId === tab.id ? " is-detaching" : ""}`} key={tab.id} role="presentation"><button type="button" className="terminal-tab-select" role="tab" aria-selected={activeTab} title={`${label}（${authLabel}）${tab.disconnected ? " · 已断开" : ""} · 拖出可分离窗口`} onContextMenu={(event) => { event.preventDefault(); setTerminalTabMenu({ tabId: tab.id, x: Math.max(8, Math.min(event.clientX, window.innerWidth - 184)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 150)) }); }} onPointerDown={(event) => startTerminalTabDrag(event, tab.id)} onPointerMove={(event) => moveTerminalTabDrag(event, tab)} onPointerUp={endTerminalTabDrag} onPointerCancel={endTerminalTabDrag} onClick={() => { if (terminalTabSuppressClickRef.current === tab.id) { terminalTabSuppressClickRef.current = null; return; } activateTerminalTab(tab); }}><i aria-hidden="true" /><span>{label}<em className="terminal-tab-auth">（{authLabel}）</em></span></button><button type="button" className="terminal-tab-detach" title={`分离 ${label}`} aria-label={`分离 ${label}`} onClick={(event) => { event.stopPropagation(); void detachTerminalTab(tab); }}><ExternalLink size={13} /></button><button type="button" className="terminal-tab-close" title={`关闭 ${label}`} aria-label={`关闭 ${label}`} onClick={() => void closeTerminalTab(tab.id)}><X size={14} /></button></div>;
                   })}
                 </div>
                 {action}
@@ -7963,19 +8123,29 @@ ${entry.isDir ? "文件夹" : sshFileSize(entry.size)} · ${entry.mode}/${entry.
         {(effectiveSection === "servers" || terminalWorkspaceDetached) && sshTarget && !sshSessionId && (() => {
           const matchedHost = sshTarget.managedHostId ? managedHosts.find((item) => item.id === sshTarget.managedHostId) : undefined;
           const hasSavedPwd = matchedHost ? matchedHost.password_saved : sshPasswordSaved;
-          const hasSavedKey = matchedHost ? matchedHost.private_key_saved : false;
+          const hasSavedKey = matchedHost ? Boolean(matchedHost.inline_private_key_saved ?? (matchedHost.auth_method === "private_key" && matchedHost.private_key_saved)) : false;
           return (
           <DialogDocument.Provider value={terminalWorkspaceDocument}><SharedDialog sizeStorageKey="app:terminal-connection" title={`连接 ${displayValue(sshTarget.asset.payload.InstanceName || sshTarget.asset.asset_key)}`} eyebrow={sshPlatform === "windows" ? "REMOTE DESKTOP" : "SSH CONNECTION"} icon={<Terminal size={18} />} className="terminal-connect-card" closeLabel="关闭连接" onClose={() => void closeSshClient()} onSubmit={(event) => { event.preventDefault(); void connectSshClient(); }} footerClassName="terminal-connect-actions" footer={<>{sshPlatform === "linux" ? <button type="button" className="secondary" disabled={sshTesting || sshConnecting} onClick={() => void testSshConnection()}>{sshTesting ? "测试中…" : "测试连接"}</button> : <span />}<button type="button" className="secondary" onClick={() => void closeSshClient()}>取消</button><button type="submit" className="primary" disabled={sshTesting || sshConnecting}>{sshConnecting ? (sshPlatform === "windows" ? "启动中…" : "连接中…") : sshPlatform === "windows" ? "打开远程桌面" : "连接"}</button></>}>
               <div className="terminal-connect-fields">
                 <div className="terminal-connect-choices">
                   <div className="ssh-choice-row ssh-platform-row"><span>操作系统</span><div className="ssh-segmented"><button type="button" className={sshPlatform === "linux" ? "active" : ""} onClick={() => void setRemotePlatform("linux")}>Linux</button><button type="button" className={sshPlatform === "windows" ? "active" : ""} onClick={() => void setRemotePlatform("windows")}>Windows</button></div></div>
-                  {sshPlatform === "linux" && <div className="ssh-choice-row ssh-auth-row"><span>验证方式</span><div className="ssh-segmented"><button type="button" className={sshAuthMethod === "password" ? "active" : ""} onClick={() => { setSshAuthMethod("password"); setSshError(""); }}>密码验证</button><button type="button" className={sshAuthMethod === "private_key" ? "active" : ""} onClick={() => { setSshAuthMethod("private_key"); setSshError(""); }}>私钥验证</button></div></div>}
+                  {sshPlatform === "linux" && <div className="ssh-choice-row ssh-auth-row"><span>验证方式</span><div className="ssh-segmented"><button type="button" className={sshAuthMethod === "password" ? "active" : ""} onClick={() => { setSshAuthMethod("password"); setSshError(""); }}>密码验证</button><button type="button" className={sshAuthMethod === "private_key_file" ? "active" : ""} onClick={() => { setSshAuthMethod("private_key_file"); if (matchedHost?.private_key_path && !sshPrivateKey) setSshPrivateKey(matchedHost.private_key_path); setSshError(""); }}>本地私钥文件</button><button type="button" className={sshAuthMethod === "private_key" ? "active" : ""} onClick={() => { setSshAuthMethod("private_key"); setSshError(""); }}>私钥验证</button></div></div>}
                 </div>
                 <label>主机<input value={sshHost} onChange={(event) => setSshHost(event.target.value)} placeholder="公网 IP 或域名" autoFocus /></label>
                 <label>{sshPlatform === "windows" ? "RDP 端口" : "SSH 端口"}<input type="number" min={1} max={65535} value={sshPort} onChange={(event) => setSshPort(Number(event.target.value) || (sshPlatform === "windows" ? 3389 : 22))} /></label>
                 <label className="terminal-connect-user">{sshPlatform === "windows" ? "RDP 用户名" : "SSH 用户名"}<input value={sshUsername} onChange={(event) => setSshUsername(event.target.value)} placeholder={sshPlatform === "windows" ? "administrator" : "root"} /></label>
                 {sshPlatform === "windows" || sshAuthMethod === "password" ? (
                   <label className="terminal-connect-password">{sshPlatform === "windows" ? "密码（可选）" : "密码"}<span className="ssh-password-wrap"><input type={showSshPassword ? "text" : "password"} value={sshPassword} onChange={(event) => setSshPassword(event.target.value)} placeholder={sshPlatform === "windows" ? (hasSavedPwd ? "已保存本地记录" : "由 Windows 远程桌面验证") : (hasSavedPwd ? "已保存密码，可直接连接" : "请输入 SSH 密码")} autoComplete="current-password" /><button type="button" className="ssh-password-toggle" disabled={sshPasswordRevealing} title={sshPasswordRevealing ? "正在读取密码" : showSshPassword ? "隐藏密码" : hasSavedPwd ? "读取当前保存密码" : "显示密码"} aria-label={sshPasswordRevealing ? "正在读取密码" : showSshPassword ? "隐藏密码" : hasSavedPwd ? "读取当前保存密码" : "显示密码"} onClick={() => void toggleSshPasswordVisibility()}>{sshPasswordRevealing ? <RefreshCw size={16} className="spin" /> : showSshPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label>
+                ) : sshAuthMethod === "private_key_file" ? (
+                  <>
+                    <label className="terminal-connect-password">本地私钥文件路径
+                      <span className="managed-host-key-path-row">
+                        <input value={sshPrivateKey} onChange={(event) => setSshPrivateKey(event.target.value)} placeholder={matchedHost?.private_key_file_saved ? "已保存本地路径，可直接连接" : "例如：D:\\sshkey\\id_ed25519"} spellCheck={false} />
+                        <button type="button" className="secondary managed-host-key-browse-btn" disabled={sshTesting || sshConnecting} onClick={() => void remoteClient.pickSshPrivateKeyFile().then((picked) => { if (picked) setSshPrivateKey(picked); }).catch((error) => setSshError(`选择本地私钥文件失败：${platformErrorMessage(error)}`))}>浏览…</button>
+                      </span>
+                    </label>
+                    <label className="terminal-connect-password">私钥口令（可选）<SecretField key={`connect-file-pass-${sshTarget.managedHostId ?? sshTarget.asset.asset_key}`} secretLabel="私钥口令" reveal={sshTarget.managedHostId && matchedHost?.private_key_file_passphrase_saved ? () => remoteClient.revealManagedHostCredential(sshTarget.managedHostId!, "private_key_file_passphrase") : undefined} value={sshKeyPassphrase} onChange={(event) => setSshKeyPassphrase(event.target.value)} placeholder={matchedHost?.private_key_file_passphrase_saved ? "已保存口令，留空直接使用" : "未加密私钥可留空"} autoComplete="off" /></label>
+                  </>
                 ) : (
                   <>
                     <label className="terminal-connect-password">SSH 私钥<SecretField key={`connect-key-${sshTarget.managedHostId ?? sshTarget.asset.asset_key}`} multiline secretLabel="SSH 私钥" reveal={sshTarget.managedHostId && hasSavedKey ? () => remoteClient.revealManagedHostCredential(sshTarget.managedHostId!, "private_key") : undefined} rows={5} value={sshPrivateKey} onChange={(event) => setSshPrivateKey(event.target.value)} placeholder={hasSavedKey ? "已保存私钥，可直接连接（或粘贴新私钥）" : "粘贴 OpenSSH、PKCS#8 或 PEM 格式私钥"} spellCheck={false} /></label>
@@ -8905,47 +9075,281 @@ ${entry.isDir ? "文件夹" : sshFileSize(entry.size)} · ${entry.mode}/${entry.
             />
           );
         })()}
-        {managedHostDialog && (
-          <DialogDocument.Provider value={terminalWorkspaceDocument}><SharedDialog sizeStorageKey="app:managed-host-editor" title={pendingDetachedAsset ? "配置 SSH 连接" : managedHostDraft.id ? "编辑服务器" : "添加服务器"} subtitle={pendingDetachedAsset ? "首次连接请填写 SSH 密码或私钥，保存后自动打开独立终端窗口。" : undefined} eyebrow="MANAGED SERVER" className="managed-host-modal" onSubmit={saveManagedHost} onClose={closeManagedHostDialog} closeLabel="关闭服务器配置" closeDisabled={managedHostSaving || managedHostTesting} footer={<>{managedHostDraft.platform === "linux" && <button type="button" className="secondary" disabled={managedHostSaving || managedHostTesting} onClick={() => void testManagedHostDraft()}>{managedHostTesting ? "测试中…" : "测试连接"}</button>}<button type="button" className="secondary" disabled={managedHostSaving || managedHostTesting} onClick={closeManagedHostDialog}>取消</button><button type="submit" className="primary" disabled={managedHostSaving || managedHostTesting}>{managedHostSaving ? "保存中…" : pendingDetachedAsset ? "保存并打开独立窗口" : managedHostDraft.id ? "保存修改" : "加入服务器管理"}</button></>}>
+        {managedHostDialog && (() => {
+          const editingHostSummary = managedHostDraft.id ? managedHosts.find((item) => item.id === managedHostDraft.id) : undefined;
+          return (
+          <DialogDocument.Provider value={terminalWorkspaceDocument}><SharedDialog sizeStorageKey="app:managed-host-editor" title={pendingDetachedAsset ? "配置 SSH 连接" : managedHostDraft.id ? "编辑服务器" : "添加服务器"} subtitle={pendingDetachedAsset ? "首次连接请填写 SSH 密码或私钥，保存后自动打开独立终端窗口。" : pendingManagedHostConnect ? "当前验证方式尚未保存 SSH 凭据，补充后点击保存将自动连接。" : undefined} eyebrow="MANAGED SERVER" className="managed-host-modal" onSubmit={saveManagedHost} onClose={closeManagedHostDialog} closeLabel="关闭服务器配置" closeDisabled={managedHostSaving || managedHostTesting} footer={<>{managedHostDraft.platform === "linux" && <button type="button" className="secondary" disabled={managedHostSaving || managedHostTesting} onClick={() => void testManagedHostDraft()}>{managedHostTesting ? "测试中…" : "测试连接"}</button>}<button type="button" className="secondary" disabled={managedHostSaving || managedHostTesting} onClick={closeManagedHostDialog}>取消</button><button type="submit" className="primary" disabled={managedHostSaving || managedHostTesting}>{managedHostSaving ? "保存中…" : pendingDetachedAsset ? "保存并打开独立窗口" : pendingManagedHostConnect ? "保存并连接" : managedHostDraft.id ? "保存修改" : "加入服务器管理"}</button></>}>
+              {editingHostSummary && (
+                <div className="managed-host-auth-summary-bar">
+                  <div className="managed-host-auth-summary-items">
+                    <span className="managed-host-auth-summary-item">
+                      <ShieldCheck size={13} aria-hidden="true" />
+                      <span>当前验证方式：</span>
+                      <strong>{managedHostAuthMethodLabel(editingHostSummary.platform === "windows" ? "rdp" : editingHostSummary.auth_method)}</strong>
+                    </span>
+                    <span className="managed-host-auth-summary-sep" aria-hidden="true" />
+                    <span className="managed-host-auth-summary-item">
+                      <Clock3 size={13} aria-hidden="true" />
+                      <span>最后登录：</span>
+                      {editingHostSummary.last_login_at ? (
+                        <strong>
+                          {managedHostAuthMethodLabel(editingHostSummary.last_login_auth_method || (editingHostSummary.platform === "windows" ? "rdp" : editingHostSummary.auth_method))}
+                          {" · "}
+                          {formatAuthLogTime(editingHostSummary.last_login_at)}
+                        </strong>
+                      ) : (
+                        <span className="managed-host-auth-summary-empty">暂无登录记录</span>
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary managed-host-auth-logs-trigger"
+                    onClick={() => void openManagedHostAuthLogs(editingHostSummary)}
+                  >
+                    <ScrollText size={12} aria-hidden="true" />
+                    <span>验证登录记录</span>
+                  </button>
+                </div>
+              )}
               {managedHostSaveError && <p role="alert">{managedHostSaveError}</p>}
               {managedHostTestNotice && <p className={`managed-host-test-notice${managedHostTestNotice.ok ? " is-ok" : " is-err"}`} role={managedHostTestNotice.ok ? "status" : "alert"}>{managedHostTestNotice.text}</p>}
               <div className="managed-host-top-bar">
-                <p className="security-tip">{managedHostDraft.platform === "windows" ? "RDP 连接资料会使用本机密钥加密保存，打开连接时将调用 Windows 远程桌面。" : managedHostDraft.auth_method === "private_key" ? "SSH 私钥与可选口令会使用本机密钥加密保存。首次成功连接时会记录服务器主机指纹。" : "SSH 密码会使用本机密钥加密保存。首次成功连接时会记录服务器主机指纹，后续变化将被拒绝。"}</p>
+                <p className="security-tip">{managedHostDraft.platform === "windows" ? "RDP 凭据使用本机密钥加密保存，打开连接时调用 Windows 远程桌面。" : managedHostDraft.auth_method === "private_key_file" ? "私钥保留在本机磁盘不入库，仅加密保存路径与可选口令，实现私钥与口令分离。" : managedHostDraft.auth_method === "private_key" ? "SSH 私钥与口令使用本机密钥加密入库，便于跨设备同步。首次连接将记录主机指纹。" : "SSH 密码使用本机密钥加密保存，首次连接将记录服务器主机指纹。"}</p>
                 <AiAssistButton task="server" title="AI 识别填写" disabled={managedHostSaving} current={{name:managedHostDraft.name,host:managedHostDraft.host,port:managedHostDraft.port,platform:managedHostDraft.platform,username:managedHostDraft.username,group_name:managedHostDraft.group_name,tags:managedHostDraft.tags,remark:managedHostDraft.remark}} onApplyItems={!managedHostDraft.id ? items => setServerAiCandidates(items) : undefined} onApply={({fields}) => {
                   if(fields.port!=null && (!Number.isInteger(Number(fields.port)) || Number(fields.port)<1 || Number(fields.port)>65535)) throw new Error("端口须为1～65535的整数");
                   if(fields.platform!=null && fields.platform!=="linux" && fields.platform!=="windows") throw new Error("操作系统须为linux或windows");
                   setManagedHostDraft(current => ({...current,...Object.fromEntries(Object.entries(fields).filter(([key])=>["name","host","username","group_name","tags","remark"].includes(key)).map(([key,value])=>[key,String(value)])),...(fields.port!=null?{port:Number(fields.port)}:{}),...(fields.platform!=null?{platform:fields.platform as "linux"|"windows"}:{})}));
                 }} />
               </div>
-              <label>服务器名称<input required value={managedHostDraft.name} onChange={(event) => setManagedHostDraft((current) => ({ ...current, name: event.target.value }))} placeholder="例如：生产 Web 01" autoFocus /></label>
-              <div className={`form-grid managed-host-endpoint-grid${managedHostDraftSecurityTarget ? " has-security" : ""}`}><label>主机 / IP<input required value={managedHostDraft.host} onChange={(event) => setManagedHostDraft((current) => ({ ...current, host: event.target.value }))} placeholder="203.0.113.10 或域名" /></label><label>{managedHostDraft.platform === "windows" ? "RDP 端口" : "SSH 端口"}<span className="managed-host-port-field"><input required type="number" min={1} max={65535} value={managedHostDraft.port} onChange={(event) => setManagedHostDraft((current) => ({ ...current, port: Number(event.target.value) || (current.platform === "windows" ? 3389 : 22) }))} />{managedHostDraftSecurityTarget && <button type="button" className="managed-host-port-security-btn" title={`安全组：${managedHostDraftSecurityTarget.account.account_name} · ${managedHostDraftSecurityTarget.adapter.label}（查看安全组 / 一键放行当前 IP 与 ${managedHostDraft.platform === "windows" ? "RDP" : "SSH"} 端口）`} aria-label="打开关联云主机安全组" onClick={() => setPanelSecurityDialog({ scene: managedHostDraft.platform === "windows" ? "rdp" : "ssh", key: `host:${managedHostDraft.id ?? "new"}`, targetName: managedHostDraft.name.trim() || managedHostDraftSecurityTarget.instanceName, defaultPort: Number(managedHostDraft.port) || (managedHostDraft.platform === "windows" ? 3389 : 22), target: managedHostDraftSecurityTarget })}><Shield size={14} aria-hidden="true" /></button>}</span></label><label>{managedHostDraft.platform === "windows" ? "RDP 用户名" : "SSH 用户名"}<input required value={managedHostDraft.username} onChange={(event) => setManagedHostDraft((current) => ({ ...current, username: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "administrator" : "root"} /></label></div>
-              <div className="managed-host-choices-row">
-                <div className="managed-host-choice"><span>操作系统</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.platform === "linux" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "linux", auth_method: "password", port: current.port === 3389 ? 22 : current.port, username: current.username === "administrator" ? "root" : current.username }))}>Linux</button><button type="button" className={managedHostDraft.platform === "windows" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "windows", auth_method: "password", port: current.port === 22 ? 3389 : current.port, username: current.username === "root" ? "administrator" : current.username }))}>Windows</button></div></div>
-                {managedHostDraft.platform === "linux" && <div className="managed-host-choice"><span>验证方式</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.auth_method === "password" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "password" }))}>密码验证</button><button type="button" className={managedHostDraft.auth_method === "private_key" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "private_key" }))}>私钥验证</button></div></div>}
+              <div className="form-grid managed-host-name-row">
+                <label>服务器名称<input value={managedHostDraft.name} onChange={(event) => setManagedHostDraft((current) => ({ ...current, name: event.target.value }))} placeholder="留空默认使用主机 / IP" autoFocus /></label>
+                <div className="managed-host-os-field"><span>操作系统</span><div className="ssh-segmented"><button type="button" className={managedHostDraft.platform === "linux" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "linux", auth_method: current.platform === "windows" ? "password" : current.auth_method, port: current.port === 3389 ? 22 : current.port, username: current.username === "administrator" ? "root" : current.username }))}>Linux</button><button type="button" className={managedHostDraft.platform === "windows" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, platform: "windows", auth_method: "password", port: current.port === 22 ? 3389 : current.port, username: current.username === "root" ? "administrator" : current.username }))}>Windows</button></div></div>
               </div>
-              {managedHostDraft.platform === "windows" || managedHostDraft.auth_method === "password" ? <label>{managedHostDraft.platform === "windows" ? "RDP 密码（可选）" : "SSH 密码"}<span className="secret-input-wrap"><input required={managedHostDraft.platform === "linux" && !managedHostDraft.id} type={showManagedHostPassword ? "text" : "password"} value={managedHostDraft.password} onChange={(event) => setManagedHostDraft((current) => ({ ...current, password: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "留空时由 Windows 远程桌面验证" : managedHostDraft.id ? "留空则保留已保存密码" : "首次添加必填"} autoComplete="new-password" /><button type="button" className="secret-eye" disabled={managedHostPasswordRevealing} title={managedHostPasswordRevealing ? "正在读取密码" : showManagedHostPassword ? "隐藏密码" : "显示密码"} aria-label={managedHostPasswordRevealing ? "正在读取密码" : showManagedHostPassword ? "隐藏密码" : "显示密码"} onClick={() => void toggleManagedHostPasswordVisibility()}>{managedHostPasswordRevealing ? <RefreshCw size={16} className="spin" /> : showManagedHostPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label> : <><label>SSH 私钥<SecretField key={managedHostDraft.id ?? "new"} multiline secretLabel="SSH 私钥" reveal={managedHostDraft.id ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "private_key") : undefined} required={!managedHostDraft.id} rows={5} value={managedHostDraft.private_key} onChange={(event) => setManagedHostDraft((current) => ({ ...current, private_key: event.target.value }))} placeholder={managedHostDraft.id ? "留空则保留已保存私钥" : "粘贴 OpenSSH、PKCS#8 或 PEM 格式私钥"} spellCheck={false} /></label><label>私钥口令（可选）<SecretField key={managedHostDraft.id ?? "new"} secretLabel="私钥口令" reveal={managedHostDraft.id ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "key_passphrase") : undefined} value={managedHostDraft.key_passphrase} onChange={(event) => setManagedHostDraft((current) => ({ ...current, key_passphrase: event.target.value }))} placeholder="未加密私钥可留空" autoComplete="off" /></label></>}
-              <div className="form-grid"><label>分组<GroupNameInput groups={managedHostGroups} list="managed-host-group-options" aria-label="分组，可选择或输入新分组" autoComplete="off" value={managedHostDraft.group_name} onChange={(event) => setManagedHostDraft((current) => ({ ...current, group_name: event.target.value }))} placeholder="选择已有分组或输入新分组" /></label><label>标签<input value={managedHostDraft.tags} onChange={(event) => setManagedHostDraft((current) => ({ ...current, tags: event.target.value }))} placeholder="web, nginx, cn" /></label></div>
-              {managedHostDraft.platform === "linux" ? (
-                <label>出站代理
-                  <select aria-label="SSH 出站代理" value={managedHostDraft.proxy_id || ""} onChange={(event) => setManagedHostDraft((current) => ({ ...current, proxy_id: event.target.value || "" }))}>
-                    <option value="">跟随全局代理</option>
-                    <option value="direct">强制直连（不使用代理）</option>
-                    {(proxyPool?.proxies ?? []).map((proxy) => (
-                      <option key={proxy.id} value={proxy.id}>
-                        {proxy.name?.trim() || proxy.url}（{proxy.url}）
-                      </option>
-                    ))}
-                    {managedHostDraft.proxy_id && managedHostDraft.proxy_id !== "direct" && !(proxyPool?.proxies ?? []).some((item) => item.id === managedHostDraft.proxy_id) && (
-                      <option value={managedHostDraft.proxy_id}>已失效代理（{managedHostDraft.proxy_id}）</option>
-                    )}
-                  </select>
-                </label>
-              ) : (
-                <p className="security-tip">Windows RDP 由系统远程桌面直连，暂不支持出站代理。</p>
-              )}
-              <label>备注<textarea rows={2} value={managedHostDraft.remark} onChange={(event) => setManagedHostDraft((current) => ({ ...current, remark: event.target.value }))} placeholder="可选" /></label>
+              <div className={`form-grid managed-host-endpoint-grid${managedHostDraftSecurityTarget ? " has-security" : ""}`}><label>主机 / IP<input required value={managedHostDraft.host} onChange={(event) => setManagedHostDraft((current) => ({ ...current, host: event.target.value }))} placeholder="203.0.113.10 或域名" /></label><label>{managedHostDraft.platform === "windows" ? "RDP 端口" : "SSH 端口"}<span className="managed-host-port-field"><input required type="number" min={1} max={65535} value={managedHostDraft.port} onChange={(event) => setManagedHostDraft((current) => ({ ...current, port: Number(event.target.value) || (current.platform === "windows" ? 3389 : 22) }))} />{managedHostDraftSecurityTarget && <button type="button" className="managed-host-port-security-btn" title={`安全组：${managedHostDraftSecurityTarget.account.account_name} · ${managedHostDraftSecurityTarget.adapter.label}（查看安全组 / 一键放行当前 IP 与 ${managedHostDraft.platform === "windows" ? "RDP" : "SSH"} 端口）`} aria-label="打开关联云主机安全组" onClick={() => setPanelSecurityDialog({ scene: managedHostDraft.platform === "windows" ? "rdp" : "ssh", key: `host:${managedHostDraft.id ?? "new"}`, targetName: managedHostDraft.name.trim() || managedHostDraftSecurityTarget.instanceName, defaultPort: Number(managedHostDraft.port) || (managedHostDraft.platform === "windows" ? 3389 : 22), target: managedHostDraftSecurityTarget })}><Shield size={14} aria-hidden="true" /></button>}</span></label><label>{managedHostDraft.platform === "windows" ? "RDP 用户名" : "SSH 用户名"}<input value={managedHostDraft.username} onChange={(event) => setManagedHostDraft((current) => ({ ...current, username: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "administrator" : "root"} /></label></div>
+              <div className="managed-host-auth-box">
+                {(() => {
+                  const editingHost = managedHostDraft.id ? managedHosts.find((item) => item.id === managedHostDraft.id) : undefined;
+                  const savedPassword = Boolean(editingHost?.password_saved);
+                  const savedInlineKey = Boolean(editingHost?.inline_private_key_saved ?? (editingHost?.auth_method === "private_key" && editingHost?.private_key_saved));
+                  const savedInlinePassphrase = Boolean(editingHost?.key_passphrase_saved);
+                  const savedFilePassphrase = Boolean(editingHost?.private_key_file_passphrase_saved);
+                  return (
+                    <>
+                      {managedHostDraft.platform === "linux" && (
+                        <div className="managed-host-auth-head">
+                          <span className="managed-host-auth-title">
+                            <span>验证方式</span>
+                            {(managedHostDraft.auth_method === "private_key_file" || managedHostDraft.auth_method === "private_key") && (
+                              <button type="button" className="managed-host-keygen-trigger" onClick={() => { setSshKeygenScriptCopied(false); setSshKeygenScriptOpen(true); }} title="查看在 Linux 服务器上一键生成 Ed25519 私钥与配置授权的命令">
+                                <Terminal size={12} aria-hidden="true" />
+                                <span>生成密钥脚本</span>
+                              </button>
+                            )}
+                          </span>
+                          <div className="ssh-segmented">
+                            <button type="button" className={managedHostDraft.auth_method === "password" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "password" }))}>密码验证</button>
+                            <button type="button" className={managedHostDraft.auth_method === "private_key_file" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "private_key_file" }))}>本地私钥文件</button>
+                            <button type="button" className={managedHostDraft.auth_method === "private_key" ? "active" : ""} onClick={() => setManagedHostDraft((current) => ({ ...current, auth_method: "private_key" }))}>托管私钥内容</button>
+                          </div>
+                        </div>
+                      )}
+                      {managedHostDraft.platform === "windows" || managedHostDraft.auth_method === "password" ? (
+                        <label>{managedHostDraft.platform === "windows" ? "RDP 密码（可选）" : "SSH 密码（可选，可先保存后补充）"}<span className="secret-input-wrap"><input type={showManagedHostPassword ? "text" : "password"} value={managedHostDraft.password} onChange={(event) => setManagedHostDraft((current) => ({ ...current, password: event.target.value }))} placeholder={managedHostDraft.platform === "windows" ? "留空时由 Windows 远程桌面验证" : savedPassword ? "已保存密码，留空保持不变" : "留空可先加入管理，连接时再补充"} autoComplete="new-password" /><button type="button" className="secret-eye" disabled={managedHostPasswordRevealing} title={managedHostPasswordRevealing ? "正在读取密码" : showManagedHostPassword ? "隐藏密码" : "显示密码"} aria-label={managedHostPasswordRevealing ? "正在读取密码" : showManagedHostPassword ? "隐藏密码" : "显示密码"} onClick={() => void toggleManagedHostPasswordVisibility()}>{managedHostPasswordRevealing ? <RefreshCw size={16} className="spin" /> : showManagedHostPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label>
+                      ) : managedHostDraft.auth_method === "private_key_file" ? (
+                        <>
+                          <div className="form-grid managed-host-key-file-grid">
+                            <label>本地私钥文件路径
+                              <span className="managed-host-key-path-row">
+                                <input value={managedHostDraft.private_key_file_path ?? ""} onChange={(event) => setManagedHostDraft((current) => ({ ...current, private_key_file_path: event.target.value }))} placeholder="例如：D:\sshkey\id_ed25519（可先保存后补充）" spellCheck={false} />
+                                <button type="button" className="secondary managed-host-key-browse-btn" disabled={managedHostSaving || managedHostTesting} onClick={() => void pickManagedHostKeyFile()} title="浏览并选择本机 SSH 私钥文件">浏览…</button>
+                              </span>
+                            </label>
+                            <label>私钥口令（可选，与私钥分离保存）
+                              <SecretField key={`${managedHostDraft.id ?? "new"}-file-pass`} secretLabel="私钥口令" reveal={managedHostDraft.id && savedFilePassphrase ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "private_key_file_passphrase") : undefined} value={managedHostDraft.private_key_file_passphrase ?? ""} onChange={(event) => setManagedHostDraft((current) => ({ ...current, private_key_file_passphrase: event.target.value }))} placeholder={savedFilePassphrase ? "已保存口令，留空保持不变" : "未加密私钥可留空"} autoComplete="off" />
+                            </label>
+                          </div>
+                          <div className="managed-host-key-compare" role="note">
+                            <div><strong>本地私钥文件（推荐·更安全）</strong>：私钥文件留在磁盘不入库，与口令物理分离，云同步/备份不会携带私钥本体；缺点是换电脑或手机端需本机存在对应路径文件。</div>
+                            <div><strong>托管私钥内容（兼容·更便携）</strong>：私钥正文加密写入数据库，云同步与手机端可直接连接；缺点是私钥与口令同库存放，需妥善保护本机与云备份密码。</div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <label>SSH 私钥内容<SecretField key={`${managedHostDraft.id ?? "new"}-inline-key`} multiline secretLabel="SSH 私钥" reveal={managedHostDraft.id && savedInlineKey ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "private_key") : undefined} rows={3} value={managedHostDraft.private_key} onChange={(event) => setManagedHostDraft((current) => ({ ...current, private_key: event.target.value }))} placeholder={savedInlineKey ? "已保存私钥，留空保持不变" : "粘贴 OpenSSH、PKCS#8 或 PEM 格式私钥（可先保存后补充）"} spellCheck={false} /></label>
+                          <label>私钥口令（可选）<SecretField key={`${managedHostDraft.id ?? "new"}-inline-pass`} secretLabel="私钥口令" reveal={managedHostDraft.id && savedInlinePassphrase ? () => remoteClient.revealManagedHostCredential(managedHostDraft.id!, "key_passphrase") : undefined} value={managedHostDraft.key_passphrase} onChange={(event) => setManagedHostDraft((current) => ({ ...current, key_passphrase: event.target.value }))} placeholder={savedInlinePassphrase ? "已保存口令，留空保持不变" : "未加密私钥可留空"} autoComplete="off" /></label>
+                          <div className="managed-host-key-compare" role="note">
+                            <div><strong>托管私钥内容（当前·更便携）</strong>：私钥正文加密存入数据库，换设备、云同步与手机端开箱即用；缺点是私钥与口令同库，需依赖本机密钥与云备份密码保护。</div>
+                            <div><strong>本地私钥文件（更安全）</strong>：若追求私钥不入库、私钥与口令物理分离，可切换为「本地私钥文件」直接引用本机路径（仅当前路径可达的电脑可用）。</div>
+                          </div>
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+              <div className={`form-grid ${managedHostDraft.platform === "linux" ? "managed-host-meta-grid" : ""}`}>
+                <label>分组<GroupNameInput groups={managedHostGroups} list="managed-host-group-options" aria-label="分组，可选择或输入新分组" autoComplete="off" value={managedHostDraft.group_name} onChange={(event) => setManagedHostDraft((current) => ({ ...current, group_name: event.target.value }))} placeholder="选择或输入分组" /></label>
+                <label>标签<input value={managedHostDraft.tags} onChange={(event) => setManagedHostDraft((current) => ({ ...current, tags: event.target.value }))} placeholder="web, nginx, cn" /></label>
+                {managedHostDraft.platform === "linux" && (
+                  <label>出站代理
+                    <select aria-label="SSH 出站代理" value={managedHostDraft.proxy_id || ""} onChange={(event) => setManagedHostDraft((current) => ({ ...current, proxy_id: event.target.value || "" }))}>
+                      <option value="">跟随全局代理</option>
+                      <option value="direct">强制直连（不使用代理）</option>
+                      {(proxyPool?.proxies ?? []).map((proxy) => (
+                        <option key={proxy.id} value={proxy.id}>
+                          {proxy.name?.trim() || proxy.url}（{proxy.url}）
+                        </option>
+                      ))}
+                      {managedHostDraft.proxy_id && managedHostDraft.proxy_id !== "direct" && !(proxyPool?.proxies ?? []).some((item) => item.id === managedHostDraft.proxy_id) && (
+                        <option value={managedHostDraft.proxy_id}>已失效代理（{managedHostDraft.proxy_id}）</option>
+                      )}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {managedHostDraft.platform === "windows" && <p className="security-tip managed-host-rdp-note">Windows RDP 由系统远程桌面直连，暂不支持出站代理。</p>}
+              <label>备注<input value={managedHostDraft.remark} onChange={(event) => setManagedHostDraft((current) => ({ ...current, remark: event.target.value }))} placeholder="可选备注信息" /></label>
           </SharedDialog></DialogDocument.Provider>
+          );
+        })()}
+        {managedHostAuthLogsDialog && (
+          <DialogDocument.Provider value={terminalWorkspaceDocument}>
+            <SharedDialog
+              sizeStorageKey="app:managed-host-auth-logs"
+              title={`验证登录记录 · ${managedHostAuthLogsDialog.hostName}`}
+              subtitle="按时间倒序记录终端登录、测试连接与 RDP 启动的验证方式及结果，不保存密码或私钥。"
+              eyebrow="AUTH HISTORY"
+              className="managed-host-auth-logs-dialog"
+              onClose={() => setManagedHostAuthLogsDialog(null)}
+              headerActions={(
+                <button type="button" className="secondary" disabled={managedHostAuthLogsLoading} onClick={() => void refreshManagedHostAuthLogs()}>
+                  <RefreshCw size={12} className={managedHostAuthLogsLoading ? "spin" : undefined} aria-hidden="true" />
+                  <span>刷新</span>
+                </button>
+              )}
+              footer={(
+                <>
+                  {managedHostAuthLogs.length > 0 && (
+                    <button type="button" className="secondary" disabled={managedHostAuthLogsLoading} onClick={() => void clearManagedHostAuthLogs()}>
+                      <Trash2 size={13} aria-hidden="true" />
+                      <span>清空记录</span>
+                    </button>
+                  )}
+                  <button type="button" className="primary" onClick={() => setManagedHostAuthLogsDialog(null)}>关闭</button>
+                </>
+              )}
+            >
+              {managedHostAuthLogsError && <p className="managed-host-test-notice is-err" role="alert">{managedHostAuthLogsError}</p>}
+              {managedHostAuthLogsLoading && managedHostAuthLogs.length === 0 ? (
+                <div className="managed-host-auth-logs-empty">正在读取验证登录记录…</div>
+              ) : managedHostAuthLogs.length === 0 ? (
+                <div className="managed-host-auth-logs-empty">暂无验证登录记录，发起一次终端连接或测试连接后将自动记录。</div>
+              ) : (
+                <div className="managed-host-auth-logs-table-wrap">
+                  <table className="managed-host-auth-logs-table">
+                    <thead>
+                      <tr>
+                        <th>时间</th>
+                        <th>类型</th>
+                        <th>验证方式</th>
+                        <th>连接目标</th>
+                        <th>结果</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {managedHostAuthLogs.map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="mono">{formatAuthLogTime(entry.created_at)}</td>
+                          <td>{managedHostAuthActionLabel(entry.action)}</td>
+                          <td><span className="managed-host-auth-method-pill">{managedHostAuthMethodLabel(entry.auth_method)}</span></td>
+                          <td className="mono">{`${entry.username}@${entry.host}:${entry.port}`}</td>
+                          <td>
+                            <span className={`managed-host-auth-result-pill ${entry.success ? "is-ok" : "is-err"}`}>
+                              {entry.success ? "成功" : "失败"}
+                            </span>
+                            {entry.message && <span className="managed-host-auth-result-msg">{entry.message}</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </SharedDialog>
+          </DialogDocument.Provider>
         )}
+        {sshKeygenScriptOpen && (() => {
+          const keygenScript = `KEY_NAME="id_ed25519"
+KEY_PATH="$HOME/.ssh/$KEY_NAME"
+PASS="password"
+
+rm -f "$KEY_PATH" "$KEY_PATH.pub"
+
+ssh-keygen -t ed25519 -f "$KEY_PATH" -N "$PASS"
+
+cat "$KEY_PATH.pub" > ~/.ssh/authorized_keys
+
+chmod 700 ~/.ssh
+chmod 600 ~/.ssh/authorized_keys
+chmod 600 "$KEY_PATH"
+
+echo "✅ 完成"
+echo "私钥：$KEY_PATH"
+echo "通行短语：$PASS"`;
+          const copyKeygenScript = async () => {
+            try {
+              await navigator.clipboard.writeText(keygenScript);
+              setSshKeygenScriptCopied(true);
+              setStatus("已复制 SSH 密钥生成脚本");
+              window.setTimeout(() => setSshKeygenScriptCopied(false), 2000);
+            } catch {
+              setStatus("复制失败，请手动选中代码复制");
+            }
+          };
+          return (
+            <DialogDocument.Provider value={terminalWorkspaceDocument}>
+              <SharedDialog
+                sizeStorageKey="app:ssh-keygen-script"
+                title="SSH 密钥一键生成脚本"
+                subtitle="在目标 Linux 服务器终端执行，自动生成 Ed25519 密钥对并写入公钥授权。"
+                eyebrow="SSH KEYGEN"
+                className="ssh-keygen-dialog"
+                size="small"
+                showResize={false}
+                onClose={() => setSshKeygenScriptOpen(false)}
+                footer={(
+                  <>
+                    <button type="button" className="secondary" onClick={() => void copyKeygenScript()}>
+                      {sshKeygenScriptCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      <span>{sshKeygenScriptCopied ? "已复制脚本" : "复制脚本"}</span>
+                    </button>
+                    <button type="button" className="primary" onClick={() => setSshKeygenScriptOpen(false)}>关闭</button>
+                  </>
+                )}
+              >
+                <div className="ssh-keygen-notes" role="note">
+                  <p><AlertTriangle size={14} aria-hidden="true" /><span><strong>使用说明与注意事项：</strong></span></p>
+                  <ol>
+                    <li>执行前请将 <code>PASS=&quot;password&quot;</code> 修改为你自己的强口令，<code>KEY_NAME</code> 可按服务器名称自定义。</li>
+                    <li><code>cat &quot;$KEY_PATH.pub&quot; &gt; ~/.ssh/authorized_keys</code> 会<strong>覆盖</strong>已有公钥；如需保留其他公钥请改为追加 <code>&gt;&gt;</code>。</li>
+                    <li>生成后将私钥文件（如 <code>~/.ssh/id_ed25519</code>）下载到本地，回到此弹窗选择「本地私钥文件」并填写对应口令即可；建议下载完成后删除服务器上的私钥文件。</li>
+                  </ol>
+                </div>
+                <div className="ssh-keygen-code-box">
+                  <div className="ssh-keygen-code-head">
+                    <span>bash</span>
+                    <button type="button" className="ssh-keygen-copy-btn" onClick={() => void copyKeygenScript()}>
+                      {sshKeygenScriptCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                      <span>{sshKeygenScriptCopied ? "已复制" : "复制"}</span>
+                    </button>
+                  </div>
+                  <pre className="ssh-keygen-code"><code>{keygenScript}</code></pre>
+                </div>
+              </SharedDialog>
+            </DialogDocument.Provider>
+          );
+        })()}
         {serverAiCandidates && <ServerAiCandidateReview items={serverAiCandidates} existing={managedHosts} onClose={() => setServerAiCandidates(null)} onFill={fields => {
           setManagedHostDraft(current => ({ ...current, ...Object.fromEntries(Object.entries(fields).filter(([key, value]) => ["name", "host", "username", "group_name", "tags", "remark"].includes(key) && value != null).map(([key, value]) => [key, String(value)])), ...(fields.port != null ? { port: Number(fields.port) } : {}), ...(fields.platform === "linux" || fields.platform === "windows" ? { platform: fields.platform } : {}) }));
         }} />}

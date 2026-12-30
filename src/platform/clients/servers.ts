@@ -1,4 +1,4 @@
-import type { ManagedHost, ManagedHostDraft } from "../../shared/types";
+import type { ManagedHost, ManagedHostAuthLog, ManagedHostDraft } from "../../shared/types";
 import { invokeOrWeb, jsonRequest, nativeOnly, queryPath } from "./base";
 
 type CloudServerProvider = "aliyun" | "tencent" | "oracle" | "baidu" | "vultr" | "volcengine" | "ctyun";
@@ -130,6 +130,12 @@ export const serversClient = {
   },
   launchManagedRdp(id: number): Promise<void> {
     return nativeOnly("launch_managed_host_rdp", { id });
+  },
+  listManagedAuthLogs(id: number, limit = 100): Promise<ManagedHostAuthLog[]> {
+    return nativeOnly("list_managed_host_auth_logs", { id, limit });
+  },
+  clearManagedAuthLogs(id: number): Promise<number> {
+    return nativeOnly("clear_managed_host_auth_logs", { id });
   },
 
   swasAction(payload: { id: number; regionId: string; instanceId: string; action: InstanceAction; forceStop?: boolean }): Promise<void> {

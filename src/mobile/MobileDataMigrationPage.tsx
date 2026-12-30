@@ -8,9 +8,9 @@ import { MobileDataDirectoryDialog } from "./MobileDataDirectoryDialog";
 export type MobileMigrationDestination = "syncReceive" | "syncBackup" | "syncCloud";
 
 const entries = [
-  { destination: "syncReceive", title: "扫码接收", description: "扫描电脑端迁移二维码，预览并导入配置", icon: ScanLine, tone: "emerald" },
+  { destination: "syncReceive", title: "扫码接收", description: "需与电脑在同一局域网（同一 Wi-Fi），扫码预览并导入配置", icon: ScanLine, tone: "emerald" },
   { destination: "syncBackup", title: "导入本地备份", description: "选择 .chdb 备份文件，先预览再恢复", icon: FileArchive, tone: "accent" },
-  { destination: "syncCloud", title: "云同步", description: "管理 WebDAV、S3 或阿里云 OSS 渠道，上传与恢复备份", icon: Cloud, tone: "blue" },
+  { destination: "syncCloud", title: "云同步", description: "请确保云端存储安全，无法保证安全请勿使用；重要数据务必设置云备份密码", icon: Cloud, tone: "blue" },
 ] as const;
 
 export function MobileDataMigrationPage({ onNavigate }: { onNavigate: (destination: MobileMigrationDestination) => void }) {

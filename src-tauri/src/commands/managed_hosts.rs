@@ -1,14 +1,84 @@
 use crate::core::{repositories::managed_hosts as managed_host_repository, storage::open_db};
 use crate::core::error::PlatformResult;
-use crate::{decrypt_secret, encrypt_secret, ExportManagedHost, ImportManagedHost, ManagedHost, ManagedHostInput};
+use crate::{decrypt_secret, encrypt_secret, ExportManagedHost, ImportManagedHost, ManagedHost, ManagedHostAuthLog, ManagedHostInput};
 use crate::{authenticate_ssh, managed_host_saved_connection, SshCredentials, SshHostKeyHandler};
 use chrono::Utc;
 use russh::{client, ChannelMsg};
 use serde_json::json;
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::Instant};
 
+pub(crate) fn normalize_ssh_private_key_path(raw_path: &str) -> &str {
+    let trimmed = raw_path.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        trimmed[1..trimmed.len() - 1].trim()
+    } else {
+        trimmed
+    }
+}
+
+pub(crate) fn read_ssh_private_key_file(raw_path: &str) -> Result<String, String> {
+    let trimmed = normalize_ssh_private_key_path(raw_path);
+    if trimmed.is_empty() {
+        return Err("请先选择本地 SSH 私钥文件".into());
+    }
+    let path = std::path::Path::new(trimmed);
+    let meta = std::fs::metadata(path).map_err(|error| format!("无法访问本地私钥文件（{trimmed}）：{error}。请确认文件存在且当前设备可读取。"))?;
+    if !meta.is_file() {
+        return Err(format!("所选路径不是有效文件：{trimmed}"));
+    }
+    if meta.len() > 256 * 1024 {
+        return Err(format!("本地私钥文件过大（超过 256 KB），请确认选择的是正确的 SSH 私钥文件：{trimmed}"));
+    }
+    std::fs::read_to_string(path).map_err(|error| format!("读取本地私钥文件失败（{trimmed}）：{error}"))
+}
+
+#[tauri::command]
+pub(crate) async fn pick_ssh_private_key_file(app: tauri::AppHandle) -> PlatformResult<Option<String>> {
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        return Err("移动端暂不支持引用本地私钥文件路径，请改用「托管私钥内容」".into());
+    }
+    #[cfg(not(mobile))]
+    {
+        let picked = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
+            use tauri_plugin_dialog::DialogExt;
+            let mut dialog = app.dialog().file().set_title("选择本地 SSH 私钥文件");
+            if let Some(home) = dirs::home_dir() {
+                let ssh_dir = home.join(".ssh");
+                if ssh_dir.is_dir() {
+                    dialog = dialog.set_directory(ssh_dir);
+                }
+            }
+            let Some(selected) = dialog.blocking_pick_file() else {
+                return Ok(None);
+            };
+            let path = selected.into_path().map_err(|_| "所选文件路径无效".to_string())?;
+            Ok(Some(path.to_string_lossy().into_owned()))
+        })
+        .await
+        .map_err(|_| "打开文件选择器失败".to_string())??;
+        Ok(picked)
+    }
+}
+
 #[tauri::command]
 pub(crate) fn list_managed_hosts() -> PlatformResult<Vec<ManagedHost>> { managed_host_repository::list(&open_db()?).map_err(Into::into) }
+
+#[tauri::command]
+pub(crate) fn list_managed_host_auth_logs(id: i64, limit: Option<usize>) -> PlatformResult<Vec<ManagedHostAuthLog>> {
+    if id <= 0 { return Err("无效的服务器标识".into()); }
+    managed_host_repository::list_auth_logs(&open_db()?, id, limit.unwrap_or(100)).map_err(Into::into)
+}
+
+#[tauri::command]
+pub(crate) fn clear_managed_host_auth_logs(id: i64) -> PlatformResult<usize> {
+    if id <= 0 { return Err("无效的服务器标识".into()); }
+    managed_host_repository::clear_auth_logs(&open_db()?, id).map_err(Into::into)
+}
 
 #[tauri::command]
 pub(crate) fn delete_managed_host(id: i64) -> PlatformResult<()> { managed_host_repository::delete(&open_db()?, id, chrono::Utc::now().timestamp_millis()).map_err(Into::into) }
@@ -46,7 +116,7 @@ pub(crate) fn export_managed_hosts_file(host_ids: Vec<i64>) -> PlatformResult<St
     let mut hosts = Vec::new();
     for row in rows.into_iter().filter(|row| host_ids.contains(&row.id)) {
         let decrypt_optional = |value: Option<String>| value.filter(|item| !item.is_empty()).map(|item| decrypt_secret(&item)).transpose();
-        hosts.push(ExportManagedHost { name: row.name, host: row.host, port: row.port, username: row.username, platform: row.platform, auth_method: row.auth_method, password: decrypt_optional(row.password_ciphertext)?, private_key: decrypt_optional(row.private_key_ciphertext)?, key_passphrase: decrypt_optional(row.key_passphrase_ciphertext)?, group_name: row.group_name, tags: row.tags, source_account_id: row.source_account_id, source_asset_key: row.source_asset_key, remark: row.remark, proxy_id: row.proxy_id });
+        hosts.push(ExportManagedHost { name: row.name, host: row.host, port: row.port, username: row.username, platform: row.platform, auth_method: row.auth_method, password: decrypt_optional(row.password_ciphertext)?, private_key: decrypt_optional(row.private_key_ciphertext)?, key_passphrase: decrypt_optional(row.key_passphrase_ciphertext)?, private_key_file_path: decrypt_optional(row.private_key_file_path_ciphertext)?, private_key_file_passphrase: decrypt_optional(row.private_key_file_passphrase_ciphertext)?, group_name: row.group_name, tags: row.tags, source_account_id: row.source_account_id, source_asset_key: row.source_asset_key, remark: row.remark, proxy_id: row.proxy_id });
     }
     if hosts.is_empty() { return Err("没有可导出的服务器".into()); }
     let base = dirs::home_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
@@ -79,21 +149,38 @@ pub(crate) fn import_managed_hosts(hosts: Vec<ImportManagedHost>) -> PlatformRes
         let platform = host.platform.as_deref().unwrap_or("linux");
         if !matches!(platform, "linux" | "windows") { return Err(format!("第 {} 条服务器的操作系统类型不支持", index + 1).into()); }
         let auth_method = if platform == "linux" { host.auth_method.as_deref().unwrap_or("password") } else { "password" };
-        if !matches!(auth_method, "password" | "private_key") { return Err(format!("第 {} 条服务器的 Linux 验证方式不支持", index + 1).into()); }
+        if !matches!(auth_method, "password" | "private_key" | "private_key_file") { return Err(format!("第 {} 条服务器的 Linux 验证方式不支持", index + 1).into()); }
         if name.is_empty() || address.is_empty() || username.is_empty() { return Err(format!("第 {} 条服务器缺少名称、主机地址或用户名", index + 1).into()); }
         let port = host.port.unwrap_or(if platform == "windows" { 3389 } else { 22 }).max(1);
         let password = host.password.as_deref().map(str::trim).filter(|value| !value.is_empty());
-        let private_key = host.private_key.as_deref().map(str::trim).filter(|value| !value.is_empty());
-        if platform == "linux" && auth_method == "password" && password.is_none() { return Err(format!("第 {} 条 Linux 服务器缺少 SSH 密码", index + 1).into()); }
-        if platform == "linux" && auth_method == "private_key" && private_key.is_none() { return Err(format!("第 {} 条 Linux 服务器缺少 SSH 私钥", index + 1).into()); }
-        let password_ciphertext = if auth_method == "private_key" { String::new() } else { password.map(encrypt_secret).transpose()?.unwrap_or_default() };
-        let private_key_ciphertext = if auth_method == "private_key" { private_key.map(encrypt_secret).transpose()? } else { None };
-        let key_passphrase_ciphertext = if auth_method == "private_key" { host.key_passphrase.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(encrypt_secret).transpose()? } else { None };
+        let inline_private_key = if auth_method == "private_key_file" && host.private_key_file_path.is_none() {
+            None
+        } else {
+            host.private_key.as_deref().map(str::trim).filter(|value| !value.is_empty())
+        };
+        let inline_key_passphrase = if auth_method == "private_key_file" && host.private_key_file_passphrase.is_none() {
+            None
+        } else {
+            host.key_passphrase.as_deref().map(str::trim).filter(|value| !value.is_empty())
+        };
+        let file_key_path = host.private_key_file_path.as_deref()
+            .or_else(|| if auth_method == "private_key_file" { host.private_key.as_deref() } else { None })
+            .map(normalize_ssh_private_key_path)
+            .filter(|value| !value.is_empty());
+        let file_key_passphrase = host.private_key_file_passphrase.as_deref()
+            .or_else(|| if auth_method == "private_key_file" { host.key_passphrase.as_deref() } else { None })
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let password_ciphertext = password.map(encrypt_secret).transpose()?.unwrap_or_default();
+        let private_key_ciphertext = inline_private_key.map(encrypt_secret).transpose()?;
+        let key_passphrase_ciphertext = inline_key_passphrase.map(encrypt_secret).transpose()?;
+        let private_key_file_path_ciphertext = file_key_path.map(encrypt_secret).transpose()?;
+        let private_key_file_passphrase_ciphertext = file_key_passphrase.map(encrypt_secret).transpose()?;
         let proxy_id = if platform == "windows" { None } else { host.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) };
         let existing_id = managed_host_repository::id_by_endpoint(&conn, address, port, username)?;
         match existing_id {
-            Some(id) => managed_host_repository::import_update(&conn, id, name, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), proxy_id, now)?,
-            None => managed_host_repository::import_insert(&conn, name, address, port, username, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), proxy_id, now)?,
+            Some(id) => managed_host_repository::import_update(&conn, id, name, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), private_key_file_path_ciphertext.as_deref(), private_key_file_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), proxy_id, now)?,
+            None => managed_host_repository::import_insert(&conn, name, address, port, username, platform, auth_method, &password_ciphertext, private_key_ciphertext.as_deref(), key_passphrase_ciphertext.as_deref(), private_key_file_path_ciphertext.as_deref(), private_key_file_passphrase_ciphertext.as_deref(), host.group_name.as_deref(), host.tags.as_deref(), host.source_account_id, host.source_asset_key.as_deref(), host.remark.as_deref(), proxy_id, now)?,
         };
         imported += 1;
     }
@@ -102,23 +189,59 @@ pub(crate) fn import_managed_hosts(hosts: Vec<ImportManagedHost>) -> PlatformRes
 
 #[tauri::command]
 pub(crate) fn save_managed_host(input: ManagedHostInput) -> PlatformResult<ManagedHost> {
-    let name = input.name.trim(); let host = input.host.trim(); let username = input.username.trim();
+    let host = input.host.trim();
     let platform = input.platform.as_deref().unwrap_or("linux");
     if !matches!(platform, "linux" | "windows") { return Err("不支持的操作系统类型".into()); }
     let auth_method = if platform == "linux" { input.auth_method.as_deref().unwrap_or("password") } else { "password" };
-    if !matches!(auth_method, "password" | "private_key") { return Err("不支持的 Linux 验证方式".into()); }
-    if name.is_empty() || host.is_empty() || username.is_empty() { return Err(format!("请填写服务器名称、主机地址和 {}用户名", if platform == "windows" { "RDP " } else { "SSH " }).into()); }
+    if !matches!(auth_method, "password" | "private_key" | "private_key_file") { return Err("不支持的 Linux 验证方式".into()); }
+    if host.is_empty() { return Err("请填写主机 / IP 地址".into()); }
+    let name = {
+        let trimmed = input.name.trim();
+        if trimmed.is_empty() { host } else { trimmed }
+    };
+    let username = {
+        let trimmed = input.username.trim();
+        if trimmed.is_empty() {
+            if platform == "windows" { "administrator" } else { "root" }
+        } else {
+            trimmed
+        }
+    };
     let port = input.port.unwrap_or(if platform == "windows" { 3389 } else { 22 }).max(1);
     let conn = open_db()?; let now = Utc::now().timestamp_millis();
-    let existing = input.id.map(|id| managed_host_repository::existing_secrets(&conn, id)).transpose()?.flatten();
-    let password_secret = input.password.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(encrypt_secret).transpose()?.or_else(|| existing.as_ref().and_then(|value| value.0.clone()));
-    let private_key_secret = input.private_key.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(encrypt_secret).transpose()?.or_else(|| existing.as_ref().and_then(|value| value.1.clone()));
-    let key_passphrase_secret = input.key_passphrase.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(encrypt_secret).transpose()?.or_else(|| existing.as_ref().and_then(|value| value.2.clone()));
-    if platform == "linux" && auth_method == "password" && password_secret.as_deref().is_none_or(str::is_empty) { return Err("首次添加 Linux 服务器需要填写 SSH 密码".into()); }
-    if platform == "linux" && auth_method == "private_key" && private_key_secret.as_deref().is_none_or(str::is_empty) { return Err("首次添加 Linux 服务器需要粘贴 SSH 私钥".into()); }
+    let existing = input.id.map(|id| managed_host_repository::existing_all_secrets(&conn, id)).transpose()?.flatten();
+    let password_secret = input.password.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(encrypt_secret).transpose()?
+        .or_else(|| existing.as_ref().and_then(|value| value.password_ciphertext.clone()));
+    let has_dedicated_file_fields = input.private_key_file_path.is_some() || input.private_key_file_passphrase.is_some();
+    let inline_key_raw = if auth_method == "private_key_file" && !has_dedicated_file_fields {
+        None
+    } else {
+        input.private_key.as_deref().map(str::trim).filter(|value| !value.is_empty())
+    };
+    let inline_passphrase_raw = if auth_method == "private_key_file" && !has_dedicated_file_fields {
+        None
+    } else {
+        input.key_passphrase.as_deref().map(str::trim).filter(|value| !value.is_empty())
+    };
+    let file_path_raw = input.private_key_file_path.as_deref()
+        .or_else(|| if auth_method == "private_key_file" { input.private_key.as_deref() } else { None })
+        .map(normalize_ssh_private_key_path)
+        .filter(|value| !value.is_empty());
+    let file_passphrase_raw = input.private_key_file_passphrase.as_deref()
+        .or_else(|| if auth_method == "private_key_file" { input.key_passphrase.as_deref() } else { None })
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let private_key_secret = inline_key_raw.map(encrypt_secret).transpose()?
+        .or_else(|| existing.as_ref().and_then(|value| value.private_key_ciphertext.clone()));
+    let key_passphrase_secret = inline_passphrase_raw.map(encrypt_secret).transpose()?
+        .or_else(|| existing.as_ref().and_then(|value| value.key_passphrase_ciphertext.clone()));
+    let private_key_file_path_secret = file_path_raw.map(encrypt_secret).transpose()?
+        .or_else(|| existing.as_ref().and_then(|value| value.private_key_file_path_ciphertext.clone()));
+    let private_key_file_passphrase_secret = file_passphrase_raw.map(encrypt_secret).transpose()?
+        .or_else(|| existing.as_ref().and_then(|value| value.private_key_file_passphrase_ciphertext.clone()));
     let password_value = password_secret.unwrap_or_default();
     let proxy_id = if platform == "windows" { None } else { input.proxy_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) };
-    Ok(managed_host_repository::save(&conn, &input, name, host, username, platform, auth_method, port, &password_value, private_key_secret.as_deref(), key_passphrase_secret.as_deref(), proxy_id, now)?)
+    Ok(managed_host_repository::save(&conn, &input, name, host, username, platform, auth_method, port, &password_value, private_key_secret.as_deref(), key_passphrase_secret.as_deref(), private_key_file_path_secret.as_deref(), private_key_file_passphrase_secret.as_deref(), proxy_id, now)?)
 }
 
 #[tauri::command]
@@ -136,8 +259,16 @@ pub(crate) async fn probe_managed_host(id: i64) -> PlatformResult<ManagedHost> {
     let saved = managed_host_saved_connection(id)?.ok_or("服务器不存在")?;
     if saved.platform == "windows" { return Err("Windows 服务器请通过 RDP 打开，暂不支持 SSH 状态检测".into()); }
     let host = saved.host.clone(); let port = saved.port; let username = saved.username.clone(); let known_fingerprint = saved.host_key_fingerprint.clone();
-    let credentials = if saved.auth_method == "private_key" {
-        let key_ciphertext = saved.private_key_ciphertext.as_deref().filter(|value| !value.is_empty()).ok_or_else(|| "服务器未保存 SSH 私钥".to_string())?;
+    let credentials = if saved.auth_method == "private_key_file" {
+        let key_ciphertext = saved.private_key_file_path_ciphertext.as_deref().filter(|value| !value.is_empty())
+            .ok_or_else(|| "服务器未保存本地私钥文件路径".to_string())?;
+        let raw = decrypt_secret(key_ciphertext)?;
+        let key = read_ssh_private_key_file(&raw)?;
+        let passphrase = saved.private_key_file_passphrase_ciphertext.as_deref().filter(|value| !value.is_empty()).map(decrypt_secret).transpose()?;
+        SshCredentials::PrivateKey { key, passphrase }
+    } else if saved.auth_method == "private_key" {
+        let key_ciphertext = saved.private_key_ciphertext.as_deref().filter(|value| !value.is_empty())
+            .ok_or_else(|| "服务器未保存 SSH 私钥".to_string())?;
         let key = decrypt_secret(key_ciphertext)?;
         let passphrase = saved.key_passphrase_ciphertext.as_deref().filter(|value| !value.is_empty()).map(decrypt_secret).transpose()?;
         SshCredentials::PrivateKey { key, passphrase }

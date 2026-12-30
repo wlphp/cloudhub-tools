@@ -47,6 +47,7 @@ export function CloudSyncSection({ onRestore, mobile = false }: { onRestore: (pr
       <button type="button" className="secondary" disabled={loading || !!busyChannel || !!draft} title="从明文 JSON 导入渠道配置" onClick={() => { setNotice(""); setTransferDialog("import"); }}><Upload size={16} aria-hidden="true" />导入渠道</button>
     </>}<button type="button" className="secondary" disabled={loading || !!busyChannel || !!draft} onClick={() => setDraft({ configured: false, config: { ...defaults, id: crypto.randomUUID(), name: "", hasPassword: false, hasSecretKey: false, hasBackupPassword: false }, status: { busy: false, paused: false, lastUpload: null, lastDownload: null, error: null } })}><Plus size={16} aria-hidden="true" />添加同步渠道</button></div></div>
     <p className="cloud-sync-hint">{mobile ? "连接 WebDAV、S3 或阿里云 OSS，按设备与时间恢复历史备份。" : "每条渠道独立配置 WebDAV、S3 或阿里云 OSS 存储；上传保留历史版本，下载时选择机器和时间。"}</p>
+    <p className="cloud-sync-security-warning" role="note"><AlertTriangle size={15} aria-hidden="true" /><span>安全提示：云端存储请务必自行保证安全，保证不了请不要使用云同步；重要数据一定要开启并设置「云备份密码」。</span></p>
     {loading && <p role="status">正在读取同步渠道…</p>}
     {error && <p role="alert" className="data-settings-error">{error}<button type="button" className="secondary" onClick={() => void refresh()}>重试</button></p>}
     {!loading && !error && channels.length === 0 && <div className="data-settings-panel"><p>尚未添加同步渠道，添加后即可上传备份、下载和查看云端备份列表。</p></div>}
@@ -277,7 +278,7 @@ function CloudSyncChannel({ channel, onRestore, mobile, blocked, onBusy, onChang
         <div className="cloud-sync-options">
           {!browserPreview && !mobile && <label className="cloud-sync-option"><input type="checkbox" role="switch" checked={config.autoSync} disabled={disabled} onChange={event => update("autoSync", event.target.checked)} /><span>自动上传<small>应用运行时，业务数据变化后延迟上传为新版本，保留其他设备和历史版本。</small></span></label>}
           {!browserPreview && mobile && <p className="cloud-sync-hint">手机端支持手动测试、上传和下载；自动上传目前仅由桌面端后台执行。</p>}
-          {!browserPreview && <label className="cloud-sync-option"><input type="checkbox" checked={config.passwordProtected} disabled={disabled} onChange={event => update("passwordProtected", event.target.checked)} /><span>使用密码保护云备份<small>默认不加密码：敏感字段保持加密，包内包含恢复 key，持有文件即可恢复。启用后，数据库和 key 一起加密。</small></span></label>}
+          {!browserPreview && <label className="cloud-sync-option"><input type="checkbox" checked={config.passwordProtected} disabled={disabled} onChange={event => update("passwordProtected", event.target.checked)} /><span>使用密码保护云备份（重要数据务必开启）<small>云端请自行保证安全，保证不了请勿使用；未设密码时包内含恢复 key，持有文件即可恢复，启用后数据库和 key 一并加密。</small></span></label>}
           {!browserPreview && config.passwordProtected && field("backupPassword", "备份密码", saved?.config.hasBackupPassword ? "已保存，留空保留；另一台设备需填写同一密码" : "至少 8 个字符，下载恢复时也需要", true)}
           {browserPreview && field("backupPassword", "云备份解密密码（可选）", "仅密码保护的云备份需要，填写后可直接下载恢复", true)}
           <label className="cloud-sync-option"><input type="checkbox" checked={config.allowInsecure} disabled={disabled} onChange={event => update("allowInsecure", event.target.checked)} /><span>允许 HTTP<small>仅用于可信内网，HTTP 不保护传输中的账号和备份。</small></span></label>

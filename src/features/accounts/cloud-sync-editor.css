@@ -55,3 +55,5 @@ body:has(.mobile-shell) .shared-dialog-backdrop .cloud-backup-download-dialog .c
 .cloud-sync-channel-pick { display: flex; flex-direction: column; gap: 0; }
 .cloud-sync-channel-pick .data-transfer-check { margin: 4px 0; font-size: 12px; }
 .data-transfer-dialog .data-transfer-field select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid var(--jb-border-strong); border-radius: 5px; background: var(--jb-input); color: var(--jb-text); font: inherit; }
+.cloud-sync-security-warning { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 10px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--jb-warn, #d97706) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--jb-warn, #d97706) 10%, transparent); color: var(--jb-text); font-size: 12px; line-height: 1.55; }
+.cloud-sync-security-warning > svg { flex: 0 0 auto; margin-top: 2px; color: var(--jb-warn, #d97706); }

@@ -83,27 +83,28 @@ body:has(.mobile-shell) .pagination-bar:not(.pagination-compact),
 body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact),
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   margin-top: 6px;
-  padding: 8px 4px;
+  padding: 6px 2px;
   border-top: 0;
   color: var(--mobile-muted);
-  font-size: 12px;
+  font-size: 11.5px;
+  overflow: hidden;
 }
 body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-nav,
 body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-nav,
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-nav {
   box-sizing: border-box;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
   border: 1px solid var(--mobile-border);
-  border-radius: var(--mobile-radius-sm, 8px);
+  border-radius: 7px;
   background: var(--mobile-surface);
   color: var(--mobile-text);
   box-shadow: none;
@@ -113,22 +114,23 @@ body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compac
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-pages {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-page-number,
 body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-page-number,
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-page-number {
   box-sizing: border-box;
   width: auto;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 9px;
+  min-width: 26px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 6px;
   border: 1px solid var(--mobile-border);
-  border-radius: var(--mobile-radius-sm, 8px);
+  border-radius: 7px;
   background: var(--mobile-surface);
   color: var(--mobile-text);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -148,7 +150,8 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .paginati
 body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-ellipsis,
 body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-ellipsis,
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-ellipsis {
-  height: 32px;
+  width: 12px;
+  height: 28px;
   color: var(--mobile-muted);
 }
 body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-jump,
@@ -159,10 +162,20 @@ body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .paginati
 body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-total,
 body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-total,
 body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-total {
-  margin-left: 4px;
+  margin-left: 2px;
   color: var(--mobile-muted);
-  font-size: 12px;
+  font-size: 11px;
   white-space: nowrap;
+}
+body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-size,
+body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-size,
+body:has(.mobile-shell) .shared-dialog-backdrop .shared-content-dialog .pagination-bar:not(.pagination-compact) .pagination-size {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 4px !important;
+  border-radius: 7px;
+  font-size: 11px;
+  flex: 0 0 auto;
 }
 body:has(.mobile-shell) .pagination-bar:not(.pagination-compact) .pagination-size,
 body:has(.mobile-shell) .plugin-page-host .pagination-bar:not(.pagination-compact) .pagination-size,

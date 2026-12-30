@@ -47,18 +47,22 @@ html,body,#root{height:100%;overflow:hidden}.app-shell{height:100vh;min-height:0
 .database-import-details strong,.database-import-conflicts strong{display:block;margin-bottom:5px;color:var(--jb-text)}
 .database-import-conflicts{border-color:#8b6235;background:#30271f;color:#e0bc8f}
 
-/* 系统设置页签栏：沿用软件商店 store-tabs 的视觉变量与高亮方式 */
-.settings-tabs{display:flex;gap:6px;margin:0 0 16px;padding:0 12px;border:1px solid var(--jb-border);border-radius:5px;background:var(--jb-surface);overflow-x:auto}
+/* 系统设置页签栏：沿用软件商店 store-tabs 的视觉变量与高亮方式，并统一各标签页顶部起始高度 */
+.settings-tabs{display:flex;gap:6px;margin:0 0 14px;padding:0 12px;border:1px solid var(--jb-border);border-radius:5px;background:var(--jb-surface);overflow-x:auto}
 .settings-tabs button{display:flex;align-items:center;gap:8px;padding:13px 16px;background:transparent;color:var(--jb-muted);border:0;border-bottom:2px solid transparent;border-radius:0;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
 .settings-tabs button.is-active{color:var(--jb-accent);border-bottom-color:var(--jb-accent);background:var(--jb-accent-soft)}
 .settings-tabs button:focus-visible{outline:2px solid var(--jb-accent);outline-offset:-2px}
+.utility-page > .settings-tabs + * { margin-top: 0 !important; padding-top: 0 !important; }
+.utility-page > .settings-tabs + .settings-grid > .data-settings-section:first-child h2 { margin-top: 0; }
+.utility-page > .settings-tabs + .network-settings > .network-settings-heading { margin-top: 0; padding: 16px 20px; border: 1px solid var(--jb-border); border-radius: 10px; background: var(--jb-surface); }
+.utility-page > .settings-tabs + .network-settings > .network-settings-heading h2 { margin: 0 0 4px; font-size: 14px; }
 
 /* 页签内容：设置项整行排布 */
-.utility-page .settings-grid.settings-list{grid-template-columns:minmax(0,1fr)}
+.utility-page .settings-grid.settings-list{grid-template-columns:minmax(0,1fr);margin-top:0;padding-top:0}
 
 /* 数据管理：目录栏与直接导入导出操作，沿用设置页主题。 */
 .data-settings-section{min-width:0;margin-bottom:4px}
-.data-settings-section h2{margin:2px 0 10px;color:var(--jb-text);font-size:14px;font-weight:600}
+.data-settings-section h2{margin:0 0 10px;color:var(--jb-text);font-size:14px;font-weight:600}
 .data-settings-panel{min-width:0;padding:18px 20px;border:1px solid var(--jb-border);border-radius:10px;background:var(--jb-surface)}
 .data-settings-panel label,.data-settings-panel h3{display:block;margin:0 0 10px;color:var(--jb-text);font-size:13px;font-weight:600}
 .data-settings-panel p{margin:8px 0 0;color:var(--jb-muted);font-size:12px;line-height:1.7;overflow-wrap:anywhere}

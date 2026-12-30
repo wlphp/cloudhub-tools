@@ -84,13 +84,20 @@ export type ManagedHost = {
   port: number;
   username: string;
   platform: "linux" | "windows" | string;
-  auth_method: "password" | "private_key" | string;
+  auth_method: "password" | "private_key" | "private_key_file" | string;
   group_name?: string | null;
   tags?: string | null;
   source_account_id?: number | null;
   source_asset_key?: string | null;
   password_saved: boolean;
   private_key_saved: boolean;
+  inline_private_key_saved?: boolean;
+  key_passphrase_saved?: boolean;
+  private_key_file_saved?: boolean;
+  private_key_file_passphrase_saved?: boolean;
+  private_key_path?: string | null;
+  last_login_auth_method?: string | null;
+  last_login_at?: number | null;
   host_key_fingerprint?: string | null;
   status: "online" | "offline" | "unknown" | string;
   last_latency_ms?: number | null;
@@ -103,6 +110,19 @@ export type ManagedHost = {
   updated_at: number;
 };
 
+export type ManagedHostAuthLog = {
+  id: number;
+  managed_host_id: number;
+  action: "login" | "test" | "rdp" | string;
+  auth_method: "password" | "private_key" | "private_key_file" | "rdp" | string;
+  host: string;
+  port: number;
+  username: string;
+  success: boolean;
+  message?: string | null;
+  created_at: number;
+};
+
 export type ManagedHostDraft = {
   id?: number;
   name: string;
@@ -111,9 +131,11 @@ export type ManagedHostDraft = {
   username: string;
   password: string;
   platform: "linux" | "windows";
-  auth_method: "password" | "private_key";
+  auth_method: "password" | "private_key" | "private_key_file";
   private_key: string;
   key_passphrase?: string;
+  private_key_file_path?: string;
+  private_key_file_passphrase?: string;
   group_name: string;
   tags: string;
   source_account_id?: number | null;
@@ -291,4 +313,4 @@ export type PromptRequest = {
   resolve: (value: string | null) => void;
 };
 
-export type SshAuthMethod = "password" | "private_key";
+export type SshAuthMethod = "password" | "private_key" | "private_key_file";

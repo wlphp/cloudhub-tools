@@ -549,8 +549,13 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
   }
   const initialOtpImportStarted = useRef(false);
   useEffect(() => {
-    if (!mobile || !initialOtpUri || !unlocked || initialOtpImportStarted.current) return;
+    if (!initialOtpUri) {
+      initialOtpImportStarted.current = false;
+      return;
+    }
+    if (!mobile || !unlocked || initialOtpImportStarted.current) return;
     initialOtpImportStarted.current = true;
+    setModal("import");
     void prepare(false, initialOtpUri).finally(() => onInitialOtpUriHandled?.());
   }, [mobile, initialOtpUri, unlocked]);
   async function scanOtp() {
@@ -560,8 +565,9 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
       const permissions = await requestPermissions();
       if (permissions !== "granted") { setError("未获得相机权限，请在系统设置中允许后重试"); return; }
       const result = await scan({ windowed: false, formats: [Format.QRCode] });
-      if (!result.content?.startsWith("otpauth://")) { setError("请扫描 OTP 验证码二维码"); return; }
-      await prepare(false, result.content);
+      const scanned = result.content?.trim() || "";
+      if (!/^otpauth(-migration)?:\/\//i.test(scanned)) { setError("请扫描 OTP 验证码二维码"); return; }
+      await prepare(false, scanned);
     } catch { setError("扫码已取消或相机不可用，可改为导入图片或粘贴地址"); }
     finally { scanning.current = false; if (alive.current) setBusy(false); }
   }
@@ -764,7 +770,7 @@ export function AuthenticatorPanel({ mobile = false, initialOtpUri, onInitialOtp
         </div>
         {qrShare.loading ? <p className="auth-qr-share-status" role="status">正在生成二维码…</p> : qrShare.uri ? <>
           <div className="auth-qr-code-box">
-            <QRCodeSVG value={qrShare.uri} size={220} level="M" includeMargin />
+            <QRCodeSVG value={qrShare.uri} size={240} level="L" includeMargin />
           </div>
           <p className="auth-qr-share-tip">{qrShare.entry.kind === "steam" ? "使用云枢手机端、Ente 或 Aegis 等支持 Steam 格式的验证器扫码即可直接导入。" : "使用云枢手机端或 Google / Microsoft Authenticator、1Password、Ente 等验证器扫码即可直接导入。"}</p>
           <p className="auth-qr-share-warning">此二维码包含明文密钥，请勿截图或向他人展示 · {qrShare.remaining} 秒后自动关闭</p>

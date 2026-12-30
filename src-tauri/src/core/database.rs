@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use super::paths::data_dir;
 
-const CURRENT_SCHEMA_VERSION: i64 = 66;
+const CURRENT_SCHEMA_VERSION: i64 = 68;
 pub const MAIL_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS mail_accounts(id TEXT PRIMARY KEY,config TEXT NOT NULL,secret_ciphertext TEXT NOT NULL);";
 
 // Local measurement summaries only; intentionally not part of cross-device sync.
@@ -588,6 +588,51 @@ fn migrate_connection_inner(conn: &mut Connection) -> Result<(), String> {
         }
         transaction.pragma_update(None, "user_version", 66).map_err(|_| "保存受管服务器代理字段版本失败")?;
     }
+    if version < 67 {
+        let has_managed_hosts: bool = transaction
+            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='managed_hosts')", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        if has_managed_hosts {
+            ensure_column("managed_hosts", "private_key_file_path_ciphertext", "TEXT")?;
+            ensure_column("managed_hosts", "private_key_file_passphrase_ciphertext", "TEXT")?;
+            // 将历史保存在 private_key_ciphertext 中的本地私钥文件路径与口令迁移到独立列，切换验证方式时互不覆盖。
+            transaction.execute(
+                "UPDATE managed_hosts SET private_key_file_path_ciphertext = private_key_ciphertext, private_key_file_passphrase_ciphertext = COALESCE(private_key_file_passphrase_ciphertext, key_passphrase_ciphertext), private_key_ciphertext = NULL, key_passphrase_ciphertext = NULL WHERE auth_method = 'private_key_file' AND private_key_file_path_ciphertext IS NULL AND private_key_ciphertext IS NOT NULL",
+                [],
+            ).map_err(|error| error.to_string())?;
+            transaction.execute_batch("DROP TRIGGER IF EXISTS managed_hosts_sync_insert; DROP TRIGGER IF EXISTS managed_hosts_sync_update; DROP TRIGGER IF EXISTS managed_hosts_sync_delete;")
+                .map_err(|_| "更新受管服务器本地私钥同步触发器失败")?;
+            create_sync_triggers(&transaction, "managed_hosts", "managed_host", &["name", "host", "port", "username", "password_ciphertext", "platform", "auth_method", "private_key_ciphertext", "key_passphrase_ciphertext", "private_key_file_path_ciphertext", "private_key_file_passphrase_ciphertext", "group_name", "tags", "source_account_id", "source_asset_key", "host_key_fingerprint", "remark", "proxy_id"])?;
+        }
+        transaction.pragma_update(None, "user_version", 67).map_err(|_| "保存受管服务器本地私钥独立列版本失败")?;
+    }
+    if version < 68 {
+        let has_managed_hosts: bool = transaction
+            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='managed_hosts')", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        if has_managed_hosts {
+            ensure_column("managed_hosts", "last_login_auth_method", "TEXT")?;
+            ensure_column("managed_hosts", "last_login_at", "INTEGER")?;
+            transaction.execute_batch(
+                "CREATE TABLE IF NOT EXISTS managed_host_auth_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    managed_host_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    auth_method TEXT NOT NULL,
+                    host TEXT NOT NULL,
+                    port INTEGER NOT NULL,
+                    username TEXT NOT NULL,
+                    success INTEGER NOT NULL DEFAULT 1,
+                    message TEXT,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY(managed_host_id) REFERENCES managed_hosts(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_managed_host_auth_logs_host_time
+                    ON managed_host_auth_logs(managed_host_id, created_at DESC, id DESC);",
+            ).map_err(|error| error.to_string())?;
+        }
+        transaction.pragma_update(None, "user_version", 68).map_err(|_| "保存受管服务器验证登录记录版本失败")?;
+    }
     transaction.commit().map_err(|error| format!("提交 SQLite 迁移失败: {error}"))?;
 
     Ok(())
@@ -657,7 +702,7 @@ fn open_db_at(path: &std::path::Path) -> Result<Connection, String> {
       CREATE TABLE IF NOT EXISTS cloud_assets (account_id INTEGER NOT NULL, resource_type TEXT NOT NULL, asset_key TEXT NOT NULL, region_id TEXT, payload_json TEXT NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY(account_id, resource_type, asset_key), FOREIGN KEY(account_id) REFERENCES cloud_accounts(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS ssh_connections (account_id INTEGER NOT NULL, asset_key TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 22, username TEXT NOT NULL, password_ciphertext TEXT, host_key_fingerprint TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(account_id, asset_key), FOREIGN KEY(account_id) REFERENCES cloud_accounts(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS rdp_connections (target_key TEXT PRIMARY KEY, host TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 3389, username TEXT NOT NULL, password_ciphertext TEXT, updated_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS managed_hosts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 22, username TEXT NOT NULL, password_ciphertext TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT 'linux', auth_method TEXT NOT NULL DEFAULT 'password', private_key_ciphertext TEXT, key_passphrase_ciphertext TEXT, group_name TEXT, tags TEXT, source_account_id INTEGER, source_asset_key TEXT, host_key_fingerprint TEXT, status TEXT NOT NULL DEFAULT 'unknown', last_latency_ms INTEGER, metrics_json TEXT NOT NULL DEFAULT '{}', last_checked_at INTEGER, last_error TEXT, remark TEXT, proxy_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER);
+      CREATE TABLE IF NOT EXISTS managed_hosts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 22, username TEXT NOT NULL, password_ciphertext TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT 'linux', auth_method TEXT NOT NULL DEFAULT 'password', private_key_ciphertext TEXT, key_passphrase_ciphertext TEXT, private_key_file_path_ciphertext TEXT, private_key_file_passphrase_ciphertext TEXT, last_login_auth_method TEXT, last_login_at INTEGER, group_name TEXT, tags TEXT, source_account_id INTEGER, source_asset_key TEXT, host_key_fingerprint TEXT, status TEXT NOT NULL DEFAULT 'unknown', last_latency_ms INTEGER, metrics_json TEXT NOT NULL DEFAULT '{}', last_checked_at INTEGER, last_error TEXT, remark TEXT, proxy_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER);
       CREATE TABLE IF NOT EXISTS panel_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, panel_url TEXT NOT NULL UNIQUE, api_key_ciphertext TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, allow_insecure_tls INTEGER NOT NULL DEFAULT 0, monitor_enabled INTEGER NOT NULL DEFAULT 1, group_name TEXT, source_account_id INTEGER, source_asset_key TEXT, status TEXT NOT NULL DEFAULT 'unknown', summary_json TEXT NOT NULL DEFAULT '{}', last_checked_at INTEGER, last_error TEXT, remark TEXT, proxy_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER);
       CREATE TABLE IF NOT EXISTS operation_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER, action TEXT NOT NULL, result TEXT NOT NULL, message TEXT, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS client_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -1210,6 +1255,50 @@ mod tests {
         assert_eq!(stable_id, old_ids.0);
         let table_count: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('sync_devices','sync_entity_versions','sync_tombstones','sync_outbox','sync_device_scope')", [], |row| row.get(0)).unwrap();
         assert_eq!(table_count, 5);
+    }
+
+    #[test]
+    fn v67_migrates_private_key_file_credentials_into_dedicated_columns() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE managed_hosts (id INTEGER PRIMARY KEY, sync_id TEXT, name TEXT, host TEXT, port INTEGER, username TEXT, password_ciphertext TEXT, platform TEXT, auth_method TEXT, private_key_ciphertext TEXT, key_passphrase_ciphertext TEXT, group_name TEXT, tags TEXT, source_account_id INTEGER, source_asset_key TEXT, host_key_fingerprint TEXT, remark TEXT, proxy_id TEXT, status TEXT, last_latency_ms INTEGER, metrics_json TEXT, last_checked_at INTEGER, last_error TEXT, created_at INTEGER, updated_at INTEGER, deleted_at INTEGER);
+             CREATE TABLE sync_local_device (id INTEGER PRIMARY KEY CHECK(id=1), device_id TEXT NOT NULL, device_name TEXT NOT NULL, public_key BLOB NOT NULL, private_key_ciphertext TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE sync_entity_versions (entity_type TEXT NOT NULL, entity_sync_id TEXT NOT NULL, version_json TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(entity_type, entity_sync_id));
+             CREATE TABLE sync_local_versions (entity_type TEXT NOT NULL, entity_sync_id TEXT NOT NULL, counter INTEGER NOT NULL, PRIMARY KEY(entity_type, entity_sync_id));
+             CREATE TABLE sync_outbox (message_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_sync_id TEXT NOT NULL, operation TEXT NOT NULL, version_json TEXT NOT NULL, created_at INTEGER NOT NULL);
+             CREATE TABLE sync_tombstones (entity_type TEXT NOT NULL, entity_sync_id TEXT NOT NULL, version_json TEXT NOT NULL, deleted_at INTEGER NOT NULL, PRIMARY KEY(entity_type, entity_sync_id));
+             CREATE TABLE sync_apply_guard (id INTEGER PRIMARY KEY CHECK(id=1), applying INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO sync_apply_guard VALUES(1, 0);
+             INSERT INTO managed_hosts(id, sync_id, name, host, port, username, password_ciphertext, platform, auth_method, private_key_ciphertext, key_passphrase_ciphertext)
+             VALUES(1, '11111111-1111-4111-8111-111111111111', 'file-host', '198.51.100.1', 22, 'root', 'enc-pw', 'linux', 'private_key_file', 'enc-path', 'enc-file-pass'),
+                   (2, '22222222-2222-4222-8222-222222222222', 'inline-host', '198.51.100.2', 22, 'root', '', 'linux', 'private_key', 'enc-inline-key', 'enc-inline-pass');
+             PRAGMA user_version=66;",
+        ).unwrap();
+
+        migrate_connection(&mut conn).unwrap();
+        migrate_connection(&mut conn).unwrap();
+
+        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0)).unwrap(), CURRENT_SCHEMA_VERSION);
+        let file_row: (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>) = conn
+            .query_row("SELECT password_ciphertext, private_key_ciphertext, key_passphrase_ciphertext, private_key_file_path_ciphertext, private_key_file_passphrase_ciphertext FROM managed_hosts WHERE id=1", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))
+            .unwrap();
+        assert_eq!(file_row, (Some("enc-pw".into()), None, None, Some("enc-path".into()), Some("enc-file-pass".into())));
+        let inline_row: (Option<String>, Option<String>, Option<String>, Option<String>) = conn
+            .query_row("SELECT private_key_ciphertext, key_passphrase_ciphertext, private_key_file_path_ciphertext, private_key_file_passphrase_ciphertext FROM managed_hosts WHERE id=2", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+            .unwrap();
+        assert_eq!(inline_row, (Some("enc-inline-key".into()), Some("enc-inline-pass".into()), None, None));
+
+        // 同时验证 v68 验证登录记录表与最近登录字段正常工作。
+        crate::core::repositories::managed_hosts::record_auth_log(&conn, 1, "test", "private_key_file", "198.51.100.1", 22, "root", true, Some("测试成功"), 1000).unwrap();
+        crate::core::repositories::managed_hosts::record_auth_log(&conn, 1, "login", "private_key_file", "198.51.100.1", 22, "root", true, Some("登录成功"), 2000).unwrap();
+        let last_login: (Option<String>, Option<i64>) = conn
+            .query_row("SELECT last_login_auth_method, last_login_at FROM managed_hosts WHERE id=1", [], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        assert_eq!(last_login, (Some("private_key_file".into()), Some(2000)));
+        let logs = crate::core::repositories::managed_hosts::list_auth_logs(&conn, 1, 20).unwrap();
+        assert_eq!(logs.len(), 2);
+        assert_eq!(logs[0].action, "login");
+        assert_eq!(logs[1].action, "test");
     }
 
     #[test]

@@ -10,6 +10,35 @@ interface MobileQrScannerOverlayProps {
   onNotice: (message: string) => void;
 }
 
+type NativeBarcodeDetector = {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+};
+
+function createQrBarcodeDetector(): NativeBarcodeDetector | null {
+  try {
+    const Ctor = (window as unknown as { BarcodeDetector?: new (opts?: { formats?: string[] }) => NativeBarcodeDetector }).BarcodeDetector;
+    return Ctor ? new Ctor({ formats: ["qr_code"] }) : null;
+  } catch {
+    return null;
+  }
+}
+
+function decodeCanvasWithJsQr(ctx: CanvasRenderingContext2D, width: number, height: number): string | null {
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const full = jsQR(imageData.data, width, height, { inversionAttempts: "attemptBoth" });
+  if (full?.data?.trim()) return full.data.trim();
+  // 高密度二维码（如含中文的 otpauth://）居中裁切放大二次识别
+  const cropSide = Math.round(Math.min(width, height) * 0.72);
+  if (cropSide >= 160 && cropSide < Math.max(width, height)) {
+    const sx = Math.round((width - cropSide) / 2);
+    const sy = Math.round((height - cropSide) / 2);
+    const cropData = ctx.getImageData(sx, sy, cropSide, cropSide);
+    const cropped = jsQR(cropData.data, cropSide, cropSide, { inversionAttempts: "attemptBoth" });
+    if (cropped?.data?.trim()) return cropped.data.trim();
+  }
+  return null;
+}
+
 function decodeImageFileWithJsQr(file: File): Promise<string | null> {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -18,19 +47,27 @@ function decodeImageFileWithJsQr(file: File): Promise<string | null> {
       const img = new Image();
       img.onerror = () => resolve(null);
       img.onload = () => {
-        const maxSide = 1280;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) { resolve(null); return; }
-        ctx.drawImage(img, 0, 0, width, height);
-        const imageData = ctx.getImageData(0, 0, width, height);
-        const decoded = jsQR(imageData.data, width, height, { inversionAttempts: "attemptBoth" });
-        resolve(decoded?.data?.trim() || null);
+        void (async () => {
+          const detector = createQrBarcodeDetector();
+          if (detector) {
+            try {
+              const hits = await detector.detect(img);
+              const val = hits.find((item) => item.rawValue?.trim())?.rawValue?.trim();
+              if (val) { resolve(val); return; }
+            } catch { /* fallback to jsQR */ }
+          }
+          const maxSide = 1600;
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) { resolve(null); return; }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(decodeCanvasWithJsQr(ctx, width, height));
+        })();
       };
       img.src = String(reader.result || "");
     };
@@ -104,30 +141,44 @@ export function MobileQrScannerOverlay({ onDecoded, onClose, onNotice }: MobileQ
       };
     }
 
-    // Browser H5 in-app camera scanner with jsQR fallback
+    // Browser H5 in-app camera scanner: native BarcodeDetector + high-res jsQR fallback
     let active = true;
     let stream: MediaStream | null = null;
     let rafId = 0;
+    let frameCount = 0;
+    let detecting = false;
+    const detector = createQrBarcodeDetector();
 
     const scanFrame = () => {
       if (!active || closedRef.current) return;
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (video && canvas && video.readyState >= video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-        const targetW = Math.min(640, video.videoWidth);
-        const targetH = Math.round((video.videoHeight / video.videoWidth) * targetW);
-        if (canvas.width !== targetW || canvas.height !== targetH) {
-          canvas.width = targetW;
-          canvas.height = targetH;
-        }
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, targetW, targetH);
-          const imgData = ctx.getImageData(0, 0, targetW, targetH);
-          const hit = jsQR(imgData.data, targetW, targetH, { inversionAttempts: "dontInvert" });
-          if (hit?.data?.trim()) {
-            finishWithContent(hit.data.trim());
-            return;
+      frameCount += 1;
+      if (video && canvas && video.readyState >= video.HAVE_ENOUGH_DATA && video.videoWidth > 0 && !detecting) {
+        if (detector && frameCount % 3 === 1) {
+          detecting = true;
+          void detector.detect(video).then((hits) => {
+            if (!active || closedRef.current) return;
+            const val = hits.find((item) => item.rawValue?.trim())?.rawValue?.trim();
+            if (val) { finishWithContent(val); return; }
+          }).catch(() => {}).finally(() => {
+            detecting = false;
+          });
+        } else if (frameCount % 2 === 0) {
+          const targetW = Math.min(1080, video.videoWidth);
+          const targetH = Math.round((video.videoHeight / video.videoWidth) * targetW);
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, targetW, targetH);
+            const hit = decodeCanvasWithJsQr(ctx, targetW, targetH);
+            if (hit) {
+              finishWithContent(hit);
+              return;
+            }
           }
         }
       }

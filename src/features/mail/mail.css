@@ -56,15 +56,15 @@ body:has(.mobile-shell) .mail-app .mail-toolbar-actions button {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 40px;
-  height: 40px;
-  padding: 0 10px;
-  gap: 6px;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 8px;
+  gap: 5px;
   border: 1px solid var(--mobile-border);
-  border-radius: var(--mobile-radius-sm, 8px) !important;
+  border-radius: 8px !important;
   background: var(--mobile-surface);
   color: var(--mobile-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 550;
   white-space: nowrap;
   justify-content: center;
@@ -73,7 +73,7 @@ body:has(.mobile-shell) .mail-app .mail-toolbar-actions button {
 }
 body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button,
 body:has(.mobile-shell) .ide-theme .mail-app .mail-toolbar-actions button {
-  border-radius: var(--mobile-radius-sm, 8px) !important;
+  border-radius: 8px !important;
 }
 body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-toolbar-actions button.primary {
   border-color: var(--mobile-accent);
@@ -102,11 +102,11 @@ body:has(.mobile-shell) .plugin-page-host:has(.mail-app) .mail-account-search {
   flex: none;
   width: 100%;
   max-width: none;
-  height: 40px;
+  height: 36px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 1px solid var(--mobile-border);
-  border-radius: var(--mobile-radius-sm, 8px);
+  border-radius: 8px;
   background: var(--mobile-surface);
   color: var(--mobile-muted);
   box-sizing: border-box;

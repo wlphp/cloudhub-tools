@@ -56,9 +56,8 @@ export function DataManagementPage({ language, onOpenDirectory, onPhoneMigration
   }
   return <>
     <section className="data-settings-section" aria-label={t("存储位置")}>
-      <h2>{t("存储位置")}</h2>
       <div className="data-settings-panel">
-        <label htmlFor="cloudhub-data-path">{t("CloudHub 数据目录")}</label>
+        <label htmlFor="cloudhub-data-path">{t("存储位置 · CloudHub 数据目录")}</label>
         <div className="data-settings-path">
           <input id="cloudhub-data-path" readOnly value={dataPath} placeholder={t(canManageBackups ? (pathLoading ? "正在读取…" : "暂未读取到存储位置") : "仅桌面客户端可查看本机目录")} title={dataPath} />
           <button type="button" className="secondary" disabled={!canManageBackups || pathLoading || !dataPath} title={t("打开目录")} aria-label={t("打开目录")} onClick={() => void onOpenDirectory()}><FolderOpen size={16} /></button>

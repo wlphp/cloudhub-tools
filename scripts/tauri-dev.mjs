@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +38,89 @@ export function checkDevDataWriteAccess(dir = devDataDir(), pid = process.pid) {
   }
 }
 
+function isFileWritable(filePath) {
+  if (!existsSync(filePath)) return true;
+  let fd;
+  try {
+    fd = openSync(filePath, "r+");
+    return true;
+  } catch (error) {
+    if (error && (error.code === "EBUSY" || error.code === "EPERM" || error.code === "EACCES")) {
+      return false;
+    }
+    return true;
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+  }
+}
+
+export async function stopStaleWindowsDevBinary(
+  target = resolve("src-tauri", "target", "debug", "cloudhub-tools.exe"),
+  repoRoot = resolve("."),
+) {
+  if (process.platform !== "win32") return null;
+
+  // Windows PowerShell 5.1 的 -Command 不支持将尾部参数直接绑定到 param(...)，
+  // 必须通过环境变量传参，否则脚本会静默语法失败，导致旧调试进程继续锁住 .exe 引发 Cargo os error 5。
+  const script = `
+    $ErrorActionPreference = 'SilentlyContinue'
+    $target = [IO.Path]::GetFullPath($env:CLOUDHUB_DEV_TARGET)
+    $repoRoot = [IO.Path]::GetFullPath($env:CLOUDHUB_REPO_ROOT)
+    $pids = @()
+    Get-CimInstance Win32_Process -Filter "Name='cloudhub-tools.exe'" |
+      Where-Object {
+        $_.ExecutablePath -and ([IO.Path]::GetFullPath($_.ExecutablePath) -ieq $target)
+      } |
+      ForEach-Object {
+        $pids += [int]$_.ProcessId
+        Stop-Process -Id $_.ProcessId -Force
+      }
+    # 清理本仓库残留占用 1420 端口的 Vite 进程，避免 beforeDevCommand 报 Port 1420 is already in use。
+    $portListeners = Get-NetTCPConnection -LocalPort 1420 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique
+    foreach ($ownerPid in $portListeners) {
+      $proc = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $ownerPid)
+      if ($proc -and $proc.Name -ieq 'node.exe' -and $proc.CommandLine -and $proc.CommandLine -match 'vite' -and $proc.CommandLine.IndexOf($repoRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        $pids += [int]$ownerPid
+        Stop-Process -Id $ownerPid -Force
+      }
+    }
+    if ($pids.Count -gt 0) {
+      Wait-Process -Id $pids -Timeout 5
+    }
+  `;
+
+  try {
+    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
+      stdio: "ignore",
+      windowsHide: true,
+      env: {
+        ...process.env,
+        CLOUDHUB_DEV_TARGET: target,
+        CLOUDHUB_REPO_ROOT: repoRoot,
+      },
+    });
+  } catch {
+    // 继续通过文件可写探测确认结果。
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (isFileWritable(target)) return null;
+    await new Promise((done) => setTimeout(done, 150));
+  }
+
+  return `调试程序正被占用，无法覆盖写入：${target}\n`
+    + `请先关闭正在运行的「云枢工具箱」调试窗口（若该窗口以管理员权限启动，请手动关闭或以管理员权限运行本脚本后重试）。`;
+}
+
 async function main() {
+  const lockFailure = await stopStaleWindowsDevBinary();
+  if (lockFailure) {
+    console.error(`[tauri-dev] ${lockFailure}`);
+    process.exit(1);
+  }
+
   const failure = checkDevDataWriteAccess();
   if (failure) {
     console.error(`[tauri-dev] ${failure}`);

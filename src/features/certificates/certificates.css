@@ -515,9 +515,108 @@ body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-toolbar
 }
 body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap {
   overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap table,
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap thead {
+  display: none;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody tr {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px 8px;
+  align-items: center;
+  padding: 12px;
   border: 1px solid var(--mobile-border);
   border-radius: var(--mobile-radius-md, 12px);
   background: var(--mobile-surface);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--mobile-text) 4%, transparent);
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td {
+  display: block;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--mobile-muted);
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(2) {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--mobile-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(6) {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(3),
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(4),
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(5) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--mobile-border) 70%, transparent);
+  font-size: 12px;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(3)::before {
+  content: "来源";
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(4)::before {
+  content: "签发者";
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(5)::before {
+  content: "有效期";
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(7) {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--mobile-border);
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(7) .certificate-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .table-wrap tbody td:nth-child(7) button {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--mobile-border);
+  border-radius: 8px;
+  background: var(--mobile-raised);
+  color: var(--mobile-text);
+  font-size: 12px;
+  font-weight: 550;
+  justify-content: center;
 }
 body:has(.mobile-shell) .plugin-page-host .certificate-page .certificate-panel:not(.baota-certificate-manager) .empty {
   display: flex;

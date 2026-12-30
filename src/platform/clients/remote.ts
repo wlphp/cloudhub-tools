@@ -1,3 +1,4 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type {
   PanelConnection,
   SavedRdpConnection,
@@ -9,7 +10,11 @@ import { invokeOrWeb, jsonRequest, nativeOnly } from "./base";
 
 export const remoteClient = {
   revealPanelApiKey(id: number): Promise<string> { return nativeOnly("reveal_panel_api_key", { id }); },
-  revealManagedHostCredential(id: number, kind: "private_key" | "key_passphrase"): Promise<string> { return nativeOnly("reveal_managed_host_credential", { id, kind }); },
+  revealManagedHostCredential(id: number, kind: "private_key" | "key_passphrase" | "private_key_file_path" | "private_key_file_passphrase"): Promise<string> { return nativeOnly("reveal_managed_host_credential", { id, kind }); },
+  async pickSshPrivateKeyFile(): Promise<string | null> {
+    const selected = await openDialog({ directory: false, multiple: false, title: "选择本地 SSH 私钥文件" });
+    return typeof selected === "string" ? selected : null;
+  },
   listPanels(): Promise<PanelConnection[]> { return invokeOrWeb("list_panel_connections", undefined, { path: "/api/panel-connections" }); },
   savePanel(input: unknown): Promise<PanelConnection> { return nativeOnly("save_panel_connection", { input }); },
   refreshPanel(id: number): Promise<PanelConnection> { return nativeOnly("refresh_panel_connection", { id }); },

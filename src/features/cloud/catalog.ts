@@ -29,6 +29,8 @@ export const emptyManagedHostDraft: ManagedHostDraft = {
   auth_method: "password",
   private_key: "",
   key_passphrase: "",
+  private_key_file_path: "",
+  private_key_file_passphrase: "",
   group_name: "",
   tags: "",
   remark: "",

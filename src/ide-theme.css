@@ -1662,11 +1662,11 @@
 .ide-theme .managed-host-modal,
 .modal-backdrop .managed-host-modal {
   box-sizing: border-box;
-  width: min(540px, calc(100vw - 32px));
+  width: min(640px, calc(100vw - 32px));
   max-height: calc(100vh - 32px) !important;
   padding: 0 !important;
   border-color: var(--jb-border-strong) !important;
-  border-radius: 6px !important;
+  border-radius: 8px !important;
   background: var(--jb-surface) !important;
 }
 .ide-theme .terminal-connect-card {
@@ -1684,14 +1684,14 @@
 .ide-theme .terminal-connect-actions button { height: 32px; min-height: 32px; padding: 0 12px; font-size: 11px; }
 .ide-theme .managed-host-modal .modal-head,
 .modal-backdrop .managed-host-modal .modal-head {
-  min-height: 46px;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: 10px 14px !important;
+  padding: 9px 14px !important;
   border-bottom-color: var(--jb-border) !important;
   background: var(--jb-surface-2) !important;
 }
 .ide-theme .managed-host-modal .modal-head h2,
-.modal-backdrop .managed-host-modal .modal-head h2 { margin-top: 2px; color: var(--jb-text); font-size: 15px; }
+.modal-backdrop .managed-host-modal .modal-head h2 { margin-top: 1px; color: var(--jb-text); font-size: 14.5px; }
 .ide-theme .managed-host-modal .close {
   border-color: var(--jb-border-strong) !important;
   background: var(--jb-surface-3) !important;
@@ -1703,36 +1703,169 @@
   color: var(--jb-text) !important;
 }
 .modal-backdrop .managed-host-modal .modal-body {
-  padding: 12px 14px;
+  padding: 10px 14px 12px;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface-2);
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-item svg {
+  flex: 0 0 auto;
+  color: var(--jb-accent-strong, var(--jb-accent));
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-item strong {
+  color: var(--jb-text);
+  font-weight: 600;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-empty {
+  color: var(--jb-subtle, var(--jb-muted));
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-summary-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--jb-border-strong);
+  flex: 0 0 auto;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-logs-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  height: 24px !important;
+  min-height: 24px !important;
+  margin: 0;
+  padding: 0 8px !important;
+  border-radius: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--jb-muted);
+  font-size: 12.5px;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table th,
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--jb-border);
+  text-align: left;
+  vertical-align: middle;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table th {
+  background: var(--jb-surface-2);
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-logs-table td.mono {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-method-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 4px;
+  background: var(--jb-surface-2);
+  color: var(--jb-text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-result-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-result-pill.is-ok {
+  background: color-mix(in srgb, #16a34a 14%, var(--jb-surface));
+  color: #15803d;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-result-pill.is-err {
+  background: color-mix(in srgb, #dc2626 14%, var(--jb-surface));
+  color: #dc2626;
+}
+.managed-host-auth-logs-dialog .managed-host-auth-result-msg {
+  margin-left: 6px;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  word-break: break-word;
 }
 .modal-backdrop .managed-host-modal .managed-host-top-bar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   margin: 0 0 8px;
 }
 .modal-backdrop .managed-host-modal .managed-host-top-bar .security-tip {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0 !important;
-  padding: 6px 9px;
-  border-radius: 4px;
-  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font-size: 11.5px;
   line-height: 1.45;
 }
 .modal-backdrop .managed-host-modal .managed-host-top-bar .ai-assist-button {
   flex: 0 0 auto;
-  height: 30px;
-  min-height: 30px;
+  height: 29px;
+  min-height: 29px;
   margin: 0;
   padding: 0 10px;
-  border-radius: 4px;
+  border-radius: 5px;
   font-size: 11.5px;
   white-space: nowrap;
 }
 .modal-backdrop .managed-host-modal .modal-body > label,
 .modal-backdrop .managed-host-modal .modal-body > .form-grid,
+.modal-backdrop .managed-host-modal .modal-body > .managed-host-auth-box,
 .modal-backdrop .managed-host-modal .modal-body > .managed-host-choices-row {
   margin-left: 0 !important;
   margin-right: 0 !important;
@@ -1740,7 +1873,7 @@
 .modal-backdrop .managed-host-modal .modal-body label {
   margin-top: 8px;
   color: var(--jb-muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 .modal-backdrop .managed-host-modal .modal-body .form-grid {
   gap: 10px;
@@ -1749,11 +1882,209 @@
 .modal-backdrop .managed-host-modal .modal-body .form-grid > label {
   margin-top: 0;
 }
+.modal-backdrop .managed-host-modal .managed-host-name-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  margin-top: 0 !important;
+}
+.modal-backdrop .managed-host-modal .managed-host-os-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+}
+.modal-backdrop .managed-host-modal .managed-host-os-field .ssh-segmented button {
+  height: 32px !important;
+  min-height: 32px !important;
+}
 .modal-backdrop .managed-host-modal .managed-host-endpoint-grid {
-  grid-template-columns: minmax(0, 1.6fr) 82px minmax(92px, 0.85fr);
+  grid-template-columns: minmax(0, 1.5fr) 86px minmax(100px, 0.9fr);
 }
 .modal-backdrop .managed-host-modal .managed-host-endpoint-grid.has-security {
-  grid-template-columns: minmax(0, 1.45fr) 122px minmax(92px, 0.8fr);
+  grid-template-columns: minmax(0, 1.45fr) 124px minmax(100px, 0.85fr);
+}
+.modal-backdrop .managed-host-modal .managed-host-meta-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface-2);
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-box > label:first-child {
+  margin-top: 0;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--jb-border);
+  color: var(--jb-muted);
+  font-size: 11.5px;
+}
+.modal-backdrop .managed-host-modal .managed-host-auth-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.modal-backdrop .managed-host-modal .managed-host-keygen-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--jb-accent) 32%, var(--jb-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jb-accent) 8%, var(--jb-surface));
+  color: var(--jb-accent-strong, var(--jb-accent));
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.modal-backdrop .managed-host-modal .managed-host-keygen-trigger:hover {
+  border-color: var(--jb-accent);
+  background: color-mix(in srgb, var(--jb-accent) 14%, var(--jb-surface));
+}
+.ssh-keygen-dialog .ssh-keygen-notes {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--jb-warn, #d97706) 30%, var(--jb-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--jb-warn, #d97706) 7%, var(--jb-surface-2));
+  color: var(--jb-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ssh-keygen-dialog .ssh-keygen-notes > p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.ssh-keygen-dialog .ssh-keygen-notes > p svg {
+  flex: 0 0 auto;
+  color: var(--jb-warn, #d97706);
+}
+.ssh-keygen-dialog .ssh-keygen-notes ol {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+}
+.ssh-keygen-dialog .ssh-keygen-notes code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 11px;
+}
+.ssh-keygen-dialog .ssh-keygen-code-box {
+  border: 1px solid var(--jb-border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #16181d;
+}
+.ssh-keygen-dialog .ssh-keygen-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #1e2128;
+  color: #9ca3af;
+  font-size: 11px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+}
+.ssh-keygen-dialog .ssh-keygen-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ssh-keygen-dialog .ssh-keygen-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.ssh-keygen-dialog .ssh-keygen-code {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  color: #e5e7eb;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  user-select: text;
+}
+.modal-backdrop .managed-host-modal .managed-host-key-file-grid {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+  align-items: start;
+  margin-top: 0 !important;
+}
+.modal-backdrop .managed-host-modal .managed-host-key-path-row,
+.modal-backdrop .terminal-connect-card .managed-host-key-path-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 4px;
+}
+.modal-backdrop .managed-host-modal .managed-host-key-path-row > input,
+.modal-backdrop .terminal-connect-card .managed-host-key-path-row > input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  margin-top: 0 !important;
+  font-family: Consolas, "Cascadia Mono", monospace;
+}
+.modal-backdrop .managed-host-modal .managed-host-key-browse-btn,
+.modal-backdrop .terminal-connect-card .managed-host-key-browse-btn {
+  flex: 0 0 auto;
+  height: 32px !important;
+  min-height: 32px !important;
+  margin: 0;
+  padding: 0 10px !important;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.modal-backdrop .managed-host-modal .managed-host-key-compare {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px dashed var(--jb-border-strong);
+  border-radius: 5px;
+  background: var(--jb-surface);
+  color: var(--jb-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.modal-backdrop .managed-host-modal .managed-host-key-compare strong {
+  color: var(--jb-text);
+  font-weight: 600;
+}
+.modal-backdrop .managed-host-modal .managed-host-rdp-note {
+  margin: 6px 0 0 !important;
+  padding: 5px 9px;
+  font-size: 11px;
 }
 .modal-backdrop .managed-host-modal .managed-host-port-field {
   display: flex;
@@ -1769,11 +2100,11 @@
 }
 .modal-backdrop .managed-host-modal .managed-host-port-security-btn {
   display: inline-grid;
-  flex: 0 0 34px;
+  flex: 0 0 32px;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   margin: 0;
   padding: 0;
   border: 1px solid var(--jb-border-strong);
@@ -1790,46 +2121,51 @@
 }
 .modal-backdrop .managed-host-modal .modal-body label input:not([type="checkbox"]):not([type="radio"]),
 .modal-backdrop .managed-host-modal .modal-body label select {
-  height: 34px;
-  min-height: 34px;
+  height: 32px;
+  min-height: 32px;
   margin-top: 4px;
   padding: 0 9px;
   border-radius: 4px;
   font-size: 12px;
 }
 .modal-backdrop .managed-host-modal .modal-body label textarea {
-  min-height: 60px;
+  min-height: 52px;
   margin-top: 4px;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border-radius: 4px;
   font-size: 12px;
   line-height: 1.45;
 }
 .modal-backdrop .managed-host-modal .secret-input-wrap {
-  height: 34px;
+  height: 32px;
   margin-top: 4px;
 }
 .modal-backdrop .managed-host-modal .secret-input-wrap input {
-  height: 34px !important;
-  min-height: 34px !important;
+  height: 32px !important;
+  min-height: 32px !important;
   margin-top: 0 !important;
-  padding: 0 38px 0 9px !important;
+  padding: 0 36px 0 9px !important;
 }
-.modal-backdrop .managed-host-modal .secret-field {
+.modal-backdrop .managed-host-modal .secret-field-group {
   margin-top: 4px;
 }
-.modal-backdrop .managed-host-modal .secret-field > input {
-  height: 34px;
-  min-height: 34px;
+.modal-backdrop .managed-host-modal .secret-field {
   margin-top: 0;
+}
+.modal-backdrop .managed-host-modal .modal-body label .secret-field > input,
+.modal-backdrop .managed-host-modal .secret-field > input {
+  height: 32px;
+  min-height: 32px;
+  margin-top: 0 !important;
   padding: 0 34px 0 9px;
   border-radius: 4px;
   font-size: 12px;
 }
+.modal-backdrop .managed-host-modal .modal-body label .secret-field > textarea,
 .modal-backdrop .managed-host-modal .secret-field > textarea {
-  min-height: 76px;
-  margin-top: 0;
-  padding: 7px 34px 7px 9px;
+  min-height: 62px;
+  margin-top: 0 !important;
+  padding: 6px 34px 6px 9px;
   border-radius: 4px;
   font-size: 12px;
   line-height: 1.45;
@@ -1840,13 +2176,13 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .modal-backdrop .managed-host-modal .managed-host-choice {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 28px;
+  min-height: 26px;
   margin: 0 !important;
   color: var(--jb-muted);
   font-size: 12px;
@@ -1859,24 +2195,24 @@
   text-align: left;
 }
 .modal-backdrop .managed-host-modal .ssh-segmented button {
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 11px !important;
+  height: 27px !important;
+  min-height: 27px !important;
+  padding: 0 10px !important;
   font-size: 11.5px;
 }
 .ide-theme .managed-host-modal .modal-actions,
 .modal-backdrop .managed-host-modal .modal-actions {
-  min-height: 48px;
+  min-height: 44px;
   box-sizing: border-box;
   margin-top: 0;
-  padding: 9px 14px;
+  padding: 8px 14px;
   border-top-color: var(--jb-border) !important;
   background: var(--jb-surface-2) !important;
 }
 .ide-theme .managed-host-modal .modal-actions button,
 .modal-backdrop .managed-host-modal .modal-actions button {
-  height: 32px;
-  min-height: 32px;
+  height: 31px;
+  min-height: 31px;
   padding: 0 12px;
   border-radius: 4px;
   font-size: 12px;
@@ -1892,7 +2228,10 @@
   .modal-backdrop .managed-host-modal .modal-head { padding: 10px 12px !important; }
   .modal-backdrop .managed-host-modal .modal-body { padding: 10px 12px; }
   .modal-backdrop .managed-host-modal .managed-host-top-bar { flex-wrap: wrap; }
-  .modal-backdrop .managed-host-modal .managed-host-endpoint-grid { grid-template-columns: minmax(0, 1fr); }
+  .modal-backdrop .managed-host-modal .managed-host-name-row,
+  .modal-backdrop .managed-host-modal .managed-host-endpoint-grid,
+  .modal-backdrop .managed-host-modal .managed-host-key-file-grid,
+  .modal-backdrop .managed-host-modal .managed-host-meta-grid { grid-template-columns: minmax(0, 1fr); }
   .ide-theme .managed-host-modal .modal-actions,
   .modal-backdrop .managed-host-modal .modal-actions { padding: 9px 12px; }
 }
@@ -4625,10 +4964,11 @@ body.theme-light .ide-theme .panel-disk-volume i b.is-critical{background:#e5484
 /* Restore the dark terminal chrome while keeping the compact tab geometry. */
 .ide-theme .terminal-session-header{height:32px;min-height:32px;align-items:stretch;background:var(--jb-surface-2);border-bottom:1px solid var(--jb-border)}
 .ide-theme .terminal-session-header .terminal-tabs{height:32px;min-height:32px;align-items:stretch;background:var(--jb-surface-2);border-bottom:0}
-.ide-theme .terminal-session-header .terminal-tab{height:32px;min-height:32px;max-width:250px;background:var(--jb-surface-2)!important;color:var(--jb-text)!important;border-right:1px solid var(--jb-border)!important}
+.ide-theme .terminal-session-header .terminal-tab{height:32px;min-height:32px;max-width:280px;background:var(--jb-surface-2)!important;color:var(--jb-text)!important;border-right:1px solid var(--jb-border)!important}
 .ide-theme .terminal-session-header .terminal-tab.active{background:var(--jb-surface-3)!important;box-shadow:none!important}
 .ide-theme .terminal-session-header .terminal-tab-select{height:32px;align-self:stretch;color:var(--jb-text)!important;font-size:12px}
 .ide-theme .terminal-session-header .terminal-tab-select span{color:var(--jb-text)!important}
+.ide-theme .terminal-session-header .terminal-tab-auth{font-style:normal;color:var(--jb-muted);font-size:11px}
 .ide-theme .terminal-session-header .terminal-tab-close,.ide-theme .terminal-session-header .terminal-tab-detach{width:22px;height:26px;align-self:center;border-radius:2px}
 .ide-theme .terminal-session-header .terminal-tab-close{color:#e24646}
 .ide-theme .terminal-session-header .terminal-tab-close:hover{background:#f9dddd!important;color:#b42323}

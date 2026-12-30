@@ -5,10 +5,18 @@ use crate::{SavedRdpConnection, SavedSshConnection};
 #[tauri::command]
 pub(crate) fn reveal_managed_host_credential(id: i64, kind: String) -> PlatformResult<String> {
     if id <= 0 { return Err("无效的主机标识".into()); }
-    if kind != "private_key" && kind != "key_passphrase" { return Err("不支持的凭据类型".into()); }
-    let (_, private_key, passphrase) = managed_host_repository::existing_secrets(&open_db()?, id)
+    if !matches!(kind.as_str(), "private_key" | "key_passphrase" | "private_key_file_path" | "private_key_file_passphrase") {
+        return Err("不支持的凭据类型".into());
+    }
+    let existing = managed_host_repository::existing_all_secrets(&open_db()?, id)
         .map_err(|_| "读取主机凭据失败")?.ok_or("主机不存在")?;
-    let ciphertext = if kind == "private_key" { private_key } else { passphrase };
+    let ciphertext = match kind.as_str() {
+        "private_key" => existing.private_key_ciphertext,
+        "key_passphrase" => existing.key_passphrase_ciphertext,
+        "private_key_file_path" => existing.private_key_file_path_ciphertext,
+        "private_key_file_passphrase" => existing.private_key_file_passphrase_ciphertext,
+        _ => None,
+    };
     let Some(ciphertext) = ciphertext.filter(|value| !value.is_empty()) else { return Ok(String::new()); };
     decrypt_secret(&ciphertext).map_err(|_| "解密主机凭据失败".into())
 }
