@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Edit3,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -109,6 +112,7 @@ export function DevToolboxPepperArgon2Section({
 
   const [errorText, setErrorText] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [securityGuideOpen, setSecurityGuideOpen] = useState(false);
 
   useEffect(() => {
     if (rules.length === 0) {
@@ -506,6 +510,56 @@ export function DevToolboxPepperArgon2Section({
             )}
           </div>
         </div>
+      </div>
+
+      <div className={`dev-toolbox-security-guide${securityGuideOpen ? " is-open" : ""}`}>
+        <button
+          type="button"
+          className="dev-toolbox-security-guide-toggle"
+          aria-expanded={securityGuideOpen}
+          onClick={() => setSecurityGuideOpen((open) => !open)}
+        >
+          <span className="dev-toolbox-security-guide-title">
+            <ShieldAlert size={14} aria-hidden="true" />
+            <span>安全说明：Pepper 泄露风险评估与防护建议</span>
+          </span>
+          <span className="dev-toolbox-security-guide-action">
+            <span>{securityGuideOpen ? "收起" : "展开查看"}</span>
+            {securityGuideOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+          </span>
+        </button>
+
+        {securityGuideOpen ? (
+          <div className="dev-toolbox-security-guide-body">
+            <p className="dev-toolbox-security-guide-lead">
+              Pepper 泄露不会直接把密码变成明文，而是让整套方案<strong>退化为「普通 Argon2id + 随机盐」的防护级别</strong>。实际风险取决于数据库是否同时泄露以及密码/卡密强度：
+            </p>
+            <div className="dev-toolbox-security-guide-grid">
+              <div className="dev-toolbox-security-guide-card">
+                <strong>1. 仅 Pepper 泄露，数据库未泄露（风险较低）</strong>
+                <ul>
+                  <li>攻击者没有数据库里的 <code>$pwdHash</code> 和卡号，单靠 Pepper 算不出任何密码，也无法直接核销或登录。</li>
+                  <li>但额外防线已失效，一旦后续数据库泄露将失去保护，发现后应尽快轮换 Pepper。</li>
+                </ul>
+              </div>
+              <div className="dev-toolbox-security-guide-card">
+                <strong>2. Pepper 与数据库同时泄露（取决于密码强度）</strong>
+                <ul>
+                  <li><strong>强随机卡密（10～16 位字母+数字）</strong>：风险依然可控，Argon2id 内存硬限制 + 每条独立随机盐兜底，离线爆破成本极高。</li>
+                  <li><strong>弱密码 / 6 位纯数字卡密（仅 100 万种组合）</strong>：<strong>风险高</strong>，攻击者可离线构造 <code>$mixed</code>，单机数分钟至数小时即可穷举单条记录。</li>
+                </ul>
+              </div>
+            </div>
+            <div className="dev-toolbox-security-guide-tips">
+              <strong>工程防护建议：</strong>
+              <ul>
+                <li><strong>物理隔离存放</strong>：Pepper 存环境变量或独立密钥配置，不要提交到 Git，也不要与数据库备份打包在一起。</li>
+                <li><strong>多版本轮换</strong>：配置保留 <code>v1</code> / <code>v2</code>，数据表增加 <code>pepper_ver</code> 字段；旧版泄露时新数据切新版，旧记录按版本号校验并按需升级。</li>
+                <li><strong>提高卡密熵值</strong>：礼品卡/兑换码尽量用 8～12 位以上随机字母+数字，避免 6 位纯数字；数据库只存 <code>$pwdHash</code>（已内置随机盐与参数），<code>$mixed</code> 仅用于联调排错，无需入库。</li>
+              </ul>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {ruleModalOpen ? (

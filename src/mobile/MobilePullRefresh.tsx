@@ -111,11 +111,10 @@ export function MobilePullRefresh({ containerRef, actionRef, scopeKey, disabled,
       move(maxDistance * (1 - Math.exp(-Math.max(0, y - 8) / 150)));
       updatePhase(distance >= triggerDistance ? "ready" : "pulling");
     };
-    const end = () => {
-      if (!tracking) return;
+    let mouseTracking: { x: number; y: number; locked: boolean } | null = null;
+    const triggerRefresh = () => {
       const action = actionRef.current;
-      const refresh = tracking.locked && distance >= triggerDistance && action;
-      tracking = null;
+      const refresh = distance >= triggerDistance && action;
       if (!refresh) { if (distance > 0) settle(); return; }
       updatePhase("refreshing");
       move(restingDistance);
@@ -130,7 +129,53 @@ export function MobilePullRefresh({ containerRef, actionRef, scopeKey, disabled,
         finishTimer = window.setTimeout(settle, Math.max(0, 420 - (performance.now() - started)));
       });
     };
-    const cancel = () => { if (tracking) settle(); };
+    const end = () => {
+      if (!tracking) return;
+      const wasLocked = tracking.locked;
+      tracking = null;
+      if (!wasLocked) { if (distance > 0) settle(); return; }
+      triggerRefresh();
+    };
+    const cancel = () => {
+      if (tracking || mouseTracking) {
+        mouseTracking = null;
+        settle();
+      }
+    };
+    const mouseInteractiveTarget = (target: EventTarget | null) => {
+      const element = target instanceof Element ? target : null;
+      return Boolean(element?.closest("button, a, input, textarea, select, summary, label, [role='button'], .list-sort-handle, [data-no-pull-refresh]"));
+    };
+    const mouseStart = (event: MouseEvent) => {
+      if (event.button !== 0 || tracking || mouseTracking) return;
+      if (disabledRef.current || container.closest("[inert]") || currentPhase !== "idle" || container.scrollTop > 1 || !actionRef.current || mouseInteractiveTarget(event.target) || nestedScrollTarget(event.target)) return;
+      mouseTracking = { x: event.clientX, y: event.clientY, locked: false };
+    };
+    const mouseDrag = (event: MouseEvent) => {
+      if (!mouseTracking) return;
+      if ((event.buttons & 1) === 0 || container.scrollTop > 1 || container.closest("[inert]")) {
+        mouseTracking = null;
+        if (distance > 0) settle();
+        return;
+      }
+      const x = event.clientX - mouseTracking.x;
+      const y = event.clientY - mouseTracking.y;
+      if (!mouseTracking.locked) {
+        if (Math.max(Math.abs(x), Math.abs(y)) < 10) return;
+        if (y <= 0 || Math.abs(x) * 1.3 > y) { mouseTracking = null; return; }
+        mouseTracking.locked = true;
+      }
+      event.preventDefault();
+      move(maxDistance * (1 - Math.exp(-Math.max(0, y - 10) / 150)));
+      updatePhase(distance >= triggerDistance ? "ready" : "pulling");
+    };
+    const mouseEnd = () => {
+      if (!mouseTracking) return;
+      const wasLocked = mouseTracking.locked;
+      mouseTracking = null;
+      if (!wasLocked) { if (distance > 0) settle(); return; }
+      triggerRefresh();
+    };
     setPhase("idle");
     surface.dataset.pullPhase = indicator.dataset.pullPhase = "idle";
     move(0);
@@ -138,6 +183,9 @@ export function MobilePullRefresh({ containerRef, actionRef, scopeKey, disabled,
     container.addEventListener("touchmove", drag, { passive: false });
     container.addEventListener("touchend", end, { passive: true });
     container.addEventListener("touchcancel", cancel, { passive: true });
+    container.addEventListener("mousedown", mouseStart);
+    window.addEventListener("mousemove", mouseDrag, { passive: false });
+    window.addEventListener("mouseup", mouseEnd);
     return () => {
       alive = false;
       cancelAnimationFrame(frame);
@@ -147,6 +195,9 @@ export function MobilePullRefresh({ containerRef, actionRef, scopeKey, disabled,
       container.removeEventListener("touchmove", drag);
       container.removeEventListener("touchend", end);
       container.removeEventListener("touchcancel", cancel);
+      container.removeEventListener("mousedown", mouseStart);
+      window.removeEventListener("mousemove", mouseDrag);
+      window.removeEventListener("mouseup", mouseEnd);
       resetInteractionRef.current = () => {};
       surface.dataset.pullPhase = indicator.dataset.pullPhase = "idle";
       surface.style.removeProperty("--pull-distance");

@@ -1659,6 +1659,10 @@
 .ide-theme .ssh-file-editor-actions .primary { border-color: var(--jb-accent) !important; background: var(--jb-accent) !important; color: var(--jb-text) !important; }
 
 /* Managed-server form: keep a compact, scroll-safe modal with visible actions. */
+.modal-backdrop:has(> .managed-host-modal) {
+  align-items: start;
+  padding-top: clamp(16px, 5vh, 48px);
+}
 .ide-theme .managed-host-modal,
 .modal-backdrop .managed-host-modal {
   box-sizing: border-box;
@@ -1704,6 +1708,7 @@
 }
 .modal-backdrop .managed-host-modal .modal-body {
   padding: 10px 14px 12px;
+  scrollbar-gutter: stable;
 }
 .modal-backdrop .managed-host-modal .managed-host-auth-summary-bar {
   display: flex;
@@ -4940,9 +4945,10 @@ body.theme-light .ide-theme .panel-disk-volume i b.is-critical{background:#e5484
 .ide-theme .terminal-workbench .ssh-monitor-bar{background:var(--jb-border-strong)}
 .ide-theme .terminal-workbench .ssh-monitor-inline-bar span{color:var(--jb-muted)}
 .ide-theme .terminal-workbench .ssh-disk-io-row span:nth-child(2){border-left-color:var(--jb-border)}
-/* Cancel this theme's actual page padding without sliding beneath the title bar. */
-@media(min-width:901px){
-  .ide-theme:not(.detached-terminal-window) .managed-servers-page{margin:-20px -32px -36px;height:calc(100vh - var(--ide-topbar-height, 32px) - var(--workspace-tabs-height, 36px));min-height:calc(100vh - var(--ide-topbar-height, 32px) - var(--workspace-tabs-height, 36px))}
+/* Lock the terminal page to the viewport so the outer body never scrolls away the session header. */
+@media(min-width:651px){
+  .ide-theme:not(.detached-terminal-window) .workspace-main-body:has(.managed-servers-page){display:flex;flex-direction:column;padding:0;overflow:hidden}
+  .ide-theme:not(.detached-terminal-window) .managed-servers-page{flex:1 1 auto;margin:0;height:100%;min-height:0;overflow:hidden}
 }
 .ide-theme.detached-terminal-window .terminal-session-header{display:none}
 /* The detached page occupies the space below its native title bar. */
@@ -4962,13 +4968,19 @@ body.theme-light .ide-theme .panel-disk-volume i b.is-critical{background:#e5484
 .ide-theme .terminal-session-header>.ssh-terminal-theme>.ssh-terminal-command:hover:not(:disabled){background:transparent!important;color:var(--jb-text)!important}
 .ide-theme .terminal-session-header>.ssh-terminal-theme .ssh-terminal-theme-menu{top:32px;right:0;left:auto}
 /* Restore the dark terminal chrome while keeping the compact tab geometry. */
-.ide-theme .terminal-session-header{height:32px;min-height:32px;align-items:stretch;background:var(--jb-surface-2);border-bottom:1px solid var(--jb-border)}
-.ide-theme .terminal-session-header .terminal-tabs{height:32px;min-height:32px;align-items:stretch;background:var(--jb-surface-2);border-bottom:0}
-.ide-theme .terminal-session-header .terminal-tab{height:32px;min-height:32px;max-width:280px;background:var(--jb-surface-2)!important;color:var(--jb-text)!important;border-right:1px solid var(--jb-border)!important}
-.ide-theme .terminal-session-header .terminal-tab.active{background:var(--jb-surface-3)!important;box-shadow:none!important}
-.ide-theme .terminal-session-header .terminal-tab-select{height:32px;align-self:stretch;color:var(--jb-text)!important;font-size:12px}
-.ide-theme .terminal-session-header .terminal-tab-select span{color:var(--jb-text)!important}
-.ide-theme .terminal-session-header .terminal-tab-auth{font-style:normal;color:var(--jb-muted);font-size:11px}
+.ide-theme .terminal-session-header{height:36px;min-height:36px;align-items:stretch;background:var(--jb-surface-2);border-bottom:1px solid var(--jb-border)}
+.ide-theme .terminal-session-header .terminal-tabs{height:100%;min-height:36px;align-items:stretch;background:var(--jb-surface-2);border-bottom:0}
+.ide-theme .terminal-session-header .terminal-tab{position:relative;height:100%;min-height:36px;max-width:280px;background:var(--jb-surface-2)!important;color:var(--jb-muted)!important;border-right:1px solid var(--jb-border)!important;transition:background-color 120ms ease,color 120ms ease}
+.ide-theme .terminal-session-header .terminal-tab:hover:not(.active){background:var(--jb-surface-3)!important}
+.ide-theme .terminal-session-header .terminal-tab.active{z-index:1;background:var(--jb-accent-soft)!important;color:var(--jb-accent-strong)!important;box-shadow:inset 0 -2.5px 0 var(--jb-accent),inset 0 1px 0 color-mix(in srgb,var(--jb-accent) 28%,transparent)!important}
+.ide-theme .terminal-session-header .terminal-tab-select{height:100%;align-self:stretch;color:var(--jb-muted)!important;font-size:12px;font-weight:400}
+.ide-theme .terminal-session-header .terminal-tab-select:hover{background:transparent!important;color:var(--jb-text)!important}
+.ide-theme .terminal-session-header .terminal-tab-select span{color:inherit!important}
+.ide-theme .terminal-session-header .terminal-tab:not(.active) .terminal-tab-select i{opacity:.55}
+.ide-theme .terminal-session-header .terminal-tab.active .terminal-tab-select{color:var(--jb-accent-strong)!important;font-weight:600}
+.ide-theme .terminal-session-header .terminal-tab.active .terminal-tab-select:hover{background:transparent!important;color:var(--jb-accent-strong)!important}
+.ide-theme .terminal-session-header .terminal-tab-auth{font-style:normal;color:var(--jb-subtle);font-size:11px;font-weight:400}
+.ide-theme .terminal-session-header .terminal-tab.active .terminal-tab-auth{color:color-mix(in srgb,var(--jb-accent-strong) 78%,var(--jb-muted));font-weight:500}
 .ide-theme .terminal-session-header .terminal-tab-close,.ide-theme .terminal-session-header .terminal-tab-detach{width:22px;height:26px;align-self:center;border-radius:2px}
 .ide-theme .terminal-session-header .terminal-tab-close{color:#e24646}
 .ide-theme .terminal-session-header .terminal-tab-close:hover{background:#f9dddd!important;color:#b42323}

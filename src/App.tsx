@@ -55,6 +55,7 @@ import "./features/overview/desktop-overview.css";
 import { assetExpiryTimestamp, assetExpiryTone, assetSearchFilters, withinAssetExpiry } from "./features/assets/aiSearch";
 import { SecretField } from "./shared/SecretField";
 import { SshPreflightDialog } from "./features/servers/SshPreflightDialog";
+import { TerminalFontSizeControl } from "./features/servers/TerminalFontSizeControl";
 import {
   clampTerminalFontSize,
   highlightTerminalMatch,
@@ -64,7 +65,6 @@ import {
   saveTerminalCommandBarOpen,
   saveTerminalFontSize,
   searchTerminalBuffer,
-  TERMINAL_DEFAULT_FONT_SIZE,
   type TerminalSearchMatch,
 } from "./features/servers/terminalEnhancements";
 import { PaginationBar, PAGE_SIZE_OPTIONS, normalizePageSize } from "./shared/PaginationBar";
@@ -1130,7 +1130,12 @@ function App() {
   const [sshCommandBarOpen, setSshCommandBarOpen] = useState<boolean>(readTerminalCommandBarOpen);
   const sshCommandHistoryRef = useRef<string[]>([]);
   const sshCommandHistoryIndexRef = useRef(-1);
-  const [terminalFontSize, setTerminalFontSize] = useState<number>(readTerminalFontSize);
+  const terminalFontSizeRef = useRef<number>(readTerminalFontSize());
+  const terminalFontSizeSyncRef = useRef<((size: number) => void) | null>(null);
+  const terminalFontRafRef = useRef<number | null>(null);
+  const terminalFontResizeTimerRef = useRef<number | null>(null);
+  const sshSessionIdRef = useRef<string | null>(null);
+  sshSessionIdRef.current = sshSessionId;
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);
   const [terminalSearchQuery, setTerminalSearchQuery] = useState("");
   const [terminalSearchCase, setTerminalSearchCase] = useState(false);
@@ -1535,6 +1540,9 @@ function App() {
       if (cached.terminal.options.theme?.background !== terminalThemes[terminalThemeName].background) {
         cached.terminal.options.theme = terminalThemes[terminalThemeName];
       }
+      if (cached.terminal.options.fontSize !== terminalFontSizeRef.current) {
+        cached.terminal.options.fontSize = terminalFontSizeRef.current;
+      }
       sshTerminalRef.current = cached.terminal;
       const syncSize = () => {
         if (disposed) return;
@@ -1577,7 +1585,7 @@ function App() {
       const terminal = new xterm.Terminal({
         cursorBlink: true, cursorStyle: "block",
         fontFamily: '"Cascadia Mono", Consolas, "Courier New", monospace',
-        fontSize: terminalFontSize, lineHeight: 1.25, scrollback: 10_000,
+        fontSize: terminalFontSizeRef.current, lineHeight: 1.25, scrollback: 10_000,
         theme: terminalThemes[terminalThemeName],
       });
       const fitAddon = new addon.FitAddon();
@@ -1667,6 +1675,8 @@ function App() {
   }, [terminalTabs, sshSessionId]);
 
   useEffect(() => () => {
+    if (terminalFontRafRef.current != null) window.cancelAnimationFrame(terminalFontRafRef.current);
+    if (terminalFontResizeTimerRef.current != null) window.clearTimeout(terminalFontResizeTimerRef.current);
     for (const cached of sshTerminalCacheRef.current.values()) {
       cached.disposeInput();
       cached.disposeLinks();
@@ -1683,14 +1693,6 @@ function App() {
       cached.terminal.refresh(0, Math.max(0, cached.terminal.rows - 1));
     }
   }, [terminalThemeName]);
-
-  useEffect(() => {
-    saveTerminalFontSize(terminalFontSize);
-    for (const cached of sshTerminalCacheRef.current.values()) {
-      cached.terminal.options.fontSize = terminalFontSize;
-      cached.fit();
-    }
-  }, [terminalFontSize]);
 
   useEffect(() => {
     saveTerminalCommandBarOpen(sshCommandBarOpen);
@@ -1752,9 +1754,41 @@ function App() {
     highlightTerminalMatch(terminal, terminalSearchMatches[nextIdx]);
   }
 
-  function adjustTerminalFontSize(delta: number) {
-    setTerminalFontSize((current) => clampTerminalFontSize(current + delta));
-  }
+  const registerTerminalFontSync = useCallback((fn: ((size: number) => void) | null) => {
+    terminalFontSizeSyncRef.current = fn;
+  }, []);
+
+  const applyTerminalFontSize = useCallback((nextSize: number) => {
+    const clamped = clampTerminalFontSize(nextSize);
+    terminalFontSizeRef.current = clamped;
+    terminalFontSizeSyncRef.current?.(clamped);
+    saveTerminalFontSize(clamped);
+    const activeId = sshSessionIdRef.current;
+    if (!activeId) return;
+    if (terminalFontRafRef.current != null) window.cancelAnimationFrame(terminalFontRafRef.current);
+    terminalFontRafRef.current = window.requestAnimationFrame(() => {
+      terminalFontRafRef.current = null;
+      const cached = sshTerminalCacheRef.current.get(activeId);
+      if (!cached) return;
+      if (cached.terminal.options.fontSize !== clamped) {
+        cached.terminal.options.fontSize = clamped;
+      }
+      cached.fit();
+      if (terminalTabsRef.current.find((tab) => tab.sessionId === activeId)?.disconnected) return;
+      if (terminalFontResizeTimerRef.current != null) window.clearTimeout(terminalFontResizeTimerRef.current);
+      terminalFontResizeTimerRef.current = window.setTimeout(() => {
+        terminalFontResizeTimerRef.current = null;
+        const latest = sshTerminalCacheRef.current.get(activeId);
+        if (!latest || !latest.terminal.cols || !latest.terminal.rows) return;
+        if (terminalTabsRef.current.find((tab) => tab.sessionId === activeId)?.disconnected) return;
+        void remoteClient.resizeSsh(activeId, latest.terminal.cols, latest.terminal.rows).catch(() => {});
+      }, 120);
+    });
+  }, []);
+
+  const adjustTerminalFontSize = useCallback((delta: number) => {
+    applyTerminalFontSize(terminalFontSizeRef.current + delta);
+  }, [applyTerminalFontSize]);
 
   function clearActiveTerminal() {
     sshTerminalRef.current?.clear();
@@ -7810,11 +7844,12 @@ function App() {
                   <div className="ssh-terminal-quick-tools" aria-label="终端快捷操作">
                     <button type="button" className={`ssh-terminal-command${terminalSearchOpen ? " is-active" : ""}`} title="终端内搜索 (Ctrl+Shift+F)" aria-label="终端内搜索" onClick={() => terminalSearchOpen ? closeTerminalSearch() : openTerminalSearch()}><Search size={14} /></button>
                     <button type="button" className="ssh-terminal-command" title="清空当前屏幕" aria-label="清空屏幕" onClick={clearActiveTerminal}><Trash2 size={14} /></button>
-                    <span className="ssh-terminal-font-controls" title="调整终端字号（也可按住 Ctrl + 滚轮缩放）">
-                      <button type="button" className="ssh-terminal-font-btn" aria-label="缩小终端字号" onClick={() => adjustTerminalFontSize(-1)}><Minus size={11} /></button>
-                      <button type="button" className="ssh-terminal-font-value" title="重置为默认字号 (14px)" onClick={() => setTerminalFontSize(TERMINAL_DEFAULT_FONT_SIZE)}>{terminalFontSize}</button>
-                      <button type="button" className="ssh-terminal-font-btn" aria-label="放大终端字号" onClick={() => adjustTerminalFontSize(1)}><Plus size={11} /></button>
-                    </span>
+                    <TerminalFontSizeControl
+                      initialSize={terminalFontSizeRef.current}
+                      onRegisterSync={registerTerminalFontSync}
+                      onChangeSize={applyTerminalFontSize}
+                      onStepSize={adjustTerminalFontSize}
+                    />
                     <button type="button" className={`ssh-terminal-command${sshCommandBarOpen ? " is-active" : ""}`} title={sshCommandBarOpen ? "收起底部命令栏" : "展开底部命令栏"} aria-label={sshCommandBarOpen ? "收起底部命令栏" : "展开底部命令栏"} aria-pressed={sshCommandBarOpen} onClick={() => setSshCommandBarOpen((open) => !open)}><CornerDownLeft size={14} /></button>
                   </div>
                 )}
@@ -8710,7 +8745,7 @@ ${entry.isDir ? "文件夹" : sshFileSize(entry.size)} · ${entry.mode}/${entry.
                 </div>
                 {!aboutStarDismissed && (
                   <div className="about-card-star" role="note">
-                    <Star size={16} aria-hidden="true" />
+                    <Star size={18} className="about-star-icon" fill="currentColor" aria-hidden="true" />
                     <p>{t("如果 云枢工具箱 帮到了你，请在 GitHub 点个 Star，这对我们意义重大")}</p>
                     <a className="secondary" href="https://github.com/wlphp/cloudhub-tools" target="_blank" rel="noreferrer" onClick={(e) => { if (runningInTauri) { e.preventDefault(); openExternalLink("https://github.com/wlphp/cloudhub-tools"); } }}><Star size={13} aria-hidden="true" />{t("去点 Star")}</a>
                     <button type="button" className="about-star-close" aria-label="关闭 Star 提示" onClick={() => { setAboutStarDismissed(true); try { localStorage.setItem(cloudHubAboutStarDismissedStorageKey, "1"); } catch { /* 存储不可用时仅本次会话隐藏 */ } }}><X size={15} /></button>

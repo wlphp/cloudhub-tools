@@ -1,10 +1,32 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { invokeOrWeb, jsonRequest, nativeOnly } from "./base";
 
-export type DevToolboxAesAlgorithm = "aes-128-cbc" | "aes-192-cbc" | "aes-256-cbc";
+export type DevToolboxAesAlgorithm =
+  | "aes-128-gcm"
+  | "aes-256-gcm"
+  | "aes-128-cbc"
+  | "aes-192-cbc"
+  | "aes-256-cbc"
+  | "aes-128-ctr"
+  | "aes-256-ctr"
+  | "aes-128-ecb"
+  | "aes-192-ecb"
+  | "aes-256-ecb";
 export type DevToolboxKeyEncoding = "hex" | "utf8";
 export type DevToolboxOutputFormat = "hex_upper" | "hex_lower" | "base64";
-export type DevToolboxHashAlgorithm = "md5" | "sha1" | "sha256" | "sha512" | "hmac-sha256";
+export type DevToolboxHashAlgorithm =
+  | "md5"
+  | "sha1"
+  | "sha224"
+  | "sha256"
+  | "sha384"
+  | "sha512"
+  | "sha512-256"
+  | "hmac-md5"
+  | "hmac-sha1"
+  | "hmac-sha256"
+  | "hmac-sha384"
+  | "hmac-sha512";
 export type DevToolboxSaltMode = "none" | "suffix" | "prefix" | "double_suffix";
 
 export interface DevToolboxAesKeySummary {
@@ -137,18 +159,25 @@ export function computeDevToolboxHash(payload: {
   );
 }
 
-export type DevToolboxRsaKeyBits = 1024 | 2048 | 3072 | 4096;
-export type DevToolboxRsaEncryptionPadding = "pkcs1v15" | "oaep-sha1" | "oaep-sha256";
+export type DevToolboxAsymmetricKeyAlgorithm = "rsa" | "ecdsa-p256" | "ecdsa-p384" | "ed25519";
+export type DevToolboxRsaKeyBits = 255 | 256 | 384 | 1024 | 2048 | 3072 | 4096;
+export type DevToolboxRsaEncryptionPadding = "none" | "pkcs1v15" | "oaep-sha1" | "oaep-sha256";
 export type DevToolboxRsaSignatureScheme =
   | "pkcs1v15-sha256"
   | "pkcs1v15-sha1"
   | "pkcs1v15-sha512"
-  | "pss-sha256";
+  | "pss-sha256"
+  | "ecdsa-sha256-asn1"
+  | "ecdsa-sha256-p1363"
+  | "ecdsa-sha384-asn1"
+  | "ecdsa-sha384-p1363"
+  | "ed25519";
 export type DevToolboxRsaOutputFormat = "base64" | "hex_upper" | "hex_lower";
 
 export interface DevToolboxRsaKeySummary {
   id: number;
   remark: string;
+  keyAlgorithm: DevToolboxAsymmetricKeyAlgorithm;
   keyBits: DevToolboxRsaKeyBits;
   encryptionPadding: DevToolboxRsaEncryptionPadding;
   signatureScheme: DevToolboxRsaSignatureScheme;
@@ -169,6 +198,7 @@ export interface DevToolboxRsaKeySecret {
 export interface DevToolboxRsaKeyInput {
   id?: number;
   remark: string;
+  keyAlgorithm?: DevToolboxAsymmetricKeyAlgorithm;
   keyBits: DevToolboxRsaKeyBits;
   encryptionPadding: DevToolboxRsaEncryptionPadding;
   signatureScheme: DevToolboxRsaSignatureScheme;
@@ -192,6 +222,7 @@ export interface DevToolboxRsaVerifyResult {
 export interface DevToolboxRsaKeyFilesResult {
   publicKeyPem: string | null;
   privateKeyPem: string | null;
+  keyAlgorithm?: DevToolboxAsymmetricKeyAlgorithm | null;
   keyBits: DevToolboxRsaKeyBits | null;
   publicFile: string | null;
   privateFile: string | null;
@@ -218,11 +249,14 @@ export function revealDevToolboxRsaKey(id: number) {
   );
 }
 
-export function generateDevToolboxRsaKeypair(keyBits: DevToolboxRsaKeyBits) {
+export function generateDevToolboxRsaKeypair(
+  keyBits: DevToolboxRsaKeyBits,
+  keyAlgorithm: DevToolboxAsymmetricKeyAlgorithm = "rsa",
+) {
   return invokeOrWeb<DevToolboxRsaKeypairResult>(
     "dev_toolbox_rsa_generate_keypair",
-    { keyBits },
-    { path: "/api/dev-toolbox-rsa-keys/generate", init: jsonRequest("POST", { keyBits }) },
+    { keyBits, keyAlgorithm },
+    { path: "/api/dev-toolbox-rsa-keys/generate", init: jsonRequest("POST", { keyBits, keyAlgorithm }) },
   );
 }
 

@@ -3,9 +3,10 @@ import type { ILink, Terminal } from "@xterm/xterm";
 const TERMINAL_FONT_SIZE_KEY = "cloudhub.terminal.fontSize";
 const TERMINAL_COMMAND_BAR_KEY = "cloudhub.terminal.commandBarOpen";
 
-export const TERMINAL_MIN_FONT_SIZE = 10;
+export const TERMINAL_MIN_FONT_SIZE = 8;
 export const TERMINAL_MAX_FONT_SIZE = 24;
-export const TERMINAL_DEFAULT_FONT_SIZE = 14;
+export const TERMINAL_DEFAULT_FONT_SIZE = 10;
+export const TERMINAL_FONT_SIZE_PRESETS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24] as const;
 
 export function clampTerminalFontSize(size: number): number {
   if (!Number.isFinite(size)) return TERMINAL_DEFAULT_FONT_SIZE;

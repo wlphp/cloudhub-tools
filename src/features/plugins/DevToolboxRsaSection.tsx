@@ -37,6 +37,7 @@ import {
   setDefaultDevToolboxRsaKey,
   transformDevToolboxRsa,
   verifyDevToolboxRsa,
+  type DevToolboxAsymmetricKeyAlgorithm,
   type DevToolboxRsaEncryptionPadding,
   type DevToolboxRsaKeyBits,
   type DevToolboxRsaKeyFilesResult,
@@ -52,6 +53,7 @@ const LAST_RSA_RULE_STORAGE_KEY = "cloudhub.dev-toolbox.last-rsa-rule-id";
 const RSA_HISTORY_STORAGE_KEY = "cloudhub.dev-toolbox.rsa-history";
 const MAX_RSA_HISTORY = 50;
 
+const VALID_KEY_ALGORITHMS: DevToolboxAsymmetricKeyAlgorithm[] = ["rsa", "ecdsa-p256", "ecdsa-p384", "ed25519"];
 const VALID_RSA_BITS: DevToolboxRsaKeyBits[] = [1024, 2048, 3072, 4096];
 const VALID_RSA_PADDINGS: DevToolboxRsaEncryptionPadding[] = ["pkcs1v15", "oaep-sha1", "oaep-sha256"];
 const VALID_RSA_SCHEMES: DevToolboxRsaSignatureScheme[] = [
@@ -60,7 +62,69 @@ const VALID_RSA_SCHEMES: DevToolboxRsaSignatureScheme[] = [
   "pkcs1v15-sha512",
   "pss-sha256",
 ];
+const VALID_ECDSA_P256_SCHEMES: DevToolboxRsaSignatureScheme[] = ["ecdsa-sha256-asn1", "ecdsa-sha256-p1363"];
+const VALID_ECDSA_P384_SCHEMES: DevToolboxRsaSignatureScheme[] = ["ecdsa-sha384-asn1", "ecdsa-sha384-p1363"];
+const VALID_ED25519_SCHEMES: DevToolboxRsaSignatureScheme[] = ["ed25519"];
 const VALID_RSA_FORMATS: DevToolboxRsaOutputFormat[] = ["base64", "hex_upper", "hex_lower"];
+
+function normalizeKeyAlgorithm(value?: string | null): DevToolboxAsymmetricKeyAlgorithm {
+  const normalized = (value ?? "rsa").trim().toLowerCase();
+  if (VALID_KEY_ALGORITHMS.includes(normalized as DevToolboxAsymmetricKeyAlgorithm)) {
+    return normalized as DevToolboxAsymmetricKeyAlgorithm;
+  }
+  return "rsa";
+}
+
+function defaultBitsForAlgorithm(alg: DevToolboxAsymmetricKeyAlgorithm): DevToolboxRsaKeyBits {
+  switch (alg) {
+    case "ecdsa-p256":
+      return 256;
+    case "ecdsa-p384":
+      return 384;
+    case "ed25519":
+      return 255;
+    case "rsa":
+    default:
+      return 2048;
+  }
+}
+
+function defaultPaddingForAlgorithm(alg: DevToolboxAsymmetricKeyAlgorithm): DevToolboxRsaEncryptionPadding {
+  return alg === "rsa" ? "pkcs1v15" : "none";
+}
+
+function validSchemesForAlgorithm(alg: DevToolboxAsymmetricKeyAlgorithm): DevToolboxRsaSignatureScheme[] {
+  switch (alg) {
+    case "ecdsa-p256":
+      return VALID_ECDSA_P256_SCHEMES;
+    case "ecdsa-p384":
+      return VALID_ECDSA_P384_SCHEMES;
+    case "ed25519":
+      return VALID_ED25519_SCHEMES;
+    case "rsa":
+    default:
+      return VALID_RSA_SCHEMES;
+  }
+}
+
+function defaultSchemeForAlgorithm(alg: DevToolboxAsymmetricKeyAlgorithm): DevToolboxRsaSignatureScheme {
+  return validSchemesForAlgorithm(alg)[0];
+}
+
+function formatAlgorithmLabel(alg: DevToolboxAsymmetricKeyAlgorithm): string {
+  switch (alg) {
+    case "ecdsa-p256":
+      return "ECDSA P-256";
+    case "ecdsa-p384":
+      return "ECDSA P-384";
+    case "ed25519":
+      return "Ed25519";
+    case "rsa":
+    default:
+      return "RSA";
+  }
+}
+
 
 interface RsaHistoryEntry {
   id: string;
@@ -74,6 +138,7 @@ interface RsaHistoryEntry {
 
 interface PlainRsaRuleRecord {
   remark: string;
+  keyAlgorithm?: DevToolboxAsymmetricKeyAlgorithm;
   keyBits: DevToolboxRsaKeyBits;
   encryptionPadding: DevToolboxRsaEncryptionPadding;
   signatureScheme: DevToolboxRsaSignatureScheme;
@@ -86,6 +151,7 @@ interface PlainRsaRuleRecord {
 interface RsaRuleFormState {
   id?: number;
   remark: string;
+  keyAlgorithm: DevToolboxAsymmetricKeyAlgorithm;
   keyBits: DevToolboxRsaKeyBits;
   encryptionPadding: DevToolboxRsaEncryptionPadding;
   signatureScheme: DevToolboxRsaSignatureScheme;
@@ -143,29 +209,48 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer | null {
   }
 }
 
-async function inspectWebCryptoRsaKey(
+async function inspectWebCryptoAsymmetricKey(
   format: "spki" | "pkcs8",
   compactBase64: string,
-): Promise<{ ok: boolean; bits: DevToolboxRsaKeyBits | null }> {
-  if (!window.crypto?.subtle) return { ok: false, bits: null };
+): Promise<{ ok: boolean; algorithm: DevToolboxAsymmetricKeyAlgorithm | null; bits: DevToolboxRsaKeyBits | null }> {
+  if (!window.crypto?.subtle) return { ok: false, algorithm: null, bits: null };
   const buffer = base64ToArrayBuffer(compactBase64);
-  if (!buffer) return { ok: false, bits: null };
+  if (!buffer) return { ok: false, algorithm: null, bits: null };
+  const usages: KeyUsage[] = format === "spki" ? ["verify"] : ["sign"];
   try {
     const key = await window.crypto.subtle.importKey(
       format,
       buffer,
       { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
       false,
-      format === "spki" ? ["verify"] : ["sign"],
+      usages,
     );
     const modulusLength = (key.algorithm as RsaHashedKeyAlgorithm).modulusLength;
     const bits = VALID_RSA_BITS.includes(modulusLength as DevToolboxRsaKeyBits)
       ? (modulusLength as DevToolboxRsaKeyBits)
       : null;
-    return { ok: true, bits };
+    return { ok: true, algorithm: "rsa", bits };
   } catch {
-    return { ok: false, bits: null };
+    // 继续尝试椭圆曲线
   }
+  const eccAttempts: Array<{
+    alg: DevToolboxAsymmetricKeyAlgorithm;
+    bits: DevToolboxRsaKeyBits;
+    params: EcKeyImportParams | AlgorithmIdentifier;
+  }> = [
+    { alg: "ecdsa-p256", bits: 256, params: { name: "ECDSA", namedCurve: "P-256" } },
+    { alg: "ecdsa-p384", bits: 384, params: { name: "ECDSA", namedCurve: "P-384" } },
+    { alg: "ed25519", bits: 255, params: { name: "Ed25519" } },
+  ];
+  for (const attempt of eccAttempts) {
+    try {
+      await window.crypto.subtle.importKey(format, buffer, attempt.params, false, usages);
+      return { ok: true, algorithm: attempt.alg, bits: attempt.bits };
+    } catch {
+      // 尝试下一个曲线
+    }
+  }
+  return { ok: false, algorithm: null, bits: null };
 }
 
 async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyFilesResult> {
@@ -174,6 +259,7 @@ async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyF
     throw new Error(`单次最多拖入 ${RSA_KEY_FILE_MAX_COUNT} 个文件`);
   }
 
+  let keyAlgorithm: DevToolboxAsymmetricKeyAlgorithm | null = null;
   let publicKeyPem: string | null = null;
   let privateKeyPem: string | null = null;
   let keyBits: DevToolboxRsaKeyBits | null = null;
@@ -208,8 +294,11 @@ async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyF
           publicFile = fileName;
           matchedThisFile = true;
           if (upper === "PUBLIC KEY") {
-            const inspected = await inspectWebCryptoRsaKey("spki", body);
+            const inspected = await inspectWebCryptoAsymmetricKey("spki", body);
+            if (inspected.algorithm) keyAlgorithm = inspected.algorithm;
             if (inspected.bits) keyBits = inspected.bits;
+          } else {
+            keyAlgorithm = "rsa";
           }
           continue;
         }
@@ -218,9 +307,16 @@ async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyF
           privateFile = fileName;
           matchedThisFile = true;
           if (upper === "PRIVATE KEY") {
-            const inspected = await inspectWebCryptoRsaKey("pkcs8", body);
+            const inspected = await inspectWebCryptoAsymmetricKey("pkcs8", body);
+            if (inspected.algorithm) keyAlgorithm = inspected.algorithm;
             if (inspected.bits) keyBits = inspected.bits;
+          } else {
+            keyAlgorithm = "rsa";
           }
+          continue;
+        }
+        if (upper === "EC PRIVATE KEY") {
+          warnings.push(`${fileName}：检测到 SEC1 EC PRIVATE KEY，请转换为 PKCS#8 格式（openssl pkcs8 -topk8 -nocrypt）后导入`);
           continue;
         }
         if (upper === "CERTIFICATE") {
@@ -229,18 +325,20 @@ async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyF
       }
     } else {
       const compact = content.replace(/\s+/g, "");
-      if (compact.length >= 120 && /^[A-Za-z0-9+/=]+$/.test(compact)) {
-        const spki = await inspectWebCryptoRsaKey("spki", compact);
+      if (compact.length >= 40 && /^[A-Za-z0-9+/=]+$/.test(compact)) {
+        const spki = await inspectWebCryptoAsymmetricKey("spki", compact);
         if (spki.ok) {
           publicKeyPem = wrapPemBlock("PUBLIC KEY", compact);
           publicFile = fileName;
+          if (spki.algorithm) keyAlgorithm = spki.algorithm;
           if (spki.bits) keyBits = spki.bits;
           matchedThisFile = true;
         } else {
-          const pkcs8 = await inspectWebCryptoRsaKey("pkcs8", compact);
+          const pkcs8 = await inspectWebCryptoAsymmetricKey("pkcs8", compact);
           if (pkcs8.ok) {
             privateKeyPem = wrapPemBlock("PRIVATE KEY", compact);
             privateFile = fileName;
+            if (pkcs8.algorithm) keyAlgorithm = pkcs8.algorithm;
             if (pkcs8.bits) keyBits = pkcs8.bits;
             matchedThisFile = true;
           }
@@ -249,15 +347,15 @@ async function parseBrowserRsaKeyFiles(files: File[]): Promise<DevToolboxRsaKeyF
     }
 
     if (!matchedThisFile && !warnings.some((item) => item.startsWith(`${fileName}：`))) {
-      warnings.push(`${fileName}：未识别到有效的 RSA 公钥或私钥内容`);
+      warnings.push(`${fileName}：未识别到有效的 RSA / 椭圆曲线公钥或私钥内容`);
     }
   }
 
   if (!publicKeyPem && !privateKeyPem) {
-    throw new Error(warnings.length > 0 ? warnings.join("；") : "未识别到有效的 RSA 公钥或私钥 PEM 文件");
+    throw new Error(warnings.length > 0 ? warnings.join("；") : "未识别到有效的 RSA / 椭圆曲线公钥或私钥 PEM 文件");
   }
 
-  return { publicKeyPem, privateKeyPem, keyBits, publicFile, privateFile, warnings };
+  return { keyAlgorithm, publicKeyPem, privateKeyPem, keyBits, publicFile, privateFile, warnings };
 }
 
 function RsaIconActionButton({
@@ -365,6 +463,8 @@ function formatPaddingLabel(padding: DevToolboxRsaEncryptionPadding): string {
       return "OAEP-SHA1";
     case "oaep-sha256":
       return "OAEP-SHA256";
+    case "none":
+      return "仅签名/验签";
   }
 }
 
@@ -378,6 +478,16 @@ function formatSchemeLabel(scheme: DevToolboxRsaSignatureScheme): string {
       return "RSA-SHA512";
     case "pss-sha256":
       return "PSS-SHA256";
+    case "ecdsa-sha256-asn1":
+      return "ECDSA-SHA256 (DER)";
+    case "ecdsa-sha256-p1363":
+      return "ES256 (P1363)";
+    case "ecdsa-sha384-asn1":
+      return "ECDSA-SHA384 (DER)";
+    case "ecdsa-sha384-p1363":
+      return "ES384 (P1363)";
+    case "ed25519":
+      return "Ed25519 (EdDSA)";
   }
 }
 
@@ -393,7 +503,11 @@ function formatOutputLabel(format: DevToolboxRsaOutputFormat): string {
 }
 
 function formatRuleSpec(rule: DevToolboxRsaKeySummary): string {
-  return `${rule.keyBits}位 · ${formatPaddingLabel(rule.encryptionPadding)} · ${formatSchemeLabel(rule.signatureScheme)} · ${formatOutputLabel(rule.outputFormat)}`;
+  const alg = normalizeKeyAlgorithm(rule.keyAlgorithm);
+  if (alg === "rsa") {
+    return `RSA ${rule.keyBits}位 · ${formatPaddingLabel(rule.encryptionPadding)} · ${formatSchemeLabel(rule.signatureScheme)} · ${formatOutputLabel(rule.outputFormat)}`;
+  }
+  return `${formatAlgorithmLabel(alg)} · ${formatSchemeLabel(rule.signatureScheme)} · ${formatOutputLabel(rule.outputFormat)}`;
 }
 
 function formatHistoryTime(ts: number): string {
@@ -410,6 +524,7 @@ function formatHistoryTime(ts: number): string {
 function createEmptyForm(isFirst: boolean): RsaRuleFormState {
   return {
     remark: "",
+    keyAlgorithm: "rsa",
     keyBits: 2048,
     encryptionPadding: "pkcs1v15",
     signatureScheme: "pkcs1v15-sha256",
@@ -477,6 +592,14 @@ export function DevToolboxRsaSection({
     () => rules.find((item) => item.id === selectedRuleId) ?? null,
     [rules, selectedRuleId],
   );
+
+  const selectedIsEcc = Boolean(selectedRule && normalizeKeyAlgorithm(selectedRule.keyAlgorithm) !== "rsa");
+
+  useEffect(() => {
+    if (selectedIsEcc && workspaceMode === "crypto") {
+      setWorkspaceMode("sign");
+    }
+  }, [selectedIsEcc, workspaceMode]);
 
   const filteredRules = useMemo(() => {
     const q = ruleSearch.trim().toLowerCase();
@@ -681,20 +804,51 @@ export function DevToolboxRsaSection({
   }
 
   const applyParsedKeyFiles = useCallback((result: DevToolboxRsaKeyFilesResult) => {
-    setForm((prev) => ({
-      ...prev,
-      ...(result.publicKeyPem ? { publicKeyPem: result.publicKeyPem } : {}),
-      ...(result.privateKeyPem ? { privateKeyPem: result.privateKeyPem } : {}),
-      ...(result.keyBits && VALID_RSA_BITS.includes(result.keyBits) ? { keyBits: result.keyBits } : {}),
-    }));
+    const detectedAlg = result.keyAlgorithm ? normalizeKeyAlgorithm(result.keyAlgorithm) : null;
+    setForm((prev) => {
+      const nextAlg = detectedAlg ?? prev.keyAlgorithm;
+      const nextBits =
+        nextAlg === "rsa"
+          ? result.keyBits && VALID_RSA_BITS.includes(result.keyBits)
+            ? result.keyBits
+            : prev.keyAlgorithm === "rsa"
+              ? prev.keyBits
+              : 2048
+          : defaultBitsForAlgorithm(nextAlg);
+      const nextPadding =
+        nextAlg === "rsa"
+          ? prev.encryptionPadding === "none"
+            ? "pkcs1v15"
+            : prev.encryptionPadding
+          : "none";
+      const validSchemes = validSchemesForAlgorithm(nextAlg);
+      const nextScheme = validSchemes.includes(prev.signatureScheme)
+        ? prev.signatureScheme
+        : defaultSchemeForAlgorithm(nextAlg);
+      return {
+        ...prev,
+        keyAlgorithm: nextAlg,
+        keyBits: nextBits,
+        encryptionPadding: nextPadding,
+        signatureScheme: nextScheme,
+        ...(result.publicKeyPem ? { publicKeyPem: result.publicKeyPem } : {}),
+        ...(result.privateKeyPem ? { privateKeyPem: result.privateKeyPem } : {}),
+      };
+    });
     const filled: string[] = [];
     if (result.publicKeyPem) filled.push(`公钥${result.publicFile ? ` (${result.publicFile})` : ""}`);
     if (result.privateKeyPem) filled.push(`私钥${result.privateFile ? ` (${result.privateFile})` : ""}`);
-    const bitsText = result.keyBits ? ` · ${result.keyBits} 位` : "";
+    const algText = detectedAlg
+      ? detectedAlg === "rsa"
+        ? ` · RSA${result.keyBits ? ` ${result.keyBits} 位` : ""}`
+        : ` · ${formatAlgorithmLabel(detectedAlg)}`
+      : result.keyBits
+        ? ` · ${result.keyBits} 位`
+        : "";
     const warnText = result.warnings.length > 0 ? `；提示：${result.warnings.join("；")}` : "";
     setKeyDropNotice({
       tone: result.warnings.length > 0 ? "warn" : "success",
-      text: `已识别并填充：${filled.join("、")}${bitsText}${warnText}`,
+      text: `已识别并填充：${filled.join("、")}${algText}${warnText}`,
     });
   }, []);
 
@@ -797,12 +951,16 @@ export function DevToolboxRsaSection({
   async function openEditForm(rule: DevToolboxRsaKeySummary) {
     try {
       const secret = await revealDevToolboxRsaKey(rule.id);
+      const alg = normalizeKeyAlgorithm(rule.keyAlgorithm);
       setForm({
         id: rule.id,
         remark: rule.remark,
-        keyBits: rule.keyBits,
-        encryptionPadding: rule.encryptionPadding,
-        signatureScheme: rule.signatureScheme,
+        keyAlgorithm: alg,
+        keyBits: alg === "rsa" ? rule.keyBits : defaultBitsForAlgorithm(alg),
+        encryptionPadding: alg === "rsa" ? rule.encryptionPadding : "none",
+        signatureScheme: validSchemesForAlgorithm(alg).includes(rule.signatureScheme)
+          ? rule.signatureScheme
+          : defaultSchemeForAlgorithm(alg),
         outputFormat: rule.outputFormat,
         publicKeyPem: secret.publicKeyPem,
         privateKeyPem: secret.privateKeyPem,
@@ -813,7 +971,7 @@ export function DevToolboxRsaSection({
       setKeyDropActive(false);
       setFormOpen(true);
     } catch (error) {
-      onToast({ message: `读取 RSA 规则密钥失败: ${String(error)}`, tone: "error" });
+      onToast({ message: `读取规则密钥失败: ${String(error)}`, tone: "error" });
     }
   }
 
@@ -821,14 +979,15 @@ export function DevToolboxRsaSection({
     setGeneratingKeypair(true);
     setKeyDropNotice(null);
     try {
-      const pair = await generateDevToolboxRsaKeypair(form.keyBits);
+      const pair = await generateDevToolboxRsaKeypair(form.keyBits, form.keyAlgorithm);
       setForm((prev) => ({
         ...prev,
         publicKeyPem: pair.publicKeyPem,
         privateKeyPem: pair.privateKeyPem,
         hasExistingPrivateKey: true,
       }));
-      onToast({ message: `已生成 ${form.keyBits} 位 RSA 密钥对`, tone: "success" });
+      const label = form.keyAlgorithm === "rsa" ? `${form.keyBits} 位 RSA` : formatAlgorithmLabel(form.keyAlgorithm);
+      onToast({ message: `已生成 ${label} 密钥对`, tone: "success" });
     } catch (error) {
       onToast({ message: String(error), tone: "error" });
     } finally {
@@ -843,6 +1002,7 @@ export function DevToolboxRsaSection({
       const saved = await saveDevToolboxRsaKey({
         id: form.id,
         remark: form.remark,
+        keyAlgorithm: form.keyAlgorithm,
         keyBits: form.keyBits,
         encryptionPadding: form.encryptionPadding,
         signatureScheme: form.signatureScheme,
@@ -853,7 +1013,7 @@ export function DevToolboxRsaSection({
       });
       setFormOpen(false);
       await reloadRules(saved.id);
-      onToast({ message: form.id ? "RSA 规则已更新" : "RSA 规则已保存", tone: "success" });
+      onToast({ message: form.id ? "密钥规则已更新" : "密钥规则已保存", tone: "success" });
     } catch (error) {
       onToast({ message: String(error), tone: "error" });
     } finally {
@@ -865,7 +1025,7 @@ export function DevToolboxRsaSection({
     try {
       await deleteDevToolboxRsaKey(id);
       await reloadRules(selectedRuleId === id ? null : selectedRuleId);
-      onToast({ message: "RSA 规则已删除", tone: "success" });
+      onToast({ message: "密钥规则已删除", tone: "success" });
     } catch (error) {
       onToast({ message: String(error), tone: "error" });
     }
@@ -875,7 +1035,7 @@ export function DevToolboxRsaSection({
     try {
       await setDefaultDevToolboxRsaKey(id);
       await reloadRules(id);
-      onToast({ message: "已设为默认 RSA 规则", tone: "success" });
+      onToast({ message: "已设为默认规则", tone: "success" });
     } catch (error) {
       onToast({ message: String(error), tone: "error" });
     }
@@ -883,7 +1043,7 @@ export function DevToolboxRsaSection({
 
   async function openExportDialog() {
     if (rules.length === 0) {
-      onToast({ message: "暂无可导出的 RSA 规则", tone: "info" });
+      onToast({ message: "暂无可导出的密钥规则", tone: "info" });
       return;
     }
     setTransferBusy(true);
@@ -893,6 +1053,7 @@ export function DevToolboxRsaSection({
         const secret = await revealDevToolboxRsaKey(rule.id);
         records.push({
           remark: rule.remark,
+          keyAlgorithm: normalizeKeyAlgorithm(rule.keyAlgorithm),
           keyBits: rule.keyBits,
           encryptionPadding: rule.encryptionPadding,
           signatureScheme: rule.signatureScheme,
@@ -915,21 +1076,31 @@ export function DevToolboxRsaSection({
     const parsed = JSON.parse(rawText);
     const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rules) ? parsed.rules : null;
     if (!list || list.length === 0) {
-      throw new Error("未检测到有效的 RSA 规则数组");
+      throw new Error("未检测到有效的规则数组");
     }
     return list.map((item: Record<string, unknown>, index: number) => {
       const remark = String(item.remark ?? "").trim();
       if (!remark) throw new Error(`第 ${index + 1} 条规则缺少备注`);
-      const keyBits = Number(item.keyBits ?? 2048) as DevToolboxRsaKeyBits;
-      if (!VALID_RSA_BITS.includes(keyBits)) {
+      const rawAlg = String(item.keyAlgorithm ?? "rsa").trim().toLowerCase();
+      if (!VALID_KEY_ALGORITHMS.includes(rawAlg as DevToolboxAsymmetricKeyAlgorithm)) {
+        throw new Error(`第 ${index + 1} 条规则密钥算法无效`);
+      }
+      const keyAlgorithm = rawAlg as DevToolboxAsymmetricKeyAlgorithm;
+      const keyBits = (keyAlgorithm === "rsa"
+        ? Number(item.keyBits ?? 2048)
+        : defaultBitsForAlgorithm(keyAlgorithm)) as DevToolboxRsaKeyBits;
+      if (keyAlgorithm === "rsa" && !VALID_RSA_BITS.includes(keyBits)) {
         throw new Error(`第 ${index + 1} 条规则位数无效`);
       }
-      const encryptionPadding = String(item.encryptionPadding ?? "pkcs1v15") as DevToolboxRsaEncryptionPadding;
-      if (!VALID_RSA_PADDINGS.includes(encryptionPadding)) {
+      const encryptionPadding = (keyAlgorithm === "rsa"
+        ? String(item.encryptionPadding ?? "pkcs1v15")
+        : "none") as DevToolboxRsaEncryptionPadding;
+      if (keyAlgorithm === "rsa" && !VALID_RSA_PADDINGS.includes(encryptionPadding)) {
         throw new Error(`第 ${index + 1} 条规则加密填充模式无效`);
       }
-      const signatureScheme = String(item.signatureScheme ?? "pkcs1v15-sha256") as DevToolboxRsaSignatureScheme;
-      if (!VALID_RSA_SCHEMES.includes(signatureScheme)) {
+      const allowedSchemes = validSchemesForAlgorithm(keyAlgorithm);
+      const signatureScheme = String(item.signatureScheme ?? defaultSchemeForAlgorithm(keyAlgorithm)) as DevToolboxRsaSignatureScheme;
+      if (!allowedSchemes.includes(signatureScheme)) {
         throw new Error(`第 ${index + 1} 条规则签名算法无效`);
       }
       const outputFormat = String(item.outputFormat ?? "base64") as DevToolboxRsaOutputFormat;
@@ -938,6 +1109,7 @@ export function DevToolboxRsaSection({
       }
       return {
         remark,
+        keyAlgorithm,
         keyBits,
         encryptionPadding,
         signatureScheme,
@@ -1010,13 +1182,17 @@ export function DevToolboxRsaSection({
             <span>历史记录 ({history.length})</span>
           </button>
 
-        <div className="dev-toolbox-submode-group" role="tablist" aria-label="RSA 操作模式">
+        <div className="dev-toolbox-submode-group" role="tablist" aria-label="非对称密钥操作模式">
           <button
             type="button"
             role="tab"
             aria-selected={workspaceMode === "crypto"}
+            disabled={selectedIsEcc}
+            title={selectedIsEcc ? "椭圆曲线规则仅支持签名与验签，不支持直接加解密" : undefined}
             className={`dev-toolbox-submode-btn${workspaceMode === "crypto" ? " is-active" : ""}`}
-            onClick={() => setWorkspaceMode("crypto")}
+            onClick={() => {
+              if (!selectedIsEcc) setWorkspaceMode("crypto");
+            }}
           >
             <Lock size={13} aria-hidden="true" />
             <span>公钥加密 / 私钥解密</span>
@@ -1477,8 +1653,8 @@ export function DevToolboxRsaSection({
       {formOpen ? (
       <SharedDialog
         onClose={() => setFormOpen(false)}
-        title={form.id ? "编辑 RSA 规则" : "新增 RSA 规则"}
-        subtitle="密钥位数决定生成的密钥；加解密填充、签名算法与输出格式只影响后续使用方式"
+        title={form.id ? "编辑 RSA / 椭圆曲线规则" : "新增 RSA / 椭圆曲线规则"}
+        subtitle="密钥算法与位数/曲线决定生成的密钥；加解密填充、签名算法与输出格式只影响后续使用方式"
         size="large"
         footer={(
           <div className="dev-toolbox-dialog-footer" style={{ alignItems: "center" }}>
@@ -1517,34 +1693,99 @@ export function DevToolboxRsaSection({
           onDragLeave={handleFormDragLeave}
           onDrop={handleFormDrop}
         >
-          <div className="dev-toolbox-form-row">
+          <div className="dev-toolbox-form-row dev-toolbox-form-row-three">
             <div className="dev-toolbox-form-field">
               <label htmlFor="rsa-rule-remark">规则备注</label>
               <input
                 id="rsa-rule-remark"
                 type="text"
                 required
-                placeholder="例如：支付网关 RSA2 / 内部签名"
+                placeholder="例如：支付网关 RSA2 / JWT ES256"
                 value={form.remark}
                 onChange={(e) => setForm((prev) => ({ ...prev, remark: e.target.value }))}
               />
             </div>
 
             <div className="dev-toolbox-form-field">
-              <label htmlFor="rsa-rule-bits">密钥位数</label>
+              <label htmlFor="rsa-rule-algorithm">密钥算法</label>
               <select
-                id="rsa-rule-bits"
-                value={form.keyBits}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, keyBits: Number(e.target.value) as DevToolboxRsaKeyBits }))
-                }
+                id="rsa-rule-algorithm"
+                value={form.keyAlgorithm === "rsa" ? "rsa" : "ecc"}
+                onChange={(e) => {
+                  const nextFamily = e.target.value;
+                  setForm((prev) => {
+                    if (nextFamily === "rsa") {
+                      if (prev.keyAlgorithm === "rsa") return prev;
+                      return {
+                        ...prev,
+                        keyAlgorithm: "rsa",
+                        keyBits: defaultBitsForAlgorithm("rsa"),
+                        encryptionPadding: defaultPaddingForAlgorithm("rsa"),
+                        signatureScheme: defaultSchemeForAlgorithm("rsa"),
+                      };
+                    }
+                    if (prev.keyAlgorithm !== "rsa") return prev;
+                    const nextAlg: DevToolboxAsymmetricKeyAlgorithm = "ecdsa-p256";
+                    return {
+                      ...prev,
+                      keyAlgorithm: nextAlg,
+                      keyBits: defaultBitsForAlgorithm(nextAlg),
+                      encryptionPadding: defaultPaddingForAlgorithm(nextAlg),
+                      signatureScheme: defaultSchemeForAlgorithm(nextAlg),
+                    };
+                  });
+                }}
               >
-                <option value={1024}>1024 位</option>
-                <option value={2048}>2048 位（推荐）</option>
-                <option value={3072}>3072 位</option>
-                <option value={4096}>4096 位</option>
+                <option value="rsa">RSA（加解密 + 签名/验签）</option>
+                <option value="ecc">椭圆曲线 ECC（仅签名/验签）</option>
               </select>
-              <p className="dev-toolbox-field-hint">唯一参与密钥生成的参数，决定公私钥长度</p>
+              <p className="dev-toolbox-field-hint">椭圆曲线密钥更短、签名更快，仅用于签名/验签</p>
+            </div>
+
+            <div className="dev-toolbox-form-field">
+              <label htmlFor="rsa-rule-bits">{form.keyAlgorithm === "rsa" ? "密钥位数" : "曲线规格"}</label>
+              {form.keyAlgorithm === "rsa" ? (
+                <select
+                  id="rsa-rule-bits"
+                  value={form.keyBits}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, keyBits: Number(e.target.value) as DevToolboxRsaKeyBits }))
+                  }
+                >
+                  <option value={1024}>1024 位（仅兼容老系统，不推荐）</option>
+                  <option value={2048}>2048 位（推荐 · 支付 / 通用接口）</option>
+                  <option value={3072}>3072 位（较高安全 · 长期密钥）</option>
+                  <option value={4096}>4096 位（极高安全 · 性能略慢）</option>
+                </select>
+              ) : (
+                <select
+                  id="rsa-rule-bits"
+                  value={form.keyAlgorithm}
+                  onChange={(e) => {
+                    const nextAlg = e.target.value as DevToolboxAsymmetricKeyAlgorithm;
+                    setForm((prev) => ({
+                      ...prev,
+                      keyAlgorithm: nextAlg,
+                      keyBits: defaultBitsForAlgorithm(nextAlg),
+                      encryptionPadding: defaultPaddingForAlgorithm(nextAlg),
+                      signatureScheme: defaultSchemeForAlgorithm(nextAlg),
+                    }));
+                  }}
+                >
+                  <option value="ecdsa-p256">ECDSA P-256（ES256，推荐 · 通用 JWT / 开放接口）</option>
+                  <option value="ecdsa-p384">ECDSA P-384（ES384 · 金融 / 政企高安全合规）</option>
+                  <option value="ed25519">Ed25519（EdDSA · SSH / 现代 API 高性能签名）</option>
+                </select>
+              )}
+              <p className="dev-toolbox-field-hint">
+                {form.keyAlgorithm === "rsa"
+                  ? "决定生成的 RSA 公私钥长度，常规业务选 2048 位即可"
+                  : form.keyAlgorithm === "ecdsa-p256"
+                    ? "最通用的标准曲线（约等价 RSA 3072 位），常用于 JWT (ES256)、HTTPS 证书及各类开放平台签名"
+                    : form.keyAlgorithm === "ecdsa-p384"
+                      ? "更高强度曲线（约等价 RSA 7680 位），常用于金融、政企等高安全合规场景"
+                      : "现代高速曲线，签名极短且抗侧信道攻击，常用于 SSH、微服务与现代 API 鉴权"}
+              </p>
             </div>
           </div>
 
@@ -1559,10 +1800,16 @@ export function DevToolboxRsaSection({
                 onClick={() => void handleGenerateKeypair()}
               >
                 <Sparkles size={14} aria-hidden="true" />
-                <span>{generatingKeypair ? "生成中..." : `生成 ${form.keyBits} 位密钥对`}</span>
+                <span>
+                  {generatingKeypair
+                    ? "生成中..."
+                    : form.keyAlgorithm === "rsa"
+                      ? `生成 ${form.keyBits} 位 RSA 密钥对`
+                      : `生成 ${formatAlgorithmLabel(form.keyAlgorithm)} 密钥对`}
+                </span>
               </button>
               <p className="dev-toolbox-field-hint">
-                按上方“密钥位数”重新生成并覆盖下方公私钥 PEM；加解密填充、签名算法与输出格式不参与生成，仅决定后续加解密/签名方式。
+                按上方“密钥算法 / 位数”重新生成并覆盖下方公私钥 PEM；加解密填充、签名算法与输出格式不参与生成，仅决定后续使用方式。
               </p>
             </div>
           </div>
@@ -1576,7 +1823,7 @@ export function DevToolboxRsaSection({
                     ? "松开即可自动识别公钥 / 私钥并填充到下方"
                     : keyDropBusy
                       ? "正在识别密钥文件…"
-                      : "拖入公钥 / 私钥文件自动识别填充（支持 .pem / .key / .pub / .txt，可同时拖入多个）"}
+                      : "拖入 RSA / 椭圆曲线公钥或私钥文件自动识别填充（支持 .pem / .key / .pub / .txt）"}
                 </span>
               </div>
               <button
@@ -1594,7 +1841,7 @@ export function DevToolboxRsaSection({
                 multiple
                 accept=".pem,.key,.pub,.txt,.cer,.crt"
                 className="dev-toolbox-rsa-file-input"
-                aria-label="选择 RSA 公钥或私钥文件"
+                aria-label="选择 RSA 或椭圆曲线公钥/私钥文件"
                 onChange={(event) => {
                   const files = event.currentTarget.files;
                   if (files && files.length > 0) void handleImportBrowserKeyFiles(files);
@@ -1614,7 +1861,9 @@ export function DevToolboxRsaSection({
 
           <div className="dev-toolbox-form-row">
             <div className="dev-toolbox-form-field">
-              <label htmlFor="rsa-rule-pub">公钥 PEM（PKCS#8 / PKCS#1）</label>
+              <label htmlFor="rsa-rule-pub">
+                {form.keyAlgorithm === "rsa" ? "公钥 PEM（PKCS#8 / PKCS#1）" : "公钥 PEM（SPKI PUBLIC KEY）"}
+              </label>
               <textarea
                 id="rsa-rule-pub"
                 className="dev-toolbox-pem-textarea"
@@ -1626,7 +1875,8 @@ export function DevToolboxRsaSection({
 
             <div className="dev-toolbox-form-field">
               <label htmlFor="rsa-rule-priv">
-                私钥 PEM（PKCS#8 / PKCS#1）{form.hasExistingPrivateKey && !form.privateKeyPem ? "（留空则保留原私钥）" : ""}
+                {form.keyAlgorithm === "rsa" ? "私钥 PEM（PKCS#8 / PKCS#1）" : "私钥 PEM（PKCS#8 PRIVATE KEY）"}
+                {form.hasExistingPrivateKey && !form.privateKeyPem ? "（留空则保留原私钥）" : ""}
               </label>
               <textarea
                 id="rsa-rule-priv"
@@ -1644,6 +1894,7 @@ export function DevToolboxRsaSection({
               <select
                 id="rsa-rule-padding"
                 value={form.encryptionPadding}
+                disabled={form.keyAlgorithm !== "rsa"}
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
@@ -1651,11 +1902,19 @@ export function DevToolboxRsaSection({
                   }))
                 }
               >
-                <option value="pkcs1v15">PKCS1 v1.5</option>
-                <option value="oaep-sha1">OAEP-SHA1</option>
-                <option value="oaep-sha256">OAEP-SHA256</option>
+                {form.keyAlgorithm === "rsa" ? (
+                  <>
+                    <option value="pkcs1v15">PKCS1 v1.5</option>
+                    <option value="oaep-sha1">OAEP-SHA1</option>
+                    <option value="oaep-sha256">OAEP-SHA256</option>
+                  </>
+                ) : (
+                  <option value="none">不支持直接加解密（仅签名/验签）</option>
+                )}
               </select>
-              <p className="dev-toolbox-field-hint">加解密时使用，需与对接方一致</p>
+              <p className="dev-toolbox-field-hint">
+                {form.keyAlgorithm === "rsa" ? "加解密时使用，需与对接方一致" : "椭圆曲线规则仅支持签名与验签"}
+              </p>
             </div>
 
             <div className="dev-toolbox-form-field">
@@ -1670,10 +1929,26 @@ export function DevToolboxRsaSection({
                   }))
                 }
               >
-                <option value="pkcs1v15-sha256">RSA2 (PKCS1 v1.5 + SHA256)</option>
-                <option value="pkcs1v15-sha1">RSA (PKCS1 v1.5 + SHA1)</option>
-                <option value="pkcs1v15-sha512">RSA-SHA512 (PKCS1 v1.5)</option>
-                <option value="pss-sha256">RSA-PSS (SHA256)</option>
+                {form.keyAlgorithm === "rsa" ? (
+                  <>
+                    <option value="pkcs1v15-sha256">RSA2 (PKCS1 v1.5 + SHA256)</option>
+                    <option value="pkcs1v15-sha1">RSA (PKCS1 v1.5 + SHA1)</option>
+                    <option value="pkcs1v15-sha512">RSA-SHA512 (PKCS1 v1.5)</option>
+                    <option value="pss-sha256">RSA-PSS (SHA256)</option>
+                  </>
+                ) : form.keyAlgorithm === "ecdsa-p256" ? (
+                  <>
+                    <option value="ecdsa-sha256-asn1">ECDSA-SHA256 (ASN.1 DER，通用标准)</option>
+                    <option value="ecdsa-sha256-p1363">ES256 (IEEE P1363，JWT / WebCrypto)</option>
+                  </>
+                ) : form.keyAlgorithm === "ecdsa-p384" ? (
+                  <>
+                    <option value="ecdsa-sha384-asn1">ECDSA-SHA384 (ASN.1 DER，通用标准)</option>
+                    <option value="ecdsa-sha384-p1363">ES384 (IEEE P1363，JWT / WebCrypto)</option>
+                  </>
+                ) : (
+                  <option value="ed25519">Ed25519 (EdDSA)</option>
+                )}
               </select>
               <p className="dev-toolbox-field-hint">签名/验签时使用，需与对接方一致</p>
             </div>

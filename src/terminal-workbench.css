@@ -823,6 +823,35 @@
   color: var(--jb-text) !important;
 }
 
+.ide-theme .terminal-session-header .ssh-terminal-font-select {
+  appearance: none;
+  height: 20px;
+  min-width: 26px;
+  padding: 0 4px;
+  border: 0 !important;
+  border-radius: 3px;
+  background: transparent !important;
+  color: var(--jb-text) !important;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-align-last: center;
+  cursor: pointer;
+}
+
+.ide-theme .terminal-session-header .ssh-terminal-font-select:hover,
+.ide-theme .terminal-session-header .ssh-terminal-font-select:focus-visible {
+  background: color-mix(in srgb, var(--jb-text) 9%, transparent) !important;
+  outline: none;
+}
+
+.ide-theme .terminal-session-header .ssh-terminal-font-select option {
+  background: var(--jb-surface);
+  color: var(--jb-text);
+}
+
 /* 统一顶部脱离父页面、AI 分析、配色按钮的高度与轻量质感 */
 .ide-theme .terminal-session-header > .terminal-workspace-popout {
   height: 24px !important;

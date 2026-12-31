@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   ArrowDown,
   Check,
   Copy,
@@ -51,6 +52,8 @@ import { DevToolboxRsaSection } from "./DevToolboxRsaSection";
 import { DevToolboxPepperArgon2Section } from "./DevToolboxPepperArgon2Section";
 import { DevToolboxQrSection } from "./DevToolboxQrSection";
 import { DevToolboxSiteCheckSection } from "./DevToolboxSiteCheckSection";
+import { AES_ALGORITHM_META, AesAlgorithmSelect } from "./AesAlgorithmSelect";
+import { HASH_ALGORITHM_META, HashAlgorithmSelect, isHmacAlgorithm } from "./HashAlgorithmSelect";
 import "./dev-toolbox.css";
 
 type ActiveTab = "aes" | "hash" | "rsa" | "pepper" | "qr" | "site";
@@ -64,10 +67,35 @@ const LAST_HASH_RULE_STORAGE_KEY = "cloudhub.dev-toolbox.last-hash-rule-id";
 const HASH_HISTORY_STORAGE_KEY = "cloudhub.dev-toolbox.hash-history";
 const MAX_HASH_HISTORY = 50;
 
-const VALID_AES_ALGORITHMS: DevToolboxAesAlgorithm[] = ["aes-128-cbc", "aes-192-cbc", "aes-256-cbc"];
+const VALID_AES_ALGORITHMS: DevToolboxAesAlgorithm[] = [
+  "aes-128-gcm",
+  "aes-256-gcm",
+  "aes-128-cbc",
+  "aes-192-cbc",
+  "aes-256-cbc",
+  "aes-128-ctr",
+  "aes-256-ctr",
+  "aes-128-ecb",
+  "aes-192-ecb",
+  "aes-256-ecb",
+];
 const VALID_KEY_ENCODINGS: DevToolboxKeyEncoding[] = ["hex", "utf8"];
 const VALID_OUTPUT_FORMATS: DevToolboxOutputFormat[] = ["hex_upper", "hex_lower", "base64"];
-const VALID_HASH_ALGORITHMS: DevToolboxHashAlgorithm[] = ["md5", "sha1", "sha256", "sha512", "hmac-sha256"];
+const VALID_HASH_ALGORITHMS: DevToolboxHashAlgorithm[] = [
+  "md5",
+  "sha1",
+  "sha224",
+  "sha256",
+  "sha384",
+  "sha512",
+  "sha512-256",
+  "hmac-md5",
+  "hmac-sha1",
+  "hmac-sha256",
+  "hmac-sha384",
+  "hmac-sha512",
+];
+
 const VALID_SALT_MODES: DevToolboxSaltMode[] = ["none", "suffix", "prefix", "double_suffix"];
 const VALID_HASH_CASES: HashOutputCase[] = ["lower", "upper", "lower16", "upper16"];
 
@@ -262,7 +290,7 @@ interface KeyFormState {
 
 const EMPTY_KEY_FORM: KeyFormState = {
   remark: "",
-  algorithm: "aes-128-cbc",
+  algorithm: "aes-256-gcm",
   keyEncoding: "hex",
   key: "",
   ivEncoding: "hex",
@@ -273,9 +301,7 @@ const EMPTY_KEY_FORM: KeyFormState = {
 };
 
 function algorithmLabel(algo: DevToolboxAesAlgorithm) {
-  if (algo === "aes-192-cbc") return "AES-192-CBC";
-  if (algo === "aes-256-cbc") return "AES-256-CBC";
-  return "AES-128-CBC";
+  return AES_ALGORITHM_META[algo]?.label ?? algo.toUpperCase();
 }
 
 function outputFormatLabel(fmt: DevToolboxOutputFormat) {
@@ -285,9 +311,7 @@ function outputFormatLabel(fmt: DevToolboxOutputFormat) {
 }
 
 function requiredBytes(algo: DevToolboxAesAlgorithm) {
-  if (algo === "aes-192-cbc") return 24;
-  if (algo === "aes-256-cbc") return 32;
-  return 16;
+  return AES_ALGORITHM_META[algo]?.keyBytes ?? 16;
 }
 
 function readLastRuleId(): number | null {
@@ -336,15 +360,11 @@ function formatHistoryTime(ts: number) {
 }
 
 function hashAlgorithmLabel(algo: DevToolboxHashAlgorithm) {
-  if (algo === "sha1") return "SHA-1";
-  if (algo === "sha256") return "SHA-256";
-  if (algo === "sha512") return "SHA-512";
-  if (algo === "hmac-sha256") return "HMAC-SHA256";
-  return "MD5";
+  return HASH_ALGORITHM_META[algo]?.label ?? "MD5";
 }
 
 function saltModeLabel(algo: DevToolboxHashAlgorithm, mode: DevToolboxSaltMode) {
-  if (algo === "hmac-sha256") return "HMAC 密钥";
+  if (isHmacAlgorithm(algo)) return "HMAC 密钥";
   if (mode === "suffix") return "后缀加盐";
   if (mode === "prefix") return "前缀加盐";
   if (mode === "double_suffix") return "二次加盐";
@@ -949,7 +969,7 @@ export function DevToolboxPlugin() {
         algorithm: selectedHashRule.algorithm,
         input: hashInput,
         salt: selectedHashRule.salt,
-        saltMode: selectedHashRule.algorithm === "hmac-sha256" ? "none" : selectedHashRule.saltMode,
+        saltMode: isHmacAlgorithm(selectedHashRule.algorithm) ? "none" : selectedHashRule.saltMode,
         batch: hashBatch,
       });
       setHashResult(result);
@@ -1020,11 +1040,12 @@ export function DevToolboxPlugin() {
       setHashRuleFormError("请填写规则备注名称");
       return;
     }
-    const needSalt = hashRuleForm.algorithm === "hmac-sha256" || hashRuleForm.saltMode !== "none";
+    const hmacAlgo = isHmacAlgorithm(hashRuleForm.algorithm);
+    const needSalt = hmacAlgo || hashRuleForm.saltMode !== "none";
     const existing = hashRuleForm.id ? hashRules.find(item => item.id === hashRuleForm.id) : undefined;
     const finalSalt = needSalt ? (hashRuleForm.salt !== "" ? hashRuleForm.salt : (existing?.salt ?? "")) : "";
     if (needSalt && !finalSalt) {
-      setHashRuleFormError(hashRuleForm.algorithm === "hmac-sha256" ? "请输入 HMAC 密钥" : "请输入盐值 Salt");
+      setHashRuleFormError(hmacAlgo ? "请输入 HMAC 密钥" : "请输入盐值 Salt");
       return;
     }
 
@@ -1033,7 +1054,7 @@ export function DevToolboxPlugin() {
       id: ruleId,
       remark,
       algorithm: hashRuleForm.algorithm,
-      saltMode: hashRuleForm.algorithm === "hmac-sha256" ? "none" : hashRuleForm.saltMode,
+      saltMode: hmacAlgo ? "none" : hashRuleForm.saltMode,
       salt: finalSalt,
       outputCase: hashRuleForm.algorithm === "md5"
         ? hashRuleForm.outputCase
@@ -1176,7 +1197,7 @@ export function DevToolboxPlugin() {
             onClick={() => setActiveTab("rsa")}
           >
             <ShieldCheck size={15} aria-hidden="true" />
-            <span>RSA 加解密与签名</span>
+            <span>RSA / 椭圆曲线</span>
           </button>
           <button
             type="button"
@@ -1215,7 +1236,7 @@ export function DevToolboxPlugin() {
             : activeTab === "hash"
               ? "选择已保存的摘要规则即可一键计算，默认自动延续上次使用的规则"
               : activeTab === "rsa"
-                ? "支持多对 RSA 密钥与位数/填充/签名规则，提供公钥加密、私钥解密、私钥签名与公钥验签"
+                ? "支持 RSA 与椭圆曲线（ECDSA P-256 / P-384、Ed25519）多规则管理，提供 RSA 加解密及非对称签名验签"
                 : activeTab === "qr"
                   ? "粘贴、拖拽或选择二维码图片，本地识别并复制其中的内容"
                   : activeTab === "site"
@@ -1787,7 +1808,15 @@ export function DevToolboxPlugin() {
                           </td>
                           <td>
                             <div className="dev-toolbox-rule-meta-cell">
-                              <span>{hashAlgorithmLabel(item.algorithm)}</span>
+                              <span className="dev-toolbox-algo-cell">
+                                <span>{hashAlgorithmLabel(item.algorithm)}</span>
+                                {HASH_ALGORITHM_META[item.algorithm]?.status === "broken" && (
+                                  <span className="dev-toolbox-badge is-danger">已攻破</span>
+                                )}
+                                {HASH_ALGORITHM_META[item.algorithm]?.status === "legacy" && (
+                                  <span className="dev-toolbox-badge is-warn">不推荐</span>
+                                )}
+                              </span>
                               <small>{outputCaseLabel(item.algorithm, item.outputCase)}</small>
                             </div>
                           </td>
@@ -1885,17 +1914,11 @@ export function DevToolboxPlugin() {
             <div className="dev-toolbox-form-row">
               <div className="dev-toolbox-form-field">
                 <label htmlFor="dev-toolbox-hash-rule-algo">摘要算法</label>
-                <select
+                <HashAlgorithmSelect
                   id="dev-toolbox-hash-rule-algo"
                   value={hashRuleForm.algorithm}
-                  onChange={event => setHashRuleForm(prev => ({ ...prev, algorithm: event.target.value as DevToolboxHashAlgorithm }))}
-                >
-                  <option value="md5">MD5（32/16 位）</option>
-                  <option value="sha1">SHA-1</option>
-                  <option value="sha256">SHA-256</option>
-                  <option value="sha512">SHA-512</option>
-                  <option value="hmac-sha256">HMAC-SHA256</option>
-                </select>
+                  onChange={algo => setHashRuleForm(prev => ({ ...prev, algorithm: algo }))}
+                />
               </div>
 
               <div className="dev-toolbox-form-field">
@@ -1913,12 +1936,35 @@ export function DevToolboxPlugin() {
               </div>
             </div>
 
+            {(() => {
+              const meta = HASH_ALGORITHM_META[hashRuleForm.algorithm];
+              if (!meta) return null;
+              const isDanger = meta.status === "broken" || meta.status === "legacy";
+              return (
+                <div className={`dev-toolbox-algo-alert ${isDanger ? "is-danger" : "is-info"}`} role={isDanger ? "alert" : "note"}>
+                  <span className="dev-toolbox-algo-alert-icon" aria-hidden="true">
+                    {isDanger ? <AlertTriangle size={14} /> : <ShieldCheck size={14} />}
+                  </span>
+                  <div className="dev-toolbox-algo-alert-body">
+                    <strong>
+                      {meta.status === "broken"
+                        ? `安全警告：${meta.label} 已被攻破`
+                        : meta.status === "legacy"
+                          ? `安全提示：${meta.label} 已不推荐`
+                          : `${meta.label} 说明`}
+                    </strong>
+                    <span>{meta.hint}</span>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="dev-toolbox-form-row">
               <div className="dev-toolbox-form-field">
                 <label htmlFor="dev-toolbox-hash-rule-salt-mode">
-                  {hashRuleForm.algorithm === "hmac-sha256" ? "签名模式" : "加盐方式"}
+                  {isHmacAlgorithm(hashRuleForm.algorithm) ? "签名模式" : "加盐方式"}
                 </label>
-                {hashRuleForm.algorithm === "hmac-sha256" ? (
+                {isHmacAlgorithm(hashRuleForm.algorithm) ? (
                   <select id="dev-toolbox-hash-rule-salt-mode" value="hmac" disabled>
                     <option value="hmac">HMAC 密钥</option>
                   </select>
@@ -1938,16 +1984,16 @@ export function DevToolboxPlugin() {
 
               <div className="dev-toolbox-form-field">
                 <label htmlFor="dev-toolbox-hash-rule-salt">
-                  {hashRuleForm.algorithm === "hmac-sha256" ? "HMAC 密钥 *" : "盐值 Salt"}
+                  {isHmacAlgorithm(hashRuleForm.algorithm) ? "HMAC 密钥 *" : "盐值 Salt"}
                 </label>
                 <SecretField
                   id="dev-toolbox-hash-rule-salt"
-                  secretLabel={hashRuleForm.algorithm === "hmac-sha256" ? "HMAC 密钥" : "盐值"}
+                  secretLabel={isHmacAlgorithm(hashRuleForm.algorithm) ? "HMAC 密钥" : "盐值"}
                   value={hashRuleForm.salt}
-                  disabled={hashRuleForm.algorithm !== "hmac-sha256" && hashRuleForm.saltMode === "none"}
+                  disabled={!isHmacAlgorithm(hashRuleForm.algorithm) && hashRuleForm.saltMode === "none"}
                   onChange={event => setHashRuleForm(prev => ({ ...prev, salt: event.target.value }))}
                   placeholder={
-                    hashRuleForm.algorithm !== "hmac-sha256" && hashRuleForm.saltMode === "none"
+                    !isHmacAlgorithm(hashRuleForm.algorithm) && hashRuleForm.saltMode === "none"
                       ? "当前为不加盐模式"
                       : hashRuleForm.id
                         ? "留空保留原值"
@@ -2068,7 +2114,7 @@ export function DevToolboxPlugin() {
       {rulesDialogOpen && (
         <SharedDialog
           title="AES 规则管理"
-          subtitle="统一管理 AES-CBC 秘钥与 IV 规则，秘钥在本机加密存储"
+          subtitle="统一管理 AES（GCM / CBC / CTR / ECB）秘钥与 IV / Nonce 规则，秘钥在本机加密存储"
           size="large"
           onClose={() => setRulesDialogOpen(false)}
           footer={(
@@ -2131,7 +2177,15 @@ export function DevToolboxPlugin() {
                           </td>
                           <td>
                             <div className="dev-toolbox-rule-meta-cell">
-                              <span>{algorithmLabel(item.algorithm)}</span>
+                              <span className="dev-toolbox-algo-cell">
+                                <span>{algorithmLabel(item.algorithm)}</span>
+                                {AES_ALGORITHM_META[item.algorithm]?.status === "broken" && (
+                                  <span className="dev-toolbox-badge is-danger">不安全</span>
+                                )}
+                                {AES_ALGORITHM_META[item.algorithm]?.status === "recommended" && (
+                                  <span className="dev-toolbox-badge is-current">推荐</span>
+                                )}
+                              </span>
                               <small>{outputFormatLabel(item.outputFormat)}</small>
                             </div>
                           </td>
@@ -2229,15 +2283,11 @@ export function DevToolboxPlugin() {
             <div className="dev-toolbox-form-row">
               <div className="dev-toolbox-form-field">
                 <label htmlFor="dev-toolbox-rule-algo">AES 算法</label>
-                <select
+                <AesAlgorithmSelect
                   id="dev-toolbox-rule-algo"
                   value={keyForm.algorithm}
-                  onChange={event => setKeyForm(prev => ({ ...prev, algorithm: event.target.value as DevToolboxAesAlgorithm }))}
-                >
-                  <option value="aes-128-cbc">AES-128-CBC（16 字节 Key）</option>
-                  <option value="aes-192-cbc">AES-192-CBC（24 字节 Key）</option>
-                  <option value="aes-256-cbc">AES-256-CBC（32 字节 Key）</option>
-                </select>
+                  onChange={algo => setKeyForm(prev => ({ ...prev, algorithm: algo }))}
+                />
               </div>
 
               <div className="dev-toolbox-form-field">
@@ -2253,6 +2303,25 @@ export function DevToolboxPlugin() {
                 </select>
               </div>
             </div>
+
+            {(() => {
+              const meta = AES_ALGORITHM_META[keyForm.algorithm];
+              if (!meta) return null;
+              const isDanger = meta.status === "broken";
+              return (
+                <div className={`dev-toolbox-algo-alert ${isDanger ? "is-danger" : "is-info"}`} role={isDanger ? "alert" : "note"}>
+                  <span className="dev-toolbox-algo-alert-icon" aria-hidden="true">
+                    {isDanger ? <AlertTriangle size={14} /> : <ShieldCheck size={14} />}
+                  </span>
+                  <div className="dev-toolbox-algo-alert-body">
+                    <strong>
+                      {isDanger ? `安全警告：${meta.label} 不安全` : `${meta.label} 说明`}
+                    </strong>
+                    <span>{meta.hint}</span>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="dev-toolbox-form-row">
               <div className="dev-toolbox-form-field">
@@ -2280,43 +2349,56 @@ export function DevToolboxPlugin() {
               </div>
             </div>
 
-            <div className="dev-toolbox-form-row">
-              <div className="dev-toolbox-form-field">
-                <label htmlFor="dev-toolbox-rule-iv-enc">IV 编码</label>
-                <select
-                  id="dev-toolbox-rule-iv-enc"
-                  value={keyForm.ivEncoding}
-                  onChange={event => setKeyForm(prev => ({ ...prev, ivEncoding: event.target.value as DevToolboxKeyEncoding }))}
-                >
-                  <option value="hex">Hex（32 位十六进制）</option>
-                  <option value="utf8">UTF-8（16 字节文本）</option>
-                </select>
-              </div>
+            {(() => {
+              const ivBytes = AES_ALGORITHM_META[keyForm.algorithm]?.ivBytes ?? 16;
+              if (ivBytes === 0) {
+                return null;
+              }
+              const isGcm = ivBytes === 12;
+              return (
+                <>
+                  <div className="dev-toolbox-form-row">
+                    <div className="dev-toolbox-form-field">
+                      <label htmlFor="dev-toolbox-rule-iv-enc">{isGcm ? "Nonce 编码" : "IV 编码"}</label>
+                      <select
+                        id="dev-toolbox-rule-iv-enc"
+                        value={keyForm.ivEncoding}
+                        onChange={event => setKeyForm(prev => ({ ...prev, ivEncoding: event.target.value as DevToolboxKeyEncoding }))}
+                      >
+                        <option value="hex">Hex（{ivBytes * 2} 位十六进制）</option>
+                        <option value="utf8">UTF-8（{ivBytes} 字节文本）</option>
+                      </select>
+                    </div>
 
-              <div className="dev-toolbox-form-field">
-                <label htmlFor="dev-toolbox-rule-iv">IV 偏移量（可选，全零 IV 可留空）</label>
-                <SecretField
-                  id="dev-toolbox-rule-iv"
-                  secretLabel="AES IV"
-                  value={keyForm.iv}
-                  disabled={keyForm.clearIv}
-                  onChange={event => setKeyForm(prev => ({ ...prev, iv: event.target.value }))}
-                  placeholder={keyForm.id ? "留空保持原 IV；勾选下方可清空" : "可选，留空默认 16 字节全零"}
-                  reveal={keyForm.id ? async () => (await revealDevToolboxAesKey(keyForm.id!)).iv : undefined}
-                />
-              </div>
-            </div>
+                    <div className="dev-toolbox-form-field">
+                      <label htmlFor="dev-toolbox-rule-iv">
+                        {isGcm ? "Nonce 随机数（可选，12 字节全零可留空）" : "IV 偏移量（可选，全零 IV 可留空）"}
+                      </label>
+                      <SecretField
+                        id="dev-toolbox-rule-iv"
+                        secretLabel={isGcm ? "AES Nonce" : "AES IV"}
+                        value={keyForm.iv}
+                        disabled={keyForm.clearIv}
+                        onChange={event => setKeyForm(prev => ({ ...prev, iv: event.target.value }))}
+                        placeholder={keyForm.id ? (isGcm ? "留空保持原 Nonce；勾选下方可清空" : "留空保持原 IV；勾选下方可清空") : `可选，留空默认 ${ivBytes} 字节全零`}
+                        reveal={keyForm.id ? async () => (await revealDevToolboxAesKey(keyForm.id!)).iv : undefined}
+                      />
+                    </div>
+                  </div>
 
-            {keyForm.id && (
-              <label className="dev-toolbox-checkbox">
-                <input
-                  type="checkbox"
-                  checked={keyForm.clearIv}
-                  onChange={event => setKeyForm(prev => ({ ...prev, clearIv: event.target.checked, iv: "" }))}
-                />
-                <span>清空已保存的 IV（改用全零 IV）</span>
-              </label>
-            )}
+                  {keyForm.id && (
+                    <label className="dev-toolbox-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={keyForm.clearIv}
+                        onChange={event => setKeyForm(prev => ({ ...prev, clearIv: event.target.checked, iv: "" }))}
+                      />
+                      <span>{isGcm ? "清空已保存的 Nonce（改用全零 Nonce）" : "清空已保存的 IV（改用全零 IV）"}</span>
+                    </label>
+                  )}
+                </>
+              );
+            })()}
 
             <label className="dev-toolbox-checkbox">
               <input

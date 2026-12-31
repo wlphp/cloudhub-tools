@@ -364,7 +364,19 @@ body:has(.mobile-shell) .data-settings-error{color:var(--mobile-danger)!importan
 }
 .about-card-star > svg {
   flex: none;
-  color: var(--jb-yellow, #a8731f);
+  color: #f59e0b;
+}
+.about-card-star > svg.about-star-icon {
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 1px 2px rgba(245, 158, 11, 0.28));
+  animation: about-star-spin 4s linear infinite !important;
+  animation-duration: 4s !important;
+  animation-iteration-count: infinite !important;
+}
+@keyframes about-star-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 .about-card-star p {
   flex: 1;

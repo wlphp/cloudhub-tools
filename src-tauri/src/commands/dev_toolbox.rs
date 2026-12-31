@@ -7,9 +7,21 @@ use aes::{
     cipher::{consts::U16, Block as CipherBlock, BlockDecrypt, BlockEncrypt, BlockSizeUser, KeyInit},
     Aes128, Aes192, Aes256,
 };
+use aes_gcm::{aead::Aead, Aes128Gcm, Aes256Gcm, Nonce};
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use hmac::{Hmac, Mac};
 use md5::{Digest as _, Md5};
+use ring::{
+    rand::SystemRandom,
+    signature::{
+        EcdsaKeyPair, Ed25519KeyPair, KeyPair, UnparsedPublicKey,
+        ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_ASN1_SIGNING,
+        ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING,
+        ECDSA_P384_SHA384_ASN1, ECDSA_P384_SHA384_ASN1_SIGNING,
+        ECDSA_P384_SHA384_FIXED, ECDSA_P384_SHA384_FIXED_SIGNING,
+        ED25519,
+    },
+};
 use rsa::{
     pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey},
     pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey, LineEnding},
@@ -22,7 +34,7 @@ use rsa::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
-use sha2::{Sha256, Sha512};
+use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_256};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
@@ -32,7 +44,11 @@ use std::{
 use tokio::{sync::Semaphore, task::JoinSet};
 use zeroize::Zeroizing;
 
+type HmacMd5 = Hmac<Md5>;
+type HmacSha1 = Hmac<Sha1>;
 type HmacSha256 = Hmac<Sha256>;
+type HmacSha384 = Hmac<Sha384>;
+type HmacSha512 = Hmac<Sha512>;
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS dev_toolbox_aes_keys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,6 +66,7 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS dev_toolbox_aes_keys (
 CREATE TABLE IF NOT EXISTS dev_toolbox_rsa_keys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     remark TEXT NOT NULL,
+    key_algorithm TEXT NOT NULL DEFAULT 'rsa',
     key_bits INTEGER NOT NULL DEFAULT 2048,
     encryption_padding TEXT NOT NULL DEFAULT 'pkcs1v15',
     signature_scheme TEXT NOT NULL DEFAULT 'pkcs1v15-sha256',
@@ -139,7 +156,17 @@ pub struct DevToolboxHashResult {
 
 fn ensure_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(SCHEMA)
-        .map_err(|_| "初始化编程工具箱数据表失败".to_string())
+        .map_err(|_| "初始化编程工具箱数据表失败".to_string())?;
+    if let Err(err) = conn.execute(
+        "ALTER TABLE dev_toolbox_rsa_keys ADD COLUMN key_algorithm TEXT NOT NULL DEFAULT 'rsa'",
+        [],
+    ) {
+        let msg = err.to_string();
+        if !msg.contains("duplicate column name") {
+            return Err("升级编程工具箱非对称密钥表失败".to_string());
+        }
+    }
+    Ok(())
 }
 
 fn now_ts() -> i64 {
@@ -162,10 +189,17 @@ fn mask_preview(raw: &str) -> String {
 
 fn normalize_algorithm(value: &str) -> Result<&'static str, String> {
     match value.trim().to_ascii_lowercase().as_str() {
+        "aes-128-gcm" => Ok("aes-128-gcm"),
+        "aes-256-gcm" => Ok("aes-256-gcm"),
         "aes-128-cbc" => Ok("aes-128-cbc"),
         "aes-192-cbc" => Ok("aes-192-cbc"),
         "aes-256-cbc" => Ok("aes-256-cbc"),
-        _ => Err("不支持的 AES 算法，请选择 AES-128-CBC、AES-192-CBC 或 AES-256-CBC".into()),
+        "aes-128-ctr" => Ok("aes-128-ctr"),
+        "aes-256-ctr" => Ok("aes-256-ctr"),
+        "aes-128-ecb" => Ok("aes-128-ecb"),
+        "aes-192-ecb" => Ok("aes-192-ecb"),
+        "aes-256-ecb" => Ok("aes-256-ecb"),
+        _ => Err("不支持的 AES 算法，请选择 GCM / CBC / CTR / ECB 系列算法".into()),
     }
 }
 
@@ -188,9 +222,17 @@ fn normalize_output_format(value: &str) -> Result<&'static str, String> {
 
 fn expected_key_len(algorithm: &str) -> usize {
     match algorithm {
-        "aes-128-cbc" => 16,
-        "aes-192-cbc" => 24,
-        "aes-256-cbc" => 32,
+        "aes-128-gcm" | "aes-128-cbc" | "aes-128-ctr" | "aes-128-ecb" => 16,
+        "aes-192-cbc" | "aes-192-ecb" => 24,
+        "aes-256-gcm" | "aes-256-cbc" | "aes-256-ctr" | "aes-256-ecb" => 32,
+        _ => 16,
+    }
+}
+
+fn expected_iv_len(algorithm: &str) -> usize {
+    match algorithm {
+        "aes-128-gcm" | "aes-256-gcm" => 12,
+        "aes-128-ecb" | "aes-192-ecb" | "aes-256-ecb" => 0,
         _ => 16,
     }
 }
@@ -221,15 +263,16 @@ fn decode_key_material(raw: &str, encoding: &str, expected_len: usize, label: &s
     Ok(Zeroizing::new(bytes))
 }
 
-fn decode_iv_material(raw: &str, encoding: &str) -> Result<Zeroizing<[u8; 16]>, String> {
+fn decode_iv_material(raw: &str, encoding: &str, expected_len: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+    if expected_len == 0 {
+        return Ok(Zeroizing::new(Vec::new()));
+    }
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Ok(Zeroizing::new([0u8; 16]));
+        return Ok(Zeroizing::new(vec![0u8; expected_len]));
     }
-    let vec = decode_key_material(trimmed, encoding, 16, "IV 偏移量")?;
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&vec);
-    Ok(Zeroizing::new(out))
+    let label = if expected_len == 12 { "Nonce（12 字节）" } else { "IV 偏移量" };
+    decode_key_material(trimmed, encoding, expected_len, label)
 }
 
 fn pkcs7_pad(data: &[u8]) -> Vec<u8> {
@@ -296,37 +339,178 @@ where
     pkcs7_unpad(&out)
 }
 
-fn aes_cbc_encrypt(algorithm: &str, key: &[u8], iv: &[u8; 16], plain: &[u8]) -> Result<Vec<u8>, String> {
+fn ecb_encrypt_blocks<C>(cipher: &C, plain: &[u8]) -> Vec<u8>
+where
+    C: BlockEncrypt + BlockSizeUser<BlockSize = U16>,
+{
+    let padded = pkcs7_pad(plain);
+    let mut out = Vec::with_capacity(padded.len());
+    for chunk in padded.chunks_exact(16) {
+        let mut block = CipherBlock::<C>::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        let encrypted: [u8; 16] = block.into();
+        out.extend_from_slice(&encrypted);
+    }
+    out
+}
+
+fn ecb_decrypt_blocks<C>(cipher: &C, cipher_bytes: &[u8]) -> Result<Vec<u8>, String>
+where
+    C: BlockDecrypt + BlockSizeUser<BlockSize = U16>,
+{
+    if cipher_bytes.is_empty() || cipher_bytes.len() % 16 != 0 {
+        return Err("密文长度不是 16 字节的整数倍，无法执行 ECB 解密".into());
+    }
+    let mut out = Vec::with_capacity(cipher_bytes.len());
+    for chunk in cipher_bytes.chunks_exact(16) {
+        let mut block = CipherBlock::<C>::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        let decrypted: [u8; 16] = block.into();
+        out.extend_from_slice(&decrypted);
+    }
+    pkcs7_unpad(&out)
+}
+
+fn ctr_xor_blocks<C>(cipher: &C, iv: &[u8; 16], data: &[u8]) -> Vec<u8>
+where
+    C: BlockEncrypt + BlockSizeUser<BlockSize = U16>,
+{
+    let mut out = Vec::with_capacity(data.len());
+    let mut counter = u128::from_be_bytes(*iv);
+    for chunk in data.chunks(16) {
+        let counter_bytes = counter.to_be_bytes();
+        let mut block = CipherBlock::<C>::clone_from_slice(&counter_bytes);
+        cipher.encrypt_block(&mut block);
+        let keystream: [u8; 16] = block.into();
+        for (i, &b) in chunk.iter().enumerate() {
+            out.push(b ^ keystream[i]);
+        }
+        counter = counter.wrapping_add(1);
+    }
+    out
+}
+
+fn iv_array_16(iv: &[u8]) -> Result<[u8; 16], String> {
+    iv.try_into().map_err(|_| "IV 偏移量必须为 16 字节".to_string())
+}
+
+fn aes_encrypt(algorithm: &str, key: &[u8], iv: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
     match algorithm {
+        "aes-128-gcm" => {
+            if iv.len() != 12 {
+                return Err("GCM Nonce 必须为 12 字节".into());
+            }
+            let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
+            cipher
+                .encrypt(Nonce::from_slice(iv), plain)
+                .map_err(|_| "AES-128-GCM 加密失败".to_string())
+        }
+        "aes-256-gcm" => {
+            if iv.len() != 12 {
+                return Err("GCM Nonce 必须为 12 字节".into());
+            }
+            let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
+            cipher
+                .encrypt(Nonce::from_slice(iv), plain)
+                .map_err(|_| "AES-256-GCM 加密失败".to_string())
+        }
         "aes-128-cbc" => {
+            let iv16 = iv_array_16(iv)?;
             let cipher = Aes128::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
-            Ok(cbc_encrypt_blocks(&cipher, iv, plain))
+            Ok(cbc_encrypt_blocks(&cipher, &iv16, plain))
         }
         "aes-192-cbc" => {
+            let iv16 = iv_array_16(iv)?;
             let cipher = Aes192::new_from_slice(key).map_err(|_| "AES-192 密钥无效".to_string())?;
-            Ok(cbc_encrypt_blocks(&cipher, iv, plain))
+            Ok(cbc_encrypt_blocks(&cipher, &iv16, plain))
         }
         "aes-256-cbc" => {
+            let iv16 = iv_array_16(iv)?;
             let cipher = Aes256::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
-            Ok(cbc_encrypt_blocks(&cipher, iv, plain))
+            Ok(cbc_encrypt_blocks(&cipher, &iv16, plain))
+        }
+        "aes-128-ctr" => {
+            let iv16 = iv_array_16(iv)?;
+            let cipher = Aes128::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
+            Ok(ctr_xor_blocks(&cipher, &iv16, plain))
+        }
+        "aes-256-ctr" => {
+            let iv16 = iv_array_16(iv)?;
+            let cipher = Aes256::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
+            Ok(ctr_xor_blocks(&cipher, &iv16, plain))
+        }
+        "aes-128-ecb" => {
+            let cipher = Aes128::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
+            Ok(ecb_encrypt_blocks(&cipher, plain))
+        }
+        "aes-192-ecb" => {
+            let cipher = Aes192::new_from_slice(key).map_err(|_| "AES-192 密钥无效".to_string())?;
+            Ok(ecb_encrypt_blocks(&cipher, plain))
+        }
+        "aes-256-ecb" => {
+            let cipher = Aes256::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
+            Ok(ecb_encrypt_blocks(&cipher, plain))
         }
         _ => Err("不支持的 AES 算法".into()),
     }
 }
 
-fn aes_cbc_decrypt(algorithm: &str, key: &[u8], iv: &[u8; 16], cipher_bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn aes_decrypt(algorithm: &str, key: &[u8], iv: &[u8], cipher_bytes: &[u8]) -> Result<Vec<u8>, String> {
     match algorithm {
+        "aes-128-gcm" => {
+            if iv.len() != 12 {
+                return Err("GCM Nonce 必须为 12 字节".into());
+            }
+            let cipher = Aes128Gcm::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
+            cipher
+                .decrypt(Nonce::from_slice(iv), cipher_bytes)
+                .map_err(|_| "GCM 认证标签校验失败，请检查密钥、12 字节 Nonce 或密文是否完整".to_string())
+        }
+        "aes-256-gcm" => {
+            if iv.len() != 12 {
+                return Err("GCM Nonce 必须为 12 字节".into());
+            }
+            let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
+            cipher
+                .decrypt(Nonce::from_slice(iv), cipher_bytes)
+                .map_err(|_| "GCM 认证标签校验失败，请检查密钥、12 字节 Nonce 或密文是否完整".to_string())
+        }
         "aes-128-cbc" => {
+            let iv16 = iv_array_16(iv)?;
             let cipher = Aes128::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
-            cbc_decrypt_blocks(&cipher, iv, cipher_bytes)
+            cbc_decrypt_blocks(&cipher, &iv16, cipher_bytes)
         }
         "aes-192-cbc" => {
+            let iv16 = iv_array_16(iv)?;
             let cipher = Aes192::new_from_slice(key).map_err(|_| "AES-192 密钥无效".to_string())?;
-            cbc_decrypt_blocks(&cipher, iv, cipher_bytes)
+            cbc_decrypt_blocks(&cipher, &iv16, cipher_bytes)
         }
         "aes-256-cbc" => {
+            let iv16 = iv_array_16(iv)?;
             let cipher = Aes256::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
-            cbc_decrypt_blocks(&cipher, iv, cipher_bytes)
+            cbc_decrypt_blocks(&cipher, &iv16, cipher_bytes)
+        }
+        "aes-128-ctr" => {
+            let iv16 = iv_array_16(iv)?;
+            let cipher = Aes128::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
+            Ok(ctr_xor_blocks(&cipher, &iv16, cipher_bytes))
+        }
+        "aes-256-ctr" => {
+            let iv16 = iv_array_16(iv)?;
+            let cipher = Aes256::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
+            Ok(ctr_xor_blocks(&cipher, &iv16, cipher_bytes))
+        }
+        "aes-128-ecb" => {
+            let cipher = Aes128::new_from_slice(key).map_err(|_| "AES-128 密钥无效".to_string())?;
+            ecb_decrypt_blocks(&cipher, cipher_bytes)
+        }
+        "aes-192-ecb" => {
+            let cipher = Aes192::new_from_slice(key).map_err(|_| "AES-192 密钥无效".to_string())?;
+            ecb_decrypt_blocks(&cipher, cipher_bytes)
+        }
+        "aes-256-ecb" => {
+            let cipher = Aes256::new_from_slice(key).map_err(|_| "AES-256 密钥无效".to_string())?;
+            ecb_decrypt_blocks(&cipher, cipher_bytes)
         }
         _ => Err("不支持的 AES 算法".into()),
     }
@@ -393,6 +577,18 @@ fn list_keys_with_conn(conn: &Connection) -> Result<Vec<DevToolboxAesKeySummary>
         } else {
             Zeroizing::new(decrypt_secret(&iv_ct).unwrap_or_default())
         };
+        let iv_len = expected_iv_len(&algorithm);
+        let iv_preview = if iv_len == 0 {
+            "ECB 无需 IV".to_string()
+        } else if iv_plain.trim().is_empty() {
+            if iv_len == 12 {
+                "全零 Nonce（12 字节 0x00）".to_string()
+            } else {
+                "全零 IV（16 字节 0x00）".to_string()
+            }
+        } else {
+            mask_preview(&iv_plain)
+        };
         items.push(DevToolboxAesKeySummary {
             id,
             remark,
@@ -400,8 +596,8 @@ fn list_keys_with_conn(conn: &Connection) -> Result<Vec<DevToolboxAesKeySummary>
             key_encoding,
             key_preview: mask_preview(&key_plain),
             iv_encoding,
-            iv_preview: mask_preview(&iv_plain),
-            has_iv: !iv_plain.trim().is_empty(),
+            iv_preview,
+            has_iv: iv_len > 0 && !iv_plain.trim().is_empty(),
             output_format,
             is_default,
             updated_at,
@@ -479,19 +675,14 @@ pub(crate) fn dev_toolbox_aes_key_save(input: DevToolboxAesKeyInput) -> Platform
         }
     };
 
-    let iv_ciphertext = if input.clear_iv.unwrap_or(false) {
+    let expected_iv = expected_iv_len(algorithm);
+    let iv_ciphertext = if expected_iv == 0 || input.clear_iv.unwrap_or(false) {
         String::new()
     } else {
         match input.iv.as_deref().map(str::trim) {
-            Some("") => {
-                if input.id.is_some() && input.iv.is_some() {
-                    String::new()
-                } else {
-                    String::new()
-                }
-            }
+            Some("") => String::new(),
             Some(raw_iv) => {
-                let _ = decode_iv_material(raw_iv, iv_encoding)?;
+                let _ = decode_iv_material(raw_iv, iv_encoding, expected_iv)?;
                 encrypt_secret(raw_iv)?
             }
             None => {
@@ -507,7 +698,7 @@ pub(crate) fn dev_toolbox_aes_key_save(input: DevToolboxAesKeyInput) -> Platform
                         .unwrap_or_default();
                     if !existing_iv.is_empty() {
                         let plain_iv = Zeroizing::new(decrypt_secret(&existing_iv)?);
-                        let _ = decode_iv_material(&plain_iv, iv_encoding)?;
+                        let _ = decode_iv_material(&plain_iv, iv_encoding, expected_iv)?;
                     }
                     existing_iv
                 } else {
@@ -622,21 +813,21 @@ pub(crate) fn dev_toolbox_aes_key_set_default(id: i64) -> PlatformResult<Vec<Dev
 fn transform_single(
     algorithm: &str,
     key: &[u8],
-    iv: &[u8; 16],
+    iv: &[u8],
     format: &str,
     mode: &str,
     text: &str,
 ) -> Result<String, String> {
     match mode {
         "encrypt" => {
-            let encrypted = aes_cbc_encrypt(algorithm, key, iv, text.as_bytes())?;
+            let encrypted = aes_encrypt(algorithm, key, iv, text.as_bytes())?;
             Ok(encode_ciphertext(&encrypted, format))
         }
         "decrypt" => {
             let cipher_bytes = decode_ciphertext(text, format)?;
-            let plain_bytes = aes_cbc_decrypt(algorithm, key, iv, &cipher_bytes)?;
+            let plain_bytes = aes_decrypt(algorithm, key, iv, &cipher_bytes)?;
             String::from_utf8(plain_bytes)
-                .map_err(|_| "解密后的字节不是有效的 UTF-8 文本，请检查密钥、IV 或密文格式".to_string())
+                .map_err(|_| "解密后的字节不是有效的 UTF-8 文本，请检查密钥、IV/Nonce 或密文格式".to_string())
         }
         _ => Err("不支持的操作模式，请选择加密或解密".into()),
     }
@@ -681,7 +872,7 @@ pub(crate) fn dev_toolbox_aes_transform(
         Zeroizing::new(decrypt_secret(&iv_ct)?)
     };
     let key_bytes = decode_key_material(&key_plain, &key_encoding, expected_key_len(&algorithm), "秘钥 Key")?;
-    let iv_bytes = decode_iv_material(&iv_plain, &iv_encoding)?;
+    let iv_bytes = decode_iv_material(&iv_plain, &iv_encoding, expected_iv_len(&algorithm))?;
 
     if batch.unwrap_or(false) {
         let mut lines = Vec::new();
@@ -746,8 +937,18 @@ fn compute_hash_hex(algorithm: &str, payload: &[u8], hmac_key: Option<&[u8]>) ->
             hasher.update(payload);
             Ok(hex::encode(hasher.finalize()))
         }
+        "sha224" => {
+            let mut hasher = Sha224::new();
+            hasher.update(payload);
+            Ok(hex::encode(hasher.finalize()))
+        }
         "sha256" => {
             let mut hasher = Sha256::new();
+            hasher.update(payload);
+            Ok(hex::encode(hasher.finalize()))
+        }
+        "sha384" => {
+            let mut hasher = Sha384::new();
             hasher.update(payload);
             Ok(hex::encode(hasher.finalize()))
         }
@@ -756,10 +957,43 @@ fn compute_hash_hex(algorithm: &str, payload: &[u8], hmac_key: Option<&[u8]>) ->
             hasher.update(payload);
             Ok(hex::encode(hasher.finalize()))
         }
+        "sha512-256" => {
+            let mut hasher = Sha512_256::new();
+            hasher.update(payload);
+            Ok(hex::encode(hasher.finalize()))
+        }
+        "hmac-md5" => {
+            let key = hmac_key.unwrap_or(&[]);
+            let mut mac = <HmacMd5 as Mac>::new_from_slice(key)
+                .map_err(|_| "HMAC-MD5 密钥初始化失败".to_string())?;
+            mac.update(payload);
+            Ok(hex::encode(mac.finalize().into_bytes()))
+        }
+        "hmac-sha1" => {
+            let key = hmac_key.unwrap_or(&[]);
+            let mut mac = <HmacSha1 as Mac>::new_from_slice(key)
+                .map_err(|_| "HMAC-SHA1 密钥初始化失败".to_string())?;
+            mac.update(payload);
+            Ok(hex::encode(mac.finalize().into_bytes()))
+        }
         "hmac-sha256" => {
             let key = hmac_key.unwrap_or(&[]);
             let mut mac = <HmacSha256 as Mac>::new_from_slice(key)
                 .map_err(|_| "HMAC-SHA256 密钥初始化失败".to_string())?;
+            mac.update(payload);
+            Ok(hex::encode(mac.finalize().into_bytes()))
+        }
+        "hmac-sha384" => {
+            let key = hmac_key.unwrap_or(&[]);
+            let mut mac = <HmacSha384 as Mac>::new_from_slice(key)
+                .map_err(|_| "HMAC-SHA384 密钥初始化失败".to_string())?;
+            mac.update(payload);
+            Ok(hex::encode(mac.finalize().into_bytes()))
+        }
+        "hmac-sha512" => {
+            let key = hmac_key.unwrap_or(&[]);
+            let mut mac = <HmacSha512 as Mac>::new_from_slice(key)
+                .map_err(|_| "HMAC-SHA512 密钥初始化失败".to_string())?;
             mac.update(payload);
             Ok(hex::encode(mac.finalize().into_bytes()))
         }
@@ -768,8 +1002,8 @@ fn compute_hash_hex(algorithm: &str, payload: &[u8], hmac_key: Option<&[u8]>) ->
 }
 
 fn compute_salted_digest(algorithm: &str, input: &str, salt: &str, salt_mode: &str) -> Result<String, String> {
-    if algorithm == "hmac-sha256" {
-        return compute_hash_hex("hmac-sha256", input.as_bytes(), Some(salt.as_bytes()));
+    if algorithm.starts_with("hmac-") {
+        return compute_hash_hex(algorithm, input.as_bytes(), Some(salt.as_bytes()));
     }
     match salt_mode {
         "none" => compute_hash_hex(algorithm, input.as_bytes(), None),
@@ -809,9 +1043,16 @@ pub(crate) fn dev_toolbox_hash_digest(
     let algo = match algorithm.trim().to_ascii_lowercase().as_str() {
         "md5" => "md5",
         "sha1" => "sha1",
+        "sha224" => "sha224",
         "sha256" => "sha256",
+        "sha384" => "sha384",
         "sha512" => "sha512",
+        "sha512-256" => "sha512-256",
+        "hmac-md5" => "hmac-md5",
+        "hmac-sha1" => "hmac-sha1",
         "hmac-sha256" => "hmac-sha256",
+        "hmac-sha384" => "hmac-sha384",
+        "hmac-sha512" => "hmac-sha512",
         _ => return Err("不支持的摘要算法".into()),
     };
     let salt_value = salt.unwrap_or_default();
@@ -872,6 +1113,7 @@ pub(crate) fn dev_toolbox_hash_digest(
 pub struct DevToolboxRsaKeySummary {
     pub id: i64,
     pub remark: String,
+    pub key_algorithm: String,
     pub key_bits: i64,
     pub encryption_padding: String,
     pub signature_scheme: String,
@@ -896,6 +1138,7 @@ pub struct DevToolboxRsaKeySecret {
 pub struct DevToolboxRsaKeyInput {
     pub id: Option<i64>,
     pub remark: String,
+    pub key_algorithm: Option<String>,
     pub key_bits: i64,
     pub encryption_padding: String,
     pub signature_scheme: String,
@@ -925,10 +1168,33 @@ pub struct DevToolboxRsaVerifyResult {
 pub struct DevToolboxRsaKeyFilesResult {
     pub public_key_pem: Option<String>,
     pub private_key_pem: Option<String>,
+    pub key_algorithm: Option<String>,
     pub key_bits: Option<i64>,
     pub public_file: Option<String>,
     pub private_file: Option<String>,
     pub warnings: Vec<String>,
+}
+
+const P256_SPKI_PREFIX: &[u8] = &[
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08,
+    0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+const P384_SPKI_PREFIX: &[u8] = &[
+    0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05,
+    0x2b, 0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00,
+];
+const ED25519_SPKI_PREFIX: &[u8] = &[
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
+
+fn normalize_asymmetric_key_algorithm(value: Option<&str>) -> PlatformResult<&'static str> {
+    match value.unwrap_or("rsa").trim().to_ascii_lowercase().as_str() {
+        "" | "rsa" => Ok("rsa"),
+        "ecdsa-p256" | "p256" | "secp256r1" => Ok("ecdsa-p256"),
+        "ecdsa-p384" | "p384" | "secp384r1" => Ok("ecdsa-p384"),
+        "ed25519" => Ok("ed25519"),
+        _ => Err("不支持的非对称密钥算法，仅支持 RSA / ECDSA P-256 / ECDSA P-384 / Ed25519".into()),
+    }
 }
 
 fn normalize_rsa_key_bits(bits: i64) -> PlatformResult<usize> {
@@ -938,7 +1204,20 @@ fn normalize_rsa_key_bits(bits: i64) -> PlatformResult<usize> {
     }
 }
 
-fn normalize_rsa_encryption_padding(padding: &str) -> PlatformResult<&'static str> {
+fn normalize_asymmetric_key_bits(algorithm: &str, bits: i64) -> PlatformResult<i64> {
+    match algorithm {
+        "rsa" => Ok(normalize_rsa_key_bits(bits)? as i64),
+        "ecdsa-p256" => Ok(256),
+        "ecdsa-p384" => Ok(384),
+        "ed25519" => Ok(255),
+        _ => Err("不支持的非对称密钥算法".into()),
+    }
+}
+
+fn normalize_asymmetric_encryption_padding(algorithm: &str, padding: &str) -> PlatformResult<&'static str> {
+    if algorithm != "rsa" {
+        return Ok("none");
+    }
     match padding.trim() {
         "pkcs1v15" => Ok("pkcs1v15"),
         "oaep-sha1" => Ok("oaep-sha1"),
@@ -947,13 +1226,30 @@ fn normalize_rsa_encryption_padding(padding: &str) -> PlatformResult<&'static st
     }
 }
 
-fn normalize_rsa_signature_scheme(scheme: &str) -> PlatformResult<&'static str> {
-    match scheme.trim() {
-        "pkcs1v15-sha256" => Ok("pkcs1v15-sha256"),
-        "pkcs1v15-sha1" => Ok("pkcs1v15-sha1"),
-        "pkcs1v15-sha512" => Ok("pkcs1v15-sha512"),
-        "pss-sha256" => Ok("pss-sha256"),
-        _ => Err("不支持的 RSA 签名算法".into()),
+fn normalize_asymmetric_signature_scheme(algorithm: &str, scheme: &str) -> PlatformResult<&'static str> {
+    match algorithm {
+        "rsa" => match scheme.trim() {
+            "pkcs1v15-sha256" => Ok("pkcs1v15-sha256"),
+            "pkcs1v15-sha1" => Ok("pkcs1v15-sha1"),
+            "pkcs1v15-sha512" => Ok("pkcs1v15-sha512"),
+            "pss-sha256" => Ok("pss-sha256"),
+            _ => Err("不支持的 RSA 签名算法".into()),
+        },
+        "ecdsa-p256" => match scheme.trim() {
+            "ecdsa-sha256-asn1" => Ok("ecdsa-sha256-asn1"),
+            "ecdsa-sha256-p1363" => Ok("ecdsa-sha256-p1363"),
+            _ => Err("ECDSA P-256 仅支持 SHA-256 (ASN.1 DER) 或 SHA-256 (IEEE P1363 / ES256)".into()),
+        },
+        "ecdsa-p384" => match scheme.trim() {
+            "ecdsa-sha384-asn1" => Ok("ecdsa-sha384-asn1"),
+            "ecdsa-sha384-p1363" => Ok("ecdsa-sha384-p1363"),
+            _ => Err("ECDSA P-384 仅支持 SHA-384 (ASN.1 DER) 或 SHA-384 (IEEE P1363 / ES384)".into()),
+        },
+        "ed25519" => match scheme.trim() {
+            "ed25519" | "" => Ok("ed25519"),
+            _ => Err("Ed25519 仅支持 Ed25519 (EdDSA) 签名算法".into()),
+        },
+        _ => Err("不支持的签名算法".into()),
     }
 }
 
@@ -964,6 +1260,143 @@ fn normalize_rsa_output_format(format: &str) -> PlatformResult<&'static str> {
         "hex_lower" => Ok("hex_lower"),
         _ => Err("不支持的输出格式".into()),
     }
+}
+
+fn decode_pem_der(pem: &str, allowed_labels: &[&str]) -> Result<Vec<u8>, String> {
+    let blocks = extract_pem_blocks(pem);
+    let (_, block) = blocks
+        .into_iter()
+        .find(|(label, _)| allowed_labels.iter().any(|allowed| label.eq_ignore_ascii_case(allowed)))
+        .ok_or_else(|| "PEM 格式缺少有效的 BEGIN/END 区块".to_string())?;
+    let compact: String = block
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .map(str::trim)
+        .collect();
+    BASE64_STANDARD
+        .decode(compact.as_bytes())
+        .map_err(|_| "PEM 内容不是有效的 Base64 编码".to_string())
+}
+
+fn encode_spki_pem(prefix: &[u8], raw_public_key: &[u8]) -> String {
+    let mut der = Vec::with_capacity(prefix.len() + raw_public_key.len());
+    der.extend_from_slice(prefix);
+    der.extend_from_slice(raw_public_key);
+    wrap_pem_block("PUBLIC KEY", &BASE64_STANDARD.encode(&der))
+}
+
+fn parse_ecc_public_key_raw(algorithm: &str, pem: &str) -> Result<Vec<u8>, String> {
+    let trimmed = pem.trim();
+    if trimmed.is_empty() {
+        return Err("请先在当前规则中配置公钥 PEM".to_string());
+    }
+    let der = decode_pem_der(trimmed, &["PUBLIC KEY"])?;
+    let (prefix, expected_len, label) = match algorithm {
+        "ecdsa-p256" => (P256_SPKI_PREFIX, 65usize, "ECDSA P-256"),
+        "ecdsa-p384" => (P384_SPKI_PREFIX, 97usize, "ECDSA P-384"),
+        "ed25519" => (ED25519_SPKI_PREFIX, 32usize, "Ed25519"),
+        _ => return Err("不支持的椭圆曲线算法".to_string()),
+    };
+    let raw = der
+        .strip_prefix(prefix)
+        .ok_or_else(|| format!("公钥 PEM 与所选 {label} 曲线不匹配，请确认是标准 SPKI PUBLIC KEY"))?;
+    if raw.len() != expected_len {
+        return Err(format!("{label} 公钥长度无效"));
+    }
+    Ok(raw.to_vec())
+}
+
+fn validate_ecc_private_key_pem(algorithm: &str, pem: &str) -> Result<Vec<u8>, String> {
+    let trimmed = pem.trim();
+    if trimmed.is_empty() {
+        return Err("请先在当前规则中配置私钥 PEM".to_string());
+    }
+    let der = decode_pem_der(trimmed, &["PRIVATE KEY"])?;
+    let rng = SystemRandom::new();
+    match algorithm {
+        "ecdsa-p256" => {
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &der, &rng)
+                .map_err(|_| "私钥 PEM 解析失败：请确认是未加密的 PKCS#8 P-256 私钥".to_string())?;
+        }
+        "ecdsa-p384" => {
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_ASN1_SIGNING, &der, &rng)
+                .map_err(|_| "私钥 PEM 解析失败：请确认是未加密的 PKCS#8 P-384 私钥".to_string())?;
+        }
+        "ed25519" => {
+            Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der)
+                .map_err(|_| "私钥 PEM 解析失败：请确认是未加密的 PKCS#8 Ed25519 私钥".to_string())?;
+        }
+        _ => return Err("不支持的椭圆曲线算法".to_string()),
+    }
+    Ok(der)
+}
+
+fn detect_ecc_public_key_algorithm(pem: &str) -> Option<&'static str> {
+    for alg in ["ecdsa-p256", "ecdsa-p384", "ed25519"] {
+        if parse_ecc_public_key_raw(alg, pem).is_ok() {
+            return Some(alg);
+        }
+    }
+    None
+}
+
+fn detect_ecc_private_key_algorithm(pem: &str) -> Option<&'static str> {
+    for alg in ["ecdsa-p256", "ecdsa-p384", "ed25519"] {
+        if validate_ecc_private_key_pem(alg, pem).is_ok() {
+            return Some(alg);
+        }
+    }
+    None
+}
+
+fn ecc_sign_bytes(algorithm: &str, scheme: &str, priv_pem: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    let der = validate_ecc_private_key_pem(algorithm, priv_pem)?;
+    let rng = SystemRandom::new();
+    match (algorithm, scheme) {
+        ("ecdsa-p256", "ecdsa-sha256-asn1") => {
+            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &der, &rng)
+                .map_err(|_| "加载 ECDSA P-256 私钥失败".to_string())?;
+            let sig = pair.sign(&rng, data).map_err(|_| "ECDSA P-256 签名失败".to_string())?;
+            Ok(sig.as_ref().to_vec())
+        }
+        ("ecdsa-p256", "ecdsa-sha256-p1363") => {
+            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &rng)
+                .map_err(|_| "加载 ECDSA P-256 私钥失败".to_string())?;
+            let sig = pair.sign(&rng, data).map_err(|_| "ECDSA P-256 签名失败".to_string())?;
+            Ok(sig.as_ref().to_vec())
+        }
+        ("ecdsa-p384", "ecdsa-sha384-asn1") => {
+            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_ASN1_SIGNING, &der, &rng)
+                .map_err(|_| "加载 ECDSA P-384 私钥失败".to_string())?;
+            let sig = pair.sign(&rng, data).map_err(|_| "ECDSA P-384 签名失败".to_string())?;
+            Ok(sig.as_ref().to_vec())
+        }
+        ("ecdsa-p384", "ecdsa-sha384-p1363") => {
+            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &der, &rng)
+                .map_err(|_| "加载 ECDSA P-384 私钥失败".to_string())?;
+            let sig = pair.sign(&rng, data).map_err(|_| "ECDSA P-384 签名失败".to_string())?;
+            Ok(sig.as_ref().to_vec())
+        }
+        ("ed25519", _) => {
+            let pair = Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der)
+                .map_err(|_| "加载 Ed25519 私钥失败".to_string())?;
+            Ok(pair.sign(data).as_ref().to_vec())
+        }
+        _ => Err("不支持的椭圆曲线签名算法".to_string()),
+    }
+}
+
+fn ecc_verify_bytes(algorithm: &str, scheme: &str, pub_pem: &str, data: &[u8], sig_bytes: &[u8]) -> Result<bool, String> {
+    let raw_pub = parse_ecc_public_key_raw(algorithm, pub_pem)?;
+    let verifier = match (algorithm, scheme) {
+        ("ecdsa-p256", "ecdsa-sha256-asn1") => UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, raw_pub),
+        ("ecdsa-p256", "ecdsa-sha256-p1363") => UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, raw_pub),
+        ("ecdsa-p384", "ecdsa-sha384-asn1") => UnparsedPublicKey::new(&ECDSA_P384_SHA384_ASN1, raw_pub),
+        ("ecdsa-p384", "ecdsa-sha384-p1363") => UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, raw_pub),
+        ("ed25519", _) => UnparsedPublicKey::new(&ED25519, raw_pub),
+        _ => return Err("不支持的椭圆曲线验签算法".to_string()),
+    };
+    Ok(verifier.verify(data, sig_bytes).is_ok())
 }
 
 fn parse_rsa_public_key_pem(pem: &str) -> PlatformResult<RsaPublicKey> {
@@ -1008,14 +1441,14 @@ fn mask_pem_preview(pem: &str) -> String {
 fn query_rsa_key_summary(conn: &Connection, id: i64) -> PlatformResult<DevToolboxRsaKeySummary> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, remark, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, updated_at
+            "SELECT id, remark, key_algorithm, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, updated_at
              FROM dev_toolbox_rsa_keys WHERE id = ?1",
         )
         .map_err(|e| e.to_string())?;
     let item = stmt
         .query_row(params![id], |row| {
-            let public_key_pem: String = row.get(6)?;
-            let priv_cipher: String = row.get(7)?;
+            let public_key_pem: String = row.get(7)?;
+            let priv_cipher: String = row.get(8)?;
             let priv_plain = if priv_cipher.is_empty() {
                 String::new()
             } else {
@@ -1024,16 +1457,17 @@ fn query_rsa_key_summary(conn: &Connection, id: i64) -> PlatformResult<DevToolbo
             Ok(DevToolboxRsaKeySummary {
                 id: row.get(0)?,
                 remark: row.get(1)?,
-                key_bits: row.get(2)?,
-                encryption_padding: row.get(3)?,
-                signature_scheme: row.get(4)?,
-                output_format: row.get(5)?,
+                key_algorithm: row.get(2)?,
+                key_bits: row.get(3)?,
+                encryption_padding: row.get(4)?,
+                signature_scheme: row.get(5)?,
+                output_format: row.get(6)?,
                 has_public_key: !public_key_pem.trim().is_empty(),
                 public_key_pem,
                 has_private_key: !priv_cipher.is_empty(),
                 private_key_preview: mask_pem_preview(&priv_plain),
-                is_default: row.get::<_, i64>(8)? != 0,
-                updated_at: row.get(9)?,
+                is_default: row.get::<_, i64>(9)? != 0,
+                updated_at: row.get(10)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1046,15 +1480,15 @@ pub(crate) fn dev_toolbox_rsa_keys_list() -> PlatformResult<Vec<DevToolboxRsaKey
     ensure_schema(&conn)?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, remark, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, updated_at
+            "SELECT id, remark, key_algorithm, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, updated_at
              FROM dev_toolbox_rsa_keys
              ORDER BY is_default DESC, updated_at DESC, id DESC",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |row| {
-            let public_key_pem: String = row.get(6)?;
-            let priv_cipher: String = row.get(7)?;
+            let public_key_pem: String = row.get(7)?;
+            let priv_cipher: String = row.get(8)?;
             let priv_plain = if priv_cipher.is_empty() {
                 String::new()
             } else {
@@ -1063,16 +1497,17 @@ pub(crate) fn dev_toolbox_rsa_keys_list() -> PlatformResult<Vec<DevToolboxRsaKey
             Ok(DevToolboxRsaKeySummary {
                 id: row.get(0)?,
                 remark: row.get(1)?,
-                key_bits: row.get(2)?,
-                encryption_padding: row.get(3)?,
-                signature_scheme: row.get(4)?,
-                output_format: row.get(5)?,
+                key_algorithm: row.get(2)?,
+                key_bits: row.get(3)?,
+                encryption_padding: row.get(4)?,
+                signature_scheme: row.get(5)?,
+                output_format: row.get(6)?,
                 has_public_key: !public_key_pem.trim().is_empty(),
                 public_key_pem,
                 has_private_key: !priv_cipher.is_empty(),
                 private_key_preview: mask_pem_preview(&priv_plain),
-                is_default: row.get::<_, i64>(8)? != 0,
-                updated_at: row.get(9)?,
+                is_default: row.get::<_, i64>(9)? != 0,
+                updated_at: row.get(10)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1110,23 +1545,69 @@ pub(crate) fn dev_toolbox_rsa_key_reveal(id: i64) -> PlatformResult<DevToolboxRs
 #[tauri::command]
 pub(crate) fn dev_toolbox_rsa_generate_keypair(
     key_bits: i64,
+    key_algorithm: Option<String>,
 ) -> PlatformResult<DevToolboxRsaKeypairResult> {
-    let bits = normalize_rsa_key_bits(key_bits)?;
-    let mut rng = rand::thread_rng();
-    let private_key =
-        RsaPrivateKey::new(&mut rng, bits).map_err(|e| format!("生成 RSA 密钥对失败: {e}"))?;
-    let public_key = RsaPublicKey::from(&private_key);
-    let private_key_pem = private_key
-        .to_pkcs8_pem(LineEnding::LF)
-        .map_err(|e| format!("导出私钥 PEM 失败: {e}"))?
-        .to_string();
-    let public_key_pem = public_key
-        .to_public_key_pem(LineEnding::LF)
-        .map_err(|e| format!("导出公钥 PEM 失败: {e}"))?;
-    Ok(DevToolboxRsaKeypairResult {
-        public_key_pem,
-        private_key_pem,
-    })
+    let algorithm = normalize_asymmetric_key_algorithm(key_algorithm.as_deref())?;
+    match algorithm {
+        "rsa" => {
+            let bits = normalize_rsa_key_bits(key_bits)?;
+            let mut rng = rand::thread_rng();
+            let private_key =
+                RsaPrivateKey::new(&mut rng, bits).map_err(|e| format!("生成 RSA 密钥对失败: {e}"))?;
+            let public_key = RsaPublicKey::from(&private_key);
+            let private_key_pem = private_key
+                .to_pkcs8_pem(LineEnding::LF)
+                .map_err(|e| format!("导出私钥 PEM 失败: {e}"))?
+                .to_string();
+            let public_key_pem = public_key
+                .to_public_key_pem(LineEnding::LF)
+                .map_err(|e| format!("导出公钥 PEM 失败: {e}"))?;
+            Ok(DevToolboxRsaKeypairResult {
+                public_key_pem,
+                private_key_pem,
+            })
+        }
+        "ecdsa-p256" => {
+            let rng = SystemRandom::new();
+            let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
+                .map_err(|_| "生成 ECDSA P-256 密钥对失败".to_string())?;
+            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+                .map_err(|_| "解析生成的 ECDSA P-256 密钥对失败".to_string())?;
+            let private_key_pem = wrap_pem_block("PRIVATE KEY", &BASE64_STANDARD.encode(pkcs8.as_ref()));
+            let public_key_pem = encode_spki_pem(P256_SPKI_PREFIX, pair.public_key().as_ref());
+            Ok(DevToolboxRsaKeypairResult {
+                public_key_pem,
+                private_key_pem,
+            })
+        }
+        "ecdsa-p384" => {
+            let rng = SystemRandom::new();
+            let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_ASN1_SIGNING, &rng)
+                .map_err(|_| "生成 ECDSA P-384 密钥对失败".to_string())?;
+            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+                .map_err(|_| "解析生成的 ECDSA P-384 密钥对失败".to_string())?;
+            let private_key_pem = wrap_pem_block("PRIVATE KEY", &BASE64_STANDARD.encode(pkcs8.as_ref()));
+            let public_key_pem = encode_spki_pem(P384_SPKI_PREFIX, pair.public_key().as_ref());
+            Ok(DevToolboxRsaKeypairResult {
+                public_key_pem,
+                private_key_pem,
+            })
+        }
+        "ed25519" => {
+            let rng = SystemRandom::new();
+            let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
+                .map_err(|_| "生成 Ed25519 密钥对失败".to_string())?;
+            let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
+                .map_err(|_| "解析生成的 Ed25519 密钥对失败".to_string())?;
+            let private_key_pem = wrap_pem_block("PRIVATE KEY", &BASE64_STANDARD.encode(pkcs8.as_ref()));
+            let public_key_pem = encode_spki_pem(ED25519_SPKI_PREFIX, pair.public_key().as_ref());
+            Ok(DevToolboxRsaKeypairResult {
+                public_key_pem,
+                private_key_pem,
+            })
+        }
+        _ => Err("不支持的非对称密钥算法".into()),
+    }
 }
 
 #[tauri::command]
@@ -1137,14 +1618,19 @@ pub(crate) fn dev_toolbox_rsa_key_save(
     if remark.is_empty() {
         return Err("请填写规则备注".into());
     }
-    let key_bits = normalize_rsa_key_bits(input.key_bits)? as i64;
-    let encryption_padding = normalize_rsa_encryption_padding(&input.encryption_padding)?;
-    let signature_scheme = normalize_rsa_signature_scheme(&input.signature_scheme)?;
+    let key_algorithm = normalize_asymmetric_key_algorithm(input.key_algorithm.as_deref())?;
+    let key_bits = normalize_asymmetric_key_bits(key_algorithm, input.key_bits)?;
+    let encryption_padding = normalize_asymmetric_encryption_padding(key_algorithm, &input.encryption_padding)?;
+    let signature_scheme = normalize_asymmetric_signature_scheme(key_algorithm, &input.signature_scheme)?;
     let output_format = normalize_rsa_output_format(&input.output_format)?;
 
     let public_key_pem = input.public_key_pem.unwrap_or_default().trim().to_string();
     if !public_key_pem.is_empty() {
-        parse_rsa_public_key_pem(&public_key_pem)?;
+        if key_algorithm == "rsa" {
+            parse_rsa_public_key_pem(&public_key_pem)?;
+        } else {
+            parse_ecc_public_key_raw(key_algorithm, &public_key_pem)?;
+        }
     }
 
     let mut conn = open_db()?;
@@ -1159,7 +1645,7 @@ pub(crate) fn dev_toolbox_rsa_key_save(
             )
             .optional()
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| "未找到指定的 RSA 规则".to_string())?,
+            .ok_or_else(|| "未找到指定的密钥规则".to_string())?,
         )
     } else {
         None
@@ -1172,7 +1658,11 @@ pub(crate) fn dev_toolbox_rsa_key_save(
         if trimmed.is_empty() {
             existing_priv_cipher.unwrap_or_default()
         } else {
-            parse_rsa_private_key_pem(trimmed)?;
+            if key_algorithm == "rsa" {
+                parse_rsa_private_key_pem(trimmed)?;
+            } else {
+                validate_ecc_private_key_pem(key_algorithm, trimmed)?;
+            }
             encrypt_secret(trimmed)?
         }
     } else {
@@ -1198,11 +1688,12 @@ pub(crate) fn dev_toolbox_rsa_key_save(
     let saved_id = if let Some(id) = input.id {
         tx.execute(
             "UPDATE dev_toolbox_rsa_keys
-             SET remark = ?1, key_bits = ?2, encryption_padding = ?3, signature_scheme = ?4, output_format = ?5,
-                 public_key_pem = ?6, private_key_ciphertext = ?7, is_default = CASE WHEN ?8 = 1 THEN 1 ELSE is_default END, updated_at = ?9
-             WHERE id = ?10",
+             SET remark = ?1, key_algorithm = ?2, key_bits = ?3, encryption_padding = ?4, signature_scheme = ?5, output_format = ?6,
+                 public_key_pem = ?7, private_key_ciphertext = ?8, is_default = CASE WHEN ?9 = 1 THEN 1 ELSE is_default END, updated_at = ?10
+             WHERE id = ?11",
             params![
                 remark,
+                key_algorithm,
                 key_bits,
                 encryption_padding,
                 signature_scheme,
@@ -1218,10 +1709,11 @@ pub(crate) fn dev_toolbox_rsa_key_save(
         id
     } else {
         tx.execute(
-            "INSERT INTO dev_toolbox_rsa_keys (remark, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO dev_toolbox_rsa_keys (remark, key_algorithm, key_bits, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext, is_default, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 remark,
+                key_algorithm,
                 key_bits,
                 encryption_padding,
                 signature_scheme,
@@ -1378,16 +1870,16 @@ fn rsa_verify_bytes(
 fn load_rsa_rule_row(
     conn: &Connection,
     key_id: i64,
-) -> PlatformResult<(String, String, String, String, String)> {
+) -> PlatformResult<(String, String, String, String, String, String)> {
     Ok(conn.query_row(
-        "SELECT encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext
+        "SELECT key_algorithm, encryption_padding, signature_scheme, output_format, public_key_pem, private_key_ciphertext
          FROM dev_toolbox_rsa_keys WHERE id = ?1",
         params![key_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
     )
     .optional()
     .map_err(|e| e.to_string())?
-    .ok_or_else(|| "未找到指定的 RSA 规则".to_string())?)
+    .ok_or_else(|| "未找到指定的密钥规则".to_string())?)
 }
 
 #[tauri::command]
@@ -1399,25 +1891,39 @@ pub(crate) fn dev_toolbox_rsa_transform(
 ) -> PlatformResult<DevToolboxAesTransformResult> {
     let conn = open_db()?;
     ensure_schema(&conn)?;
-    let (padding, scheme, output_format, pub_pem, priv_cipher) = load_rsa_rule_row(&conn, key_id)?;
+    let (key_algorithm, padding, scheme, output_format, pub_pem, priv_cipher) = load_rsa_rule_row(&conn, key_id)?;
+    let is_rsa = key_algorithm == "rsa";
 
     let batch = batch_lines.unwrap_or(false);
     let mode = mode.trim();
     if !matches!(mode, "encrypt" | "decrypt" | "sign") {
-        return Err("不支持的 RSA 操作模式".into());
+        return Err("不支持的操作模式".into());
+    }
+    if !is_rsa && matches!(mode, "encrypt" | "decrypt") {
+        return Err("椭圆曲线规则仅支持签名与验签，不支持直接加解密".into());
     }
 
-    let pub_key = if mode == "encrypt" {
+    let pub_key = if is_rsa && mode == "encrypt" {
         Some(parse_rsa_public_key_pem(&pub_pem)?)
     } else {
         None
     };
-    let priv_key = if mode == "decrypt" || mode == "sign" {
+    let rsa_priv_key = if is_rsa && (mode == "decrypt" || mode == "sign") {
         if priv_cipher.is_empty() {
             return Err("当前规则未配置私钥 PEM".into());
         }
         let priv_pem = decrypt_secret(&priv_cipher)?;
         Some(parse_rsa_private_key_pem(&priv_pem)?)
+    } else {
+        None
+    };
+    let ecc_priv_pem = if !is_rsa && mode == "sign" {
+        if priv_cipher.is_empty() {
+            return Err("当前规则未配置私钥 PEM".into());
+        }
+        let priv_pem = decrypt_secret(&priv_cipher)?;
+        validate_ecc_private_key_pem(&key_algorithm, &priv_pem)?;
+        Some(priv_pem)
     } else {
         None
     };
@@ -1430,11 +1936,15 @@ pub(crate) fn dev_toolbox_rsa_transform(
             }
             "decrypt" => {
                 let cipher_bytes = decode_ciphertext(item, &output_format)?;
-                let plain = rsa_decrypt_bytes(priv_key.as_ref().unwrap(), &padding, &cipher_bytes)?;
+                let plain = rsa_decrypt_bytes(rsa_priv_key.as_ref().unwrap(), &padding, &cipher_bytes)?;
                 String::from_utf8(plain).map_err(|_| "解密结果不是有效的 UTF-8 文本".to_string())
             }
             "sign" => {
-                let sig = rsa_sign_bytes(priv_key.as_ref().unwrap(), &scheme, item.as_bytes())?;
+                let sig = if is_rsa {
+                    rsa_sign_bytes(rsa_priv_key.as_ref().unwrap(), &scheme, item.as_bytes())?
+                } else {
+                    ecc_sign_bytes(&key_algorithm, &scheme, ecc_priv_pem.as_deref().unwrap(), item.as_bytes())?
+                };
                 Ok(encode_ciphertext(&sig, &output_format))
             }
             _ => unreachable!(),
@@ -1506,10 +2016,14 @@ pub(crate) fn dev_toolbox_rsa_verify(
 ) -> PlatformResult<DevToolboxRsaVerifyResult> {
     let conn = open_db()?;
     ensure_schema(&conn)?;
-    let (_padding, scheme, output_format, pub_pem, _priv_cipher) = load_rsa_rule_row(&conn, key_id)?;
-    let pub_key = parse_rsa_public_key_pem(&pub_pem)?;
+    let (key_algorithm, _padding, scheme, output_format, pub_pem, _priv_cipher) = load_rsa_rule_row(&conn, key_id)?;
     let sig_bytes = decode_ciphertext(signature.trim(), &output_format)?;
-    let valid = rsa_verify_bytes(&pub_key, &scheme, input.as_bytes(), &sig_bytes)?;
+    let valid = if key_algorithm == "rsa" {
+        let pub_key = parse_rsa_public_key_pem(&pub_pem)?;
+        rsa_verify_bytes(&pub_key, &scheme, input.as_bytes(), &sig_bytes)?
+    } else {
+        ecc_verify_bytes(&key_algorithm, &scheme, &pub_pem, input.as_bytes(), &sig_bytes)?
+    };
     Ok(DevToolboxRsaVerifyResult {
         valid,
         message: if valid {
@@ -1588,6 +2102,7 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
         return Err(format!("单次最多拖入 {RSA_KEY_FILE_MAX_COUNT} 个文件").into());
     }
 
+    let mut key_algorithm: Option<String> = None;
     let mut public_key_pem: Option<String> = None;
     let mut private_key_pem: Option<String> = None;
     let mut key_bits: Option<i64> = None;
@@ -1641,35 +2156,57 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
                     continue;
                 }
                 if upper == "PUBLIC KEY" || upper == "RSA PUBLIC KEY" {
-                    match parse_rsa_public_key_pem(&block) {
-                        Ok(pub_key) => {
+                    if let Ok(pub_key) = parse_rsa_public_key_pem(&block) {
+                        public_key_pem = Some(block);
+                        public_file = Some(file_name.clone());
+                        key_algorithm = Some("rsa".to_string());
+                        if let Some(bits) = supported_rsa_bits(pub_key.size() * 8) {
+                            key_bits = Some(bits);
+                        }
+                        matched_this_file = true;
+                    } else if upper == "PUBLIC KEY" {
+                        if let Some(alg) = detect_ecc_public_key_algorithm(&block) {
                             public_key_pem = Some(block);
                             public_file = Some(file_name.clone());
-                            if let Some(bits) = supported_rsa_bits(pub_key.size() * 8) {
-                                key_bits = Some(bits);
-                            }
+                            key_algorithm = Some(alg.to_string());
+                            key_bits = normalize_asymmetric_key_bits(alg, 0).ok();
                             matched_this_file = true;
+                        } else {
+                            warnings.push(format!("{file_name}：公钥 PEM 格式无效或非支持的 RSA / 椭圆曲线公钥"));
                         }
-                        Err(_) => {
-                            warnings.push(format!("{file_name}：公钥 PEM 格式无效或非 RSA 公钥"));
-                        }
+                    } else {
+                        warnings.push(format!("{file_name}：公钥 PEM 格式无效或非支持的 RSA / 椭圆曲线公钥"));
                     }
                     continue;
                 }
                 if upper == "PRIVATE KEY" || upper == "RSA PRIVATE KEY" {
-                    match parse_rsa_private_key_pem(&block) {
-                        Ok(priv_key) => {
+                    if let Ok(priv_key) = parse_rsa_private_key_pem(&block) {
+                        private_key_pem = Some(block);
+                        private_file = Some(file_name.clone());
+                        key_algorithm = Some("rsa".to_string());
+                        if let Some(bits) = supported_rsa_bits(priv_key.size() * 8) {
+                            key_bits = Some(bits);
+                        }
+                        matched_this_file = true;
+                    } else if upper == "PRIVATE KEY" {
+                        if let Some(alg) = detect_ecc_private_key_algorithm(&block) {
                             private_key_pem = Some(block);
                             private_file = Some(file_name.clone());
-                            if let Some(bits) = supported_rsa_bits(priv_key.size() * 8) {
-                                key_bits = Some(bits);
-                            }
+                            key_algorithm = Some(alg.to_string());
+                            key_bits = normalize_asymmetric_key_bits(alg, 0).ok();
                             matched_this_file = true;
+                        } else {
+                            warnings.push(format!("{file_name}：私钥 PEM 格式无效或非支持的 RSA / 椭圆曲线私钥（椭圆曲线请使用 PKCS#8 PRIVATE KEY）"));
                         }
-                        Err(_) => {
-                            warnings.push(format!("{file_name}：私钥 PEM 格式无效或非 RSA 私钥"));
-                        }
+                    } else {
+                        warnings.push(format!("{file_name}：私钥 PEM 格式无效或非支持的 RSA / 椭圆曲线私钥"));
                     }
+                    continue;
+                }
+                if upper == "EC PRIVATE KEY" {
+                    warnings.push(format!(
+                        "{file_name}：检测到 SEC1 EC PRIVATE KEY，请转换为 PKCS#8 格式（openssl pkcs8 -topk8 -nocrypt）后导入"
+                    ));
                     continue;
                 }
                 if upper == "CERTIFICATE" {
@@ -1681,7 +2218,7 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
         } else {
             // 兼容对接方常见的裸 Base64 密钥文本（无 -----BEGIN ...----- 头尾）
             let compact: String = content.chars().filter(|ch| !ch.is_whitespace()).collect();
-            if compact.len() >= 120 && BASE64_STANDARD.decode(compact.as_bytes()).is_ok() {
+            if compact.len() >= 40 && BASE64_STANDARD.decode(compact.as_bytes()).is_ok() {
                 let pub_candidates = [
                     wrap_pem_block("PUBLIC KEY", &compact),
                     wrap_pem_block("RSA PUBLIC KEY", &compact),
@@ -1694,9 +2231,17 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
                     if let Ok(pub_key) = parse_rsa_public_key_pem(&candidate) {
                         public_key_pem = Some(candidate);
                         public_file = Some(file_name.clone());
+                        key_algorithm = Some("rsa".to_string());
                         if let Some(bits) = supported_rsa_bits(pub_key.size() * 8) {
                             key_bits = Some(bits);
                         }
+                        matched_this_file = true;
+                        break;
+                    } else if let Some(alg) = detect_ecc_public_key_algorithm(&candidate) {
+                        public_key_pem = Some(candidate);
+                        public_file = Some(file_name.clone());
+                        key_algorithm = Some(alg.to_string());
+                        key_bits = normalize_asymmetric_key_bits(alg, 0).ok();
                         matched_this_file = true;
                         break;
                     }
@@ -1706,9 +2251,17 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
                         if let Ok(priv_key) = parse_rsa_private_key_pem(&candidate) {
                             private_key_pem = Some(candidate);
                             private_file = Some(file_name.clone());
+                            key_algorithm = Some("rsa".to_string());
                             if let Some(bits) = supported_rsa_bits(priv_key.size() * 8) {
                                 key_bits = Some(bits);
                             }
+                            matched_this_file = true;
+                            break;
+                        } else if let Some(alg) = detect_ecc_private_key_algorithm(&candidate) {
+                            private_key_pem = Some(candidate);
+                            private_file = Some(file_name.clone());
+                            key_algorithm = Some(alg.to_string());
+                            key_bits = normalize_asymmetric_key_bits(alg, 0).ok();
                             matched_this_file = true;
                             break;
                         }
@@ -1718,13 +2271,13 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
         }
 
         if !matched_this_file && !warnings.iter().any(|w| w.starts_with(&format!("{file_name}："))) {
-            warnings.push(format!("{file_name}：未识别到有效的 RSA 公钥或私钥内容"));
+            warnings.push(format!("{file_name}：未识别到有效的 RSA / 椭圆曲线公钥或私钥内容"));
         }
     }
 
     if public_key_pem.is_none() && private_key_pem.is_none() {
         let message = if warnings.is_empty() {
-            "未识别到有效的 RSA 公钥或私钥 PEM 文件".to_string()
+            "未识别到有效的 RSA / 椭圆曲线公钥或私钥 PEM 文件".to_string()
         } else {
             warnings.join("；")
         };
@@ -1732,6 +2285,7 @@ pub(crate) fn dev_toolbox_rsa_read_key_files(
     }
 
     Ok(DevToolboxRsaKeyFilesResult {
+        key_algorithm,
         public_key_pem,
         private_key_pem,
         key_bits,

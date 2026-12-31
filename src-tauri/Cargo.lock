@@ -939,6 +939,7 @@ dependencies = [
  "rand 0.8.7",
  "rcgen",
  "reqwest 0.12.28",
+ "ring",
  "rqrr",
  "rsa 0.9.10",
  "rusqlite",

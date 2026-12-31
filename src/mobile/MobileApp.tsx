@@ -1109,6 +1109,49 @@ export function MobileApp() {
     finally { setPanelLoading(false); }
   }, [panelAutoRefresh.inFlight]);
 
+  const pullRefreshPanels = useCallback(async () => {
+    if (panelAutoRefresh.inFlight.current) return;
+    panelAutoRefresh.inFlight.current = true;
+    setPanelLoading(true);
+    setNotice("");
+    try {
+      const latestPanels = await remoteClient.listPanels();
+      setPanelConnections(latestPanels);
+      if (!runningInTauri) {
+        setNotice("已刷新面板列表（实时监控状态检测仅在客户端可用）");
+        return;
+      }
+      const queue = latestPanels.filter((panel) => panel.api_key_saved);
+      if (queue.length === 0) {
+        setNotice("已刷新面板列表");
+        return;
+      }
+      let index = 0;
+      let onlineCount = 0;
+      let failedCount = 0;
+      const worker = async () => {
+        while (index < queue.length) {
+          const panel = queue[index++];
+          try {
+            const updated = await remoteClient.refreshPanel(panel.id);
+            setPanelConnections((current) => current.map((item) => item.id === updated.id ? updated : item));
+            if (updated.status === "online") onlineCount += 1;
+            else failedCount += 1;
+          } catch {
+            failedCount += 1;
+          }
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      setNotice(failedCount > 0 ? `已刷新 ${queue.length} 个运维面板：${onlineCount} 在线，${failedCount} 离线或异常` : `已刷新全部 ${onlineCount} 个运维面板状态`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "刷新运维面板失败");
+    } finally {
+      panelAutoRefresh.inFlight.current = false;
+      setPanelLoading(false);
+    }
+  }, [panelAutoRefresh.inFlight]);
+
   useEffect(() => {
     if (tab === "ssh" || tab === "more") void refreshManagedHosts();
     if (tab === "panels" || tab === "more") void refreshPanelConnections();
@@ -2190,7 +2233,7 @@ export function MobileApp() {
               : tab === "redis" ? selectedRedis ? () => loadRedisAccounts(selectedRedis) : refreshRedis
                 : tab === "certificates" ? refreshCertificates
                   : tab === "ssh" && !sshSessionId ? refreshManagedHosts
-                    : tab === "panels" ? refreshPanelConnections
+                    : tab === "panels" ? pullRefreshPanels
                       : tab === "operationLogs" ? refreshOperationLogs
                         : tab === "apiLogs" ? refreshApiLogs
                           : null;
@@ -3520,7 +3563,7 @@ export function MobileApp() {
       </div>}
 
       {tab === "petChat" ? <Suspense fallback={<MobileLoadingSkeleton label="正在打开小小驼" />}><MobilePetChat onBack={() => setTab("more")} onOpenAbout={() => setTab("about")} toolLink={petToolLink} alerts={{ count: mobileActiveAlertCount ?? 0, page: <MobileMonitorAlertsPage compact accounts={accounts} cachedAssets={mobileAssetRows} onActiveCount={setMobileActiveAlertCount} onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} /> }} /></Suspense> : <section ref={mobileContentRef} className={(resourceConfig && !productDialog ? "mobile-content mobile-resource-page" : "mobile-content") + (settingsPageOpen ? " mobile-settings-page-content" : "") + (tab === "settingsMenu" ? ` mobile-settings-menu-page-content${settingsDrawerDirection === "back" ? " is-returning" : ""}` : "") + (tab === "ssh" && sshSessionId ? " mobile-ssh-session-content" : "")}>
-        <MobilePullRefresh containerRef={mobileContentRef} actionRef={pullRefreshActionRef} scopeKey={`${tab}:${selectedAccountId}:${selectedDomain?.asset_key ?? ""}:${selectedBucket?.asset_key ?? ""}:${objectPrefix}:${selectedDatabase?.asset_key ?? ""}:${selectedRedis?.asset_key ?? ""}`} disabled={!!productDialog || tab === "settingsMenu" || (tab === "ssh" && !!sshSessionId)} onError={setNotice}>
+        <MobilePullRefresh containerRef={mobileContentRef} actionRef={pullRefreshActionRef} scopeKey={`${tab}:${selectedAccountId}:${selectedDomain?.asset_key ?? ""}:${selectedBucket?.asset_key ?? ""}:${objectPrefix}:${selectedDatabase?.asset_key ?? ""}:${selectedRedis?.asset_key ?? ""}`} disabled={!!productDialog || tab === "settingsMenu" || (tab === "ssh" && !!sshSessionId) || (tab === "panels" && panelDragMode)} onError={setNotice}>
 
         {mobileUpdate.info?.available && tab !== "about" && tab !== "settingsMenu" && <button type="button" className="mobile-update-banner" onClick={() => setTab("about")}><ArrowDownToLine size={15} aria-hidden="true" />发现新版 v{mobileUpdate.info.version} · 查看更新</button>}
         {initialPageLoading && !productDialog ? <MobileLoadingSkeleton variant={initialSkeletonVariant} label={tab === "home" ? "正在准备首页数据" : "正在加载页面内容"} /> : tab === "home" ? <MobileHomePage assetError={mobileAssetsError} accounts={accounts} assets={mobileAssetRows} search={homeSearch} favoriteCount={mobileAssetRows.filter(asset => mobileFavoriteKeys.includes(assetFavoriteKey(asset))).length} panelCount={panelConnections.length} sshCount={managedHosts.length} applicationSettings={applicationSettings} onActiveAlertCount={setMobileActiveAlertCount} onNavigate={setTab} onOpenSoftware={openHomeApplication} refreshRef={monitorRefreshRef} /> : tab === "monitorAlerts" ? <MobileMonitorAlertsPage onNavigate={section => { if (section === "resources") setTab("assets"); else if (section === "notes") openHomeApplication("cloudhub.notes"); else setTab(section); }} accounts={accounts} onActiveCount={setMobileActiveAlertCount} refreshRef={monitorRefreshRef} cachedAssets={mobileAssetRows} /> : tab === "softwareStore" ? <OfficialPluginsPage mobile key={storePluginId ?? "catalog"} initialPluginId={storePluginId ?? undefined} forceInitialPageMode={!!storePluginId} applicationSettings={applicationSettings} accounts={accounts} localAssets={mobileAssetRows} onStatus={setNotice} onConfirm={message => confirm({ message })} refreshActionRef={storeRefreshRef} onOpenSection={openApplicationSection} onOpenPlugin={() => setNotice("")} onReturnCatalog={() => { setStorePluginId(null); setTab("softwareStore"); }} /> : productDialog || tab === "accounts" ? accountPage : resourcePage}
